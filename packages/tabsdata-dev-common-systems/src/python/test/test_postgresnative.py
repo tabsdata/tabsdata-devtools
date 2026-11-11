@@ -10,7 +10,10 @@ configuration they write, and the pgvector types' (postgrespgvector too)
 import hashlib
 import io
 import json
+import subprocess
+import sys
 import tarfile
+import tempfile
 import urllib.error
 import zipfile
 from typing import ClassVar
@@ -234,6 +237,42 @@ def test_the_postgresql_archive_becomes_the_tree(tmp_path):
     binaries.expand_postgresql(archive, tree)
     assert (tree / "bin" / "postgres").is_file() and (tree / "lib" / "a").is_file()
     assert [p.name for p in tree.parent.iterdir()] == ["postgresql"]
+
+
+def test_the_tree_is_unpacked_outside_tempfile(tmp_path, monkeypatch):
+    """tempfile's directories carry an owner-only ACL on Windows, which the
+    tree would keep (see expand_postgresql)."""
+
+    def refused(*_args, **_kwargs):
+        raise AssertionError("the tree must not be unpacked into a tempfile dir")
+
+    monkeypatch.setattr(tempfile, "mkdtemp", refused)
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", refused)
+    archive = _tar(tmp_path / "pg.tar.gz", {"postgresql-18.6.0-x/bin/postgres": b"#"})
+    tree = tmp_path / "sys" / "postgresql"
+    binaries.expand_postgresql(archive, tree)
+    assert (tree / "bin" / "postgres").is_file()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ACLs are Windows only")
+def test_the_tree_inherits_its_parents_acl_on_windows(tmp_path):
+    archive = _tar(tmp_path / "pg.tar.gz", {"postgresql-18.6.0-x/bin/postgres": b"#"})
+    tree = tmp_path / "sys" / "postgresql"
+    binaries.expand_postgresql(archive, tree)
+    for path in (tree, tree / "bin" / "postgres"):
+        cp = subprocess.run(
+            [
+                "pwsh",
+                "-NoProfile",
+                "-Command",
+                "(Get-Acl -LiteralPath $args[0]).AreAccessRulesProtected",
+                str(path),
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        )
+        assert cp.stdout.strip() == "False", path
 
 
 def test_an_archive_that_is_not_one_tree_leaves_nothing_behind(tmp_path):

@@ -48,15 +48,17 @@ import json
 import os
 import platform
 import re
-import shutil
+import secrets
 import tarfile
-import tempfile
 import urllib.parse
 import zipfile
 from pathlib import Path
 
 from tabsdata_dev.common.systems.errors import TdxError
 from tabsdata_dev.common.systems.systems._common.hosting.native import download
+from tabsdata_dev.common.systems.systems._common.hosting.native._base import (
+    NativeHosting,
+)
 
 THESEUS_REPOSITORY = "theseus-rs/postgresql-binaries"
 #: The PostgreSQL theseus-rs build a system runs: tabsdata-os's pin, which
@@ -265,18 +267,28 @@ def expand_postgresql(archive: Path, tree: Path) -> None:
     """Unpack the PostgreSQL archive as `tree` (``bin/``, ``lib/``,
     ``share/``...). The archive holds one top-level directory named after
     itself; it is unpacked beside `tree` and renamed, so a failure halfway leaves
-    no tree behind for a later step to mistake for a whole one."""
+    no tree behind for a later step to mistake for a whole one.
+
+    The scratch directory is a plain ``mkdir``, never ``tempfile``'s: on Windows
+    (Python 3.13+) that one gets an ACL limited to its owner, SYSTEM and
+    Administrators, which the unpacked files inherit and the rename keeps. An
+    elevated ``initdb`` restarts itself without Administrators and can then not
+    load the tree's DLLs."""
     tree.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=tree.parent, prefix=".unpack-") as scratch:
+    scratch = tree.parent / f".unpack-{secrets.token_hex(8)}"
+    scratch.mkdir()
+    try:
         with tarfile.open(archive, "r:gz") as tar:
             tar.extractall(scratch, filter="data")
-        roots = [p for p in Path(scratch).iterdir() if p.is_dir()]
+        roots = [p for p in scratch.iterdir() if p.is_dir()]
         if len(roots) != 1 or not (roots[0] / "bin").is_dir():
             raise TdxError(
                 f"{archive} is not a PostgreSQL tree: expected one top-level "
                 f"directory holding bin/, found {sorted(p.name for p in roots)}"
             )
         roots[0].rename(tree)
+    finally:
+        NativeHosting.remove_dir(scratch)
 
 
 def deb_data(deb: bytes) -> bytes:
@@ -368,7 +380,7 @@ def build_tree(version: str, target: str, tree: Path, *, pgvector: bool) -> None
     try:
         installed = install_pgvector(vector, major_of(version), tree)
     except BaseException:
-        shutil.rmtree(tree, ignore_errors=True)
+        NativeHosting.remove_dir(tree)
         raise
     print(
         f">>> pgvector {PGVECTOR_VERSION}: {', '.join(p.name for p in installed if _LIBRARY.search(p.name) or p.suffix == '.control')}"
