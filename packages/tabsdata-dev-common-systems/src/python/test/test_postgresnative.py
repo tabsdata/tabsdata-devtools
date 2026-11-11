@@ -108,6 +108,30 @@ def test_a_bottle_is_the_one_for_the_platform_and_the_oldest_macos(resource_fold
         pick({"manifests": []}, "0.8.6", "aarch64-apple-darwin")
 
 
+DIGEST = hashlib.sha256(b"postgresql").hexdigest()
+
+
+@pytest.mark.parametrize(
+    "published",
+    [
+        f"{DIGEST}  postgresql-18.6.0-aarch64-apple-darwin.tar.gz\n",
+        (
+            "SHA256 hash of postgresql-18.6.0-x86_64-pc-windows-msvc.tar.gz:\r\n"
+            f"{DIGEST.upper()}\r\nCertUtil: -hashfile command completed successfully.\r\n"
+        ),
+        f"SHA256 (postgresql-18.6.0-x86_64-unknown-linux-gnu.tar.gz) = {DIGEST}\n",
+    ],
+)
+def test_the_published_digest_is_read_whatever_wraps_it(published):
+    digest = binaries.published_sha256(published.encode(), "archive")
+    assert digest.lower() == DIGEST
+
+
+def test_a_checksum_without_a_digest_is_an_error():
+    with pytest.raises(TdxError, match="holds no SHA-256 digest"):
+        binaries.published_sha256(b"SHA256 hash of archive:\r\n", "archive")
+
+
 def test_archives_are_fetched_into_the_shared_cache_once(tdd_dir, monkeypatch):
     """theseus's archive is checked against the checksum published beside it;
     a bottle against the digest it is named by, and only for a system that
@@ -125,7 +149,9 @@ def test_archives_are_fetched_into_the_shared_cache_once(tdd_dir, monkeypatch):
     def read(url, *, what, headers=None):
         reads.append(url)
         if url.endswith(".sha256"):
-            return b"CAFE  postgresql-18.6.0-aarch64-apple-darwin.tar.gz\n"
+            return (
+                DIGEST.encode() + b"  postgresql-18.6.0-aarch64-apple-darwin.tar.gz\n"
+            )
         assert headers["Accept"] == binaries.OCI_INDEX
         return json.dumps(index).encode()
 
@@ -147,7 +173,7 @@ def test_archives_are_fetched_into_the_shared_cache_once(tdd_dir, monkeypatch):
                 "18.6.0/postgresql-18.6.0-aarch64-apple-darwin.tar.gz"
             ),
             "postgresql-18.6.0-aarch64-apple-darwin.tar.gz",
-            "CAFE",
+            DIGEST,
         ),
     ]
     fetches.clear()
