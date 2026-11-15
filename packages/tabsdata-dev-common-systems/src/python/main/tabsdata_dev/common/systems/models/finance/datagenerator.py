@@ -13,11 +13,17 @@ The account-keyed entities (``customers``, ``payment_methods``) and the plan
 catalogue are fixed by that snapshot — growing them would mint customers with no
 Salesforce Account to join. The size multiplier scales the fact tables instead:
 each customer gets ``--size`` subscriptions (its one current subscription, as at
-size 1, plus past ones) and the matching event history. Two entities take
-deltas: ``customers``
-(insert / update; inserts omit the auto id and give every NOT NULL column a
-value) and the leaf ``customer_subscription_events`` (delete only — nothing
-references it).
+size 1, plus past ones) and the matching event history.
+
+Four entities take deltas, enough for a CDC stream to carry a billing story:
+``customers`` (insert / update; inserts omit the auto id and give every NOT
+NULL column a value), ``payment_methods`` (a new card; a card renewed or a
+method retired), ``customer_subscriptions`` (update only: a customer's current
+subscription changes status, seats or plan) and the leaf
+``customer_subscription_events`` (insert: the event each subscription change
+left, else a renewal; delete). The model replays its earlier runs
+(``Model.replays``), so a change continues the plan, seats and status the
+earlier ones left, and stamps itself after them.
 """
 
 from __future__ import annotations
@@ -30,7 +36,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 
-from tabsdata_dev.common.systems.datagen import BASE_SIZE, Entity, Model, OpKind
+from tabsdata_dev.common.systems.datagen import (
+    BASE_SIZE,
+    INITIAL_SEED,
+    Entity,
+    Model,
+    OpKind,
+    PlanContext,
+)
 from tabsdata_dev.common.systems.emit import Column, Table
 
 _ACCOUNTS_CSV = Path(__file__).parent / "accounts.csv"
@@ -605,6 +618,62 @@ def current_subscriptions(accounts: list[dict]) -> dict[str, dict]:
 
 _TS = datetime(2020, 1, 1, 0, 0, 0)
 
+# Every change is stamped from here on, a second apart: after finance's frozen
+# now and every account's creation (some came that afternoon), so an ended_at
+# never precedes its started_at, and each run's stamps follow the last run's.
+CHANGE_EPOCH = datetime(2026, 4, 20, 0, 0, 0)
+LIVE_STATUSES = ("TRIALING", "ACTIVE", "PAST_DUE", "PAUSED")
+# The status an UPDATE moves a current subscription to, and how often.
+TRANSITION_WEIGHTS = [
+    ("ACTIVE", 0.35),
+    ("PAST_DUE", 0.15),
+    ("PAUSED", 0.10),
+    ("CANCELED", 0.25),
+    ("EXPIRED", 0.15),
+]
+# The event a transition is recorded as, by the status it reaches.
+TRANSITION_EVENTS = {
+    "ACTIVE": "RESUMED",
+    "PAST_DUE": "PAYMENT_FAILED",
+    "PAUSED": "PAUSED",
+    "CANCELED": "CANCELED",
+    "EXPIRED": "EXPIRED",
+}
+
+
+@dataclass
+class _Sub:
+    """What the changes know of a customer's current subscription."""
+
+    subscription_id: int
+    customer_id: int
+    plan_id: int
+    quantity: int
+    status: str
+
+
+@dataclass
+class _State:
+    subs: list[_Sub]
+    payment_methods: list[dict]
+    pending: list[dict]
+    clock: datetime = CHANGE_EPOCH
+
+    def tick(self) -> datetime:
+        self.clock += timedelta(seconds=1)
+        return self.clock
+
+
+class _FinanceEntity(Entity):
+    rows_per_set = 1
+
+    def __init__(self, model: _Finance) -> None:
+        self._model = model
+
+    @property
+    def st(self) -> _State:
+        return self._model.state
+
 
 class _Customers(Entity):
     table = "customers"
@@ -641,22 +710,247 @@ class _Customers(Entity):
         }
 
 
-class _SubscriptionEvents(Entity):
+class _PaymentMethods(_FinanceEntity):
+    """An INSERT puts a new card on file for a seeded customer; an UPDATE
+    renews a card's expiry, or retires a method that is not the default."""
+
+    table = "payment_methods"
+    columns: ClassVar[list[Column]] = [
+        Column("payment_method_id", "bigint", nullable=False, auto=True),
+        Column("customer_id", "bigint", nullable=False),
+        Column("method_type", "varchar(32)", nullable=False),
+        Column("brand", "varchar(32)"),
+        Column("last_four", "char(4)"),
+        Column("exp_month", "smallint"),
+        Column("exp_year", "smallint"),
+        Column("billing_country", "char(2)"),
+        Column("is_default", "smallint", nullable=False),
+        Column("is_active", "smallint", nullable=False),
+        Column("created_at", "timestamp", nullable=False),
+        Column("updated_at", "timestamp", nullable=False),
+    ]
+    supports = (OpKind.INSERT, OpKind.UPDATE)
+
+    def new_row(self, rng: random.Random, i: int) -> dict:
+        sub = rng.choice(self.st.subs)
+        now = self.st.tick()
+        return {
+            "customer_id": sub.customer_id,
+            "method_type": "CARD",
+            "brand": rng.choice(CARD_BRANDS),
+            "last_four": f"{rng.randint(0, 9999):04d}",
+            "exp_month": rng.randint(1, 12),
+            "exp_year": rng.randint(2028, 2032),
+            "billing_country": "US",
+            "is_default": 0,
+            "is_active": 1,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def pick(self, kind, rng, i, existing):
+        rows = self.st.payment_methods
+        row = rows[i % len(rows)]
+        now = self.st.tick()
+        if row["is_default"] or not row["is_active"] or rng.random() < 0.5:
+            set_values = {
+                "exp_month": rng.randint(1, 12),
+                "exp_year": rng.randint(2028, 2032),
+                "updated_at": now,
+            }
+        else:
+            set_values = {"is_active": 0, "updated_at": now}
+        row.update({k: v for k, v in set_values.items() if k != "updated_at"})
+        return {"payment_method_id": row["payment_method_id"]}, set_values
+
+
+class _Subscriptions(_FinanceEntity):
+    """An UPDATE changes a customer's current subscription: its status (the
+    dates that go with it too), its seats, or its plan, repriced at list.
+    Only a customer's current subscription changes -- the past ones a size
+    multiplier adds stay as they ended -- so one live subscription per
+    customer, and per (customer, plan), holds whatever the change. Each change
+    leaves the event that records it for the next INSERT of events."""
+
+    table = "customer_subscriptions"
+    columns: ClassVar[list[Column]] = [
+        Column("subscription_id", "bigint", nullable=False, auto=True),
+        Column("plan_id", "bigint", nullable=False),
+        Column("price_id", "bigint", nullable=False),
+        Column("unit_amount", "decimal(19,4)", nullable=False),
+        Column("quantity", "int", nullable=False),
+        Column("discount_amount", "decimal(19,4)", nullable=False),
+        Column("tax_amount", "decimal(19,4)", nullable=False),
+        Column("total_amount", "decimal(19,4)", nullable=False),
+        Column("status", "varchar(32)", nullable=False),
+        Column("next_billing_at", "timestamp"),
+        Column("cancel_at", "timestamp"),
+        Column("canceled_at", "timestamp"),
+        Column("ended_at", "timestamp"),
+        Column("cancel_at_period_end", "smallint", nullable=False),
+        Column("updated_at", "timestamp", nullable=False),
+    ]
+    supports = (OpKind.UPDATE,)
+    rows_per_set = 5
+
+    def pick(self, kind, rng, i, existing):
+        st = self.st
+        sub = st.subs[i % len(st.subs)]
+        now = st.tick()
+        plans = _build_plans()
+        roll = rng.random()
+        event: dict = {"subscription_id": sub.subscription_id, "occurred_at": now}
+        if roll < 0.45:
+            moves = [w for w in TRANSITION_WEIGHTS if w[0] != sub.status]
+            status = rng.choices([m for m, _ in moves], [w for _, w in moves])[0]
+            set_values = _status_fields(status, now)
+            event.update(
+                event_type=TRANSITION_EVENTS[status],
+                from_status=sub.status,
+                to_status=status,
+                actor="webhook:stripe" if status == "PAST_DUE" else "user:admin",
+            )
+            sub.status = status
+        else:
+            if roll < 0.75:
+                sub.quantity = max(1, sub.quantity + rng.choice([-2, -1, 1, 2, 5]))
+                etype = "QUANTITY_CHANGED"
+            else:
+                old = sub.plan_id
+                sub.plan_id = rng.choice([p.plan_id for p in plans if p.plan_id != old])
+                etype = "UPGRADED" if sub.plan_id > old else "DOWNGRADED"
+            plan = plans[sub.plan_id - 1]
+            set_values = {
+                "plan_id": plan.plan_id,
+                "price_id": plan.price_id,
+                "unit_amount": plan.amount,
+                "quantity": sub.quantity,
+                "discount_amount": 0,
+                "tax_amount": 0,
+                "total_amount": round(plan.amount * sub.quantity, 4),
+            }
+            event.update(
+                event_type=etype,
+                from_status=sub.status,
+                to_status=sub.status,
+                actor="user:admin",
+            )
+        set_values["updated_at"] = now
+        st.pending.append(event)
+        return {"subscription_id": sub.subscription_id}, set_values
+
+
+def _status_fields(status: str, now: datetime) -> dict:
+    """The columns a move to `status` sets, consistent with it."""
+    out: dict = {
+        "status": status,
+        "next_billing_at": None,
+        "cancel_at": None,
+        "canceled_at": None,
+        "ended_at": None,
+        "cancel_at_period_end": 0,
+    }
+    if status == "ACTIVE":
+        out["next_billing_at"] = now + timedelta(days=30)
+    elif status == "PAST_DUE":
+        out["next_billing_at"] = now + timedelta(days=3)
+    elif status == "CANCELED":
+        out["canceled_at"] = now
+        out["ended_at"] = now
+    elif status == "EXPIRED":
+        out["ended_at"] = now
+    return out
+
+
+class _SubscriptionEvents(_FinanceEntity):
+    """An INSERT records a subscription change an UPDATE made, the oldest
+    first, or else a renewal of a live subscription; a DELETE removes a seeded
+    event from the tail -- a leaf, so no foreign key breaks."""
+
     table = "customer_subscription_events"
     columns: ClassVar[list[Column]] = [
-        Column("event_id", "bigint", nullable=False, auto=True)
+        Column("event_id", "bigint", nullable=False, auto=True),
+        Column("subscription_id", "bigint", nullable=False),
+        Column("event_type", "varchar(64)", nullable=False),
+        Column("from_status", "varchar(32)"),
+        Column("to_status", "varchar(32)"),
+        Column("occurred_at", "timestamp", nullable=False),
+        Column("actor", "varchar(128)"),
+        # NOT NULL with no default on snowflake and databricks.
+        Column("metadata", "text", nullable=False),
     ]
-    # Leaf table — nothing references it, so a delete never breaks a foreign key;
-    # inserts would need an FK + JSON column, so this entity only deletes.
-    supports = (OpKind.DELETE,)
-    rows_per_set = 1
+    supports = (OpKind.INSERT, OpKind.DELETE)
+    rows_per_set = 5
+
+    def new_row(self, rng: random.Random, i: int) -> dict:
+        st = self.st
+        if st.pending:
+            event = st.pending.pop(0)
+        else:
+            live = [s for s in st.subs if s.status in LIVE_STATUSES]
+            sub = rng.choice(live or st.subs)
+            event = {
+                "subscription_id": sub.subscription_id,
+                "event_type": "RENEWED",
+                "from_status": sub.status,
+                "to_status": sub.status,
+                "occurred_at": st.tick(),
+                "actor": "system",
+            }
+        return {**event, "metadata": "{}"}
 
     def target(self, i: int, existing: int) -> dict:
         return {"event_id": i + 1}
 
 
 class _Finance(Model):
-    entities: ClassVar[list[Entity]] = [_Customers(), _SubscriptionEvents()]
+    # A change continues the earlier ones: a subscription's plan, seats and
+    # status, the events still to record, the clock.
+    replays = True
+
+    def __init__(self) -> None:
+        self.entities = [
+            _Customers(),
+            _PaymentMethods(self),
+            _Subscriptions(self),
+            _SubscriptionEvents(self),
+        ]
+        self._state: _State | None = None
+
+    @property
+    def state(self) -> _State:
+        if self._state is None:
+            raise RuntimeError("finance: a change planned before prepare()")
+        return self._state
+
+    def prepare(self, ctx: PlanContext) -> None:
+        """The seed's current subscriptions and payment methods, then every
+        earlier run planned again on them."""
+        tables = {
+            t.name: t
+            for t in self.build_initial(
+                random.Random(INITIAL_SEED), BASE_SIZE * ctx.size
+            )
+        }
+        first: dict[int, dict] = {}
+        for r in tables["customer_subscriptions"].rows:
+            first.setdefault(r["customer_id"], r)
+        self._state = _State(
+            subs=[
+                _Sub(
+                    r["subscription_id"],
+                    r["customer_id"],
+                    r["plan_id"],
+                    r["quantity"],
+                    r["status"],
+                )
+                for r in first.values()
+            ],
+            payment_methods=[dict(r) for r in tables["payment_methods"].rows],
+            pending=[],
+        )
+        for spec in ctx.history:
+            ctx.replan(self, spec)
 
     def build_initial(self, rng: random.Random, n: int) -> list[Table]:
         random.seed(SEED)
