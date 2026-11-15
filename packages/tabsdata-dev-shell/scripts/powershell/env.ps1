@@ -143,11 +143,12 @@ options:
 
 function _tdd_vars_help_unset {
     _tdd_help_text @'
-usage: tdd env unset (--crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --py-idx | --py-default-idx)...
+usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --py-idx | --py-default-idx)...
 
 Remove the selected variables from THIS shell; several selections combine in one call.
 
 options:
+  --all  every selection below but --vars, which needs a PREFIX: --crypto --secrets --pypi-twine --td --py-idx --py-default-idx
   --crypto  _TDD_CRYPTO_KEY
   --secrets  every secret _TDD_SYSTEMS names, and the list itself
   --pypi-twine  TWINE_USERNAME and TWINE_PASSWORD
@@ -548,6 +549,7 @@ function _tdd_vars_set {
 
 function _tdd_vars_unset {
     param([string[]]$Argv)
+    $all = $false
     $crypto = $false
     $secrets = $false
     $pypiTwine = $false
@@ -557,6 +559,10 @@ function _tdd_vars_unset {
     $pyDefault = $false
     for ($i = 0; $i -lt $Argv.Count; ) {
         switch -Regex ($Argv[$i]) {
+            '^--all$' {
+                $all = $crypto = $secrets = $pypiTwine = $td = $pyExtra = $pyDefault = $true
+                $i++; continue
+            }
             '^--crypto$' { $crypto = $true; $i++; continue }
             '^--secrets$' { $secrets = $true; $i++; continue }
             '^--pypi-twine$' { $pypiTwine = $true; $i++; continue }
@@ -580,14 +586,15 @@ function _tdd_vars_unset {
     _tdd_cmd_check
     if (_tdd_failed) { return }
     if (-not $crypto -and -not $secrets -and -not $pypiTwine -and -not $td -and $prefixes.Count -eq 0 -and -not $pyExtra -and -not $pyDefault) {
-        _tdd_error 'nothing selected: --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --py-idx and/or --py-default-idx (see --help)'
+        _tdd_error 'nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --py-idx and/or --py-default-idx (see --help)'
         return
     }
     $wanted = [System.Collections.Generic.List[string]]::new()
     if ($crypto) { $wanted.Add($global:_TDD_VARS_CRYPTO) }
     if ($secrets) {
         if (-not (_tdd_vars_get $global:_TDD_VARS_SYSTEMS)) {
-            _tdd_warn "$($global:_TDD_VARS_SYSTEMS) is not set: no secrets are recorded in this shell, none removed"
+            # --all asked for whatever is there, so no secrets is not news.
+            if (-not $all) { _tdd_warn "$($global:_TDD_VARS_SYSTEMS) is not set: no secrets are recorded in this shell, none removed" }
         } else {
             foreach ($p in (_tdd_vars_words (_tdd_vars_get $global:_TDD_VARS_SYSTEMS))) {
                 foreach ($n in (_tdd_vars_names "^${p}__")) { $wanted.Add($n) }

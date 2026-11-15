@@ -92,7 +92,7 @@ tddfn_env() {
             _tdd_rc=1
             ;;
     esac
-    unset _tdd_sub _tdd_crypto _tdd_secrets _tdd_pypi_twine _tdd_td _tdd_prefixes _tdd_py_extra _tdd_py_default _tdd_vault _tdd_item _tdd_field _tdd_value _tdd_reveal _tdd_rest _TDD_INDEX_RESOLVED \
+    unset _tdd_sub _tdd_all _tdd_crypto _tdd_secrets _tdd_pypi_twine _tdd_td _tdd_prefixes _tdd_py_extra _tdd_py_default _tdd_vault _tdd_item _tdd_field _tdd_value _tdd_reveal _tdd_rest _TDD_INDEX_RESOLVED \
         _tdd_force _tdd_kept _tdd_args _tdd_lines _tdd_err _tdd_names _tdd_n _tdd_json _tdd_v _tdd_p _tdd_rows _tdd_set_names _tdd_unset_names _tdd_row _tdd_val _tdd_shown
     return "$_tdd_rc"
 }
@@ -142,11 +142,12 @@ HELP
 
 _tdd_vars_help_unset() {
     _tdd_help_text <<'HELP'
-usage: tdd env unset (--crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --py-idx | --py-default-idx)...
+usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --py-idx | --py-default-idx)...
 
 Remove the selected variables from THIS shell; several selections combine in one call.
 
 options:
+  --all  every selection below but --vars, which needs a PREFIX: --crypto --secrets --pypi-twine --td --py-idx --py-default-idx
   --crypto  _TDD_CRYPTO_KEY
   --secrets  every secret _TDD_SYSTEMS names, and the list itself
   --pypi-twine  TWINE_USERNAME and TWINE_PASSWORD
@@ -356,6 +357,7 @@ _tdd_vars_set() {
 }
 
 _tdd_vars_unset() {
+    _tdd_all=0
     _tdd_crypto=0
     _tdd_secrets=0
     _tdd_pypi_twine=0
@@ -365,6 +367,9 @@ _tdd_vars_unset() {
     _tdd_py_default=0
     while [ $# -gt 0 ]; do
         case "$1" in
+            --all)
+                _tdd_all=1 _tdd_crypto=1 _tdd_secrets=1 _tdd_pypi_twine=1 _tdd_td=1 _tdd_py_extra=1 _tdd_py_default=1
+                shift ;;
             --crypto) _tdd_crypto=1; shift ;;
             --secrets) _tdd_secrets=1; shift ;;
             --pypi-twine) _tdd_pypi_twine=1; shift ;;
@@ -385,14 +390,15 @@ _tdd_vars_unset() {
     fi
     _tdd_cmd_check || return 1
     if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ "$_tdd_td" = 0 ] && [ -z "$_tdd_prefixes" ] && [ "$_tdd_py_extra" = 0 ] && [ "$_tdd_py_default" = 0 ]; then
-        _tdd_error "nothing selected: --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --py-idx and/or --py-default-idx (see --help)"
+        _tdd_error "nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --py-idx and/or --py-default-idx (see --help)"
         return 1
     fi
     _tdd_unset_names=""
     [ "$_tdd_crypto" = 1 ] && _tdd_unset_names="$_tdd_unset_names $_TDD_VARS_CRYPTO"
     if [ "$_tdd_secrets" = 1 ]; then
         if [ -z "${_TDD_SYSTEMS:-}" ]; then
-            _tdd_warn "$_TDD_VARS_SYSTEMS is not set: no secrets are recorded in this shell, none removed"
+            # --all asked for whatever is there, so no secrets is not news.
+            [ "$_tdd_all" = 1 ] || _tdd_warn "$_TDD_VARS_SYSTEMS is not set: no secrets are recorded in this shell, none removed"
         else
             for _tdd_p in $(printf '%s' "$_TDD_SYSTEMS"); do
                 _tdd_unset_names="$_tdd_unset_names $(_tdd_vars_names "^${_tdd_p}__" | tr '\n' ' ')"

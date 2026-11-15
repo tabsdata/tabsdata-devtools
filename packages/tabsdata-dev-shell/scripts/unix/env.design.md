@@ -35,7 +35,9 @@ crypto key, the 1Password secrets, tabsdata's `TD_*` settings and the Python ind
 - `unset --td` clears every `TD_*` variable -- tabsdata's own; none of tdd's are `TD_`.
   `--vars PREFIX` clears by prefix but never `TDD_DIR`, which `tdd` itself needs.
 - **Selections combine**: `set --crypto --secrets --py-idx URL` is one call, and `unset` the
-  same, so a shell is furnished or cleared in one line. Nothing reaches disk -- both fetches are
+  same, so a shell is furnished or cleared in one line. `unset --all` is every selection that
+  takes no value -- all but `--vars`, which has no PREFIX to default to -- and does not warn
+  that `_TDD_SYSTEMS` is unset: it asked for whatever is there. Nothing reaches disk -- both fetches are
   `--format export` output eval'd here.
 - `unset --py-idx` also clears the legacy `UV_EXTRA_INDEX_URL`, and `--py-default-idx` the legacy
   `UV_INDEX_URL`, so a shell that predates the rename does not keep a stale index alive;
