@@ -210,10 +210,40 @@ def tdk(
         if r.returncode != 0:
             return None
         try:
-            return json.loads(r.stdout)
+            data = json.loads(r.stdout)
         except json.JSONDecodeError:
             return None
+        rows, _ = _every_page(args, data)
+        return rows
     return r
+
+
+def _every_page(args: list[str], data: object) -> tuple[object | None, str]:
+    """A listing's rows, every page of them. tdk 2.4 answers a list command
+    with a page -- ``{"items": [...], "truncated", "next", "order"}``, 100
+    rows unless ``--max-result`` says otherwise -- where earlier tdks answered
+    the rows themselves. Each caller wants the rows and all of them (a failed
+    transaction past the first hundred is still a failure), so the next pages
+    are read with ``--cursor`` until there is none. Anything else is returned
+    as it came. ``(None, why)`` when a later page cannot be read: a listing
+    cut short would read as complete."""
+    if not (isinstance(data, dict) and isinstance(data.get("items"), list)):
+        return data, ""
+    rows = list(data["items"])
+    cursor = data.get("next")
+    while cursor:
+        r = run_tdk(
+            tdk_argv(*args, "--format", "json", "--cursor", str(cursor)), check=False
+        )
+        if r.returncode != 0:
+            return None, last_err(r)
+        try:
+            page = json.loads(r.stdout)
+        except json.JSONDecodeError as exc:
+            return None, f"not JSON: {exc}"
+        rows.extend(page.get("items") or [])
+        cursor = page.get("next")
+    return rows, ""
 
 
 def tdk_read(args: list[str]) -> tuple[object | None, str]:
@@ -228,9 +258,10 @@ def tdk_read(args: list[str]) -> tuple[object | None, str]:
     if r.returncode != 0:
         return None, last_err(r)
     try:
-        return json.loads(r.stdout), ""
+        data = json.loads(r.stdout)
     except json.JSONDecodeError as exc:
         return None, f"not JSON: {exc}"
+    return _every_page(args, data)
 
 
 def domain_env() -> dict:

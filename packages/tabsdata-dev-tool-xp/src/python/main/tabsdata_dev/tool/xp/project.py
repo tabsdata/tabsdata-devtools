@@ -38,6 +38,15 @@ def trx_status(s: str) -> str:
     return _TRX_CODES.get(s, s)
 
 
+def trx_state(t: dict) -> str:
+    """A listed transaction's (or worker's) status as its long name. tdk before
+    2.4 lists the code (``status``: ``L``); 2.4 lists the name
+    (``status_name``: ``Stalled``) and no ``status``, so a check on the code
+    alone found no transaction failed, ever."""
+    code = t.get("status")
+    return trx_status(str(code)) if code else str(t.get("status_name") or "")
+
+
 # ------------------------------------------------------------ instances ----
 def cmd_list_suites(args) -> tuple[str, dict]:
     override = getattr(args, "suites_dir", None)
@@ -753,10 +762,10 @@ def monitor_trx(project: str, monitor: Monitor) -> None:
         )
         time.sleep(max(0.0, min(MONITOR_RETRY_PAUSE, deadline - time.monotonic())))
     trx = shell.tdk(["trx", "list", "--proj", project], check=False) or []
-    failed = [t for t in trx if trx_status(str(t.get("status", ""))) in FAILED_TRX]
+    failed = [t for t in trx if trx_state(t) in FAILED_TRX]
     if failed:
         detail = "\n".join(
-            f"   {trx_status(str(t.get('status', ''))):10} {t.get('collection', '?'):26} (tx {t.get('id', '?')})"
+            f"   {trx_state(t):10} {t.get('collection', '?'):26} (tx {t.get('id', '?')})"
             for t in failed
         )
         rep().log(f"failed transactions in {project}", detail)
@@ -962,7 +971,7 @@ def collect_worker_logs(failed: list) -> str:
                 want_json=False,
                 check=False,
             )
-            status = str(w.get("status", "?"))
+            status = trx_state(w) or "?"
             if r.returncode == 0 and path.exists():
                 lines.append(f"   {trx} {status:10} {path}")
             else:
