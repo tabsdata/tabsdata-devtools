@@ -61,7 +61,7 @@ class Oracle(SingleContainerHosting, SqlDatabase):
         ]
 
     def drop_all_tables(self, uri: str) -> None:
-        from sqlalchemy import create_engine
+        from tabsdata_dev.common.systems.engines import create_engine
 
         engine = create_engine(uri)
         try:

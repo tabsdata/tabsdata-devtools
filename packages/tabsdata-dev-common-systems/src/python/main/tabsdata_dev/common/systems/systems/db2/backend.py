@@ -192,7 +192,7 @@ class Db2(SingleContainerHosting, SqlDatabase):
         # drop this schema's views + tables (FK order) explicitly, keeping the
         # schema itself (create-data reloads into it). ibm_db_sa has no AUTOCOMMIT
         # isolation, so each drop commits on its own (rollback + retry on FK block).
-        from sqlalchemy import create_engine
+        from tabsdata_dev.common.systems.engines import create_engine
 
         m = re.search(r"currentSchema=([^&]+)", uri)
         if not m:
