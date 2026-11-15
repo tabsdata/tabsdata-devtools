@@ -183,14 +183,15 @@ def test_sizes_read_well():
     assert ci._size(5 * 1024**3) == "5.0 GiB"
 
 
-def test_expand_expands_twice_into_the_dir(gh, tmp_path, monkeypatch, capsys):
+def test_expands_twice_into_the_dir_by_default(gh, tmp_path, monkeypatch, capsys):
     """The artifact is a zip holding a tar.gz: the zip is extracted, the tar
     expanded, and the dir is left with the tar's contents. Both artifacts ship
-    an archive of the same name; each is expanded apart, so neither clobbers
-    the other before it is opened."""
+    an archive of the same name, as a release run's assemblies each ship
+    tabsdata-assembly-devpi.tar.gz; each is expanded apart, so neither clobbers
+    the other before it is opened, and no flag is needed for it."""
     gh(RUNS, [_art("packed-mac"), _art("packed-linux"), _art("plain")])
     code, events = _run(
-        ["download", "--action", "7", "--dir", "out", "--expand", "--format", "json"],
+        ["download", "--action", "7", "--dir", "out", "--format", "json"],
         monkeypatch,
         capsys,
     )
@@ -213,12 +214,14 @@ def test_expand_expands_twice_into_the_dir(gh, tmp_path, monkeypatch, capsys):
     assert not any(": downloading" in e["message"] for e in events)
 
 
-def test_without_expand_the_archive_is_left_as_the_zip_held_it(
+def test_no_expand_leaves_the_archive_as_the_zip_held_it(
     gh, tmp_path, monkeypatch, capsys
 ):
     gh(RUNS, [_art("packed-logs")])
     code, _ = _run(
-        ["download", "--action", "7", "--format", "json"], monkeypatch, capsys
+        ["download", "--action", "7", "--no-expand", "--format", "json"],
+        monkeypatch,
+        capsys,
     )
     assert code == 0
     assert (tmp_path / "bundle.tar.gz").exists()
@@ -228,8 +231,8 @@ def test_two_artifacts_with_the_same_file_do_not_overwrite(
     gh, tmp_path, monkeypatch, capsys
 ):
     """Two artifacts holding the same file (as the assemblies of a release run
-    each hold the same tar.gz, left unexpanded): the second is refused, naming
-    the first, rather than silently winning."""
+    each hold the same tar.gz, left unexpanded by --no-expand): the second is
+    refused, naming the first, rather than silently winning."""
     gh(RUNS, [_art("clash-a"), _art("clash-b")])
     code, events = _run(
         ["download", "--action", "7", "--parallel", "1", "--format", "json"],
