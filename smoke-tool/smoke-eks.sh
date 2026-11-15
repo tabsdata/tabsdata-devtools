@@ -28,7 +28,8 @@ usage: smoke-eks.sh --name NAME --kube-config FILE --kube-context NAME --td-vers
                    [--db-domain SYSTEM] [--storage-domain SYSTEM] [--llm-domain SYSTEM]
                    [--td-extras EXTRAS] [--td-fn-memory SIZE] [--td-fn-disk SIZE]
                    [--venv-type uv|pyenv|conda] [--py-version VERSION] [--xp-suites LIST]
-                   [--expect-pods LIST] [--force] [--keep] [--profile NAME]
+                   [--expect-pods LIST] [--force] [--keep]
+                   [--py-cache-clean] [--profile NAME]
                    [--log FILE] [--tdd-dir DIR] [--verbose]
 
 Tabsdata EKS smoke test.
@@ -104,6 +105,10 @@ options:
                       (default: no -- domains destroyed, instance deleted,
                       namespace deleted, venv deleted; a failed run always
                       leaves everything standing)
+  --py-cache-clean    first purge tabsdata from the uv and pip caches (tdd
+                      pycache clean), so a republished wheel of the same version
+                      is not served stale (default: no -- the cache is shared,
+                      and a purge breaks an install another run is making from it)
   --profile NAME      the tdk connection profile every `tdk` call and every xp
                       suite uses (tdk COMMAND --profile NAME), so this run's
                       login never replaces another shell's on the same account
@@ -152,6 +157,7 @@ UV_INDEX_URI=""
 SUITES="test,tableframe_api,dataquality,grok/s3_examples,grok/s3_world_csv,cloud-connectors"
 FORCE=""                 # 1 with --force; empty otherwise
 KEEP=""                  # 1 with --keep; empty otherwise (so ${KEEP:+--keep} works)
+PY_CACHE_CLEAN=""        # 1 with --py-cache-clean; empty otherwise
 LOG=""
 PROFILE=""               # --profile: defaults to $BASE once --name is known
 VERBOSE=0
@@ -180,6 +186,7 @@ while [ $# -gt 0 ]; do
         --xp-suites) SUITES="$2"; shift 2 ;;
         --force | -f) FORCE=1; shift ;;
         --keep) KEEP=1; shift ;;
+        --py-cache-clean) PY_CACHE_CLEAN=1; shift ;;
         --log) LOG="$2"; shift 2 ;;
         --profile) PROFILE="$2"; shift 2 ;;
         --tdd-dir) TDD_DIR_OPT="$2"; shift 2 ;;
@@ -281,7 +288,9 @@ if [ "${#SUITE_LIST[@]}" -eq 0 ]; then
     echo "smoke-eks: --xp-suites needs at least one selector" >&2
     exit 1
 fi
-STAGE_NAMES=(unset-td unset-pypi set-crypto cluster systems pycache clean-previous create-venv install)
+STAGE_NAMES=(unset-td unset-pypi set-crypto cluster systems)
+[ -n "$PY_CACHE_CLEAN" ] && STAGE_NAMES[${#STAGE_NAMES[@]}]="pycache"
+for stage in clean-previous create-venv install; do STAGE_NAMES[${#STAGE_NAMES[@]}]="$stage"; done
 [ "$TD_VERSION" = "2.0.2" ] && STAGE_NAMES[${#STAGE_NAMES[@]}]="cdc-driver"
 for stage in domains namespace worker-logs-setup init configure create start-1 pods-1 forward-1 login-1; do STAGE_NAMES[${#STAGE_NAMES[@]}]="$stage"; done
 for stage in stop-1 venv-update start-2 pods-2 forward-2 login-2; do STAGE_NAMES[${#STAGE_NAMES[@]}]="$stage"; done
@@ -428,6 +437,7 @@ common_screen "  --llm-domain        ${LLM_SYSTEM:-(none)}${LLM_SYSTEM:+   -> do
 common_screen "  --expect-pods       $EXPECT_PODS"
 common_screen "  --force             $([ -n "$FORCE" ] && echo "yes (replace an existing venv/instance/namespace)" || echo "no (an existing one is an error)")"
 common_screen "  --keep              $([ -n "$KEEP" ] && echo "yes (also: xp one-shot --keep)" || echo "no (domains, instance, namespace and venv deleted at the end)")"
+common_screen "  --py-cache-clean    $([ -n "$PY_CACHE_CLEAN" ] && echo "yes (tabsdata purged from the uv and pip caches)" || echo "no (the caches are left alone)")"
 common_screen "  --profile           $PROFILE   -> tdk COMMAND --profile $PROFILE, xp --profile $PROFILE"
 common_screen "  --log               $LOG"
 common_screen "  --tdd-dir           $TDD_DIR_OPT"
@@ -469,8 +479,13 @@ common_run tdd system status --sys "$DB_SYSTEM"
 common_run tdd system status --sys s3
 [ -z "$LLM_SYSTEM" ] || common_run tdd system status --sys "$LLM_SYSTEM"
 
-common_stage pycache "purge tabsdata from the uv and pip caches"
-common_run tdd pycache clean
+if [ -n "$PY_CACHE_CLEAN" ]; then
+    common_stage pycache "purge tabsdata from the uv and pip caches (--py-cache-clean)"
+    # a republished wheel of the same version must not be served stale from the
+    # cache; opt-in, since the cache is shared and a purge breaks an install
+    # another run is making from it
+    common_run tdd pycache clean
+fi
 
 common_stage clean-previous "remove what a previous $INSTANCE left (--force; nothing exists otherwise)"
 # scoped to THIS run's names; the namespace delete waits -- a create over a
