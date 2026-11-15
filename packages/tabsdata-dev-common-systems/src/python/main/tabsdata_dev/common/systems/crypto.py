@@ -104,16 +104,21 @@ def require_secret() -> str:
         return _secret_override
     secret = os.environ.get(ENV_VAR, "")
     if len(secret) < MIN_SECRET_LEN:
-        # The variable used to be TD_BACKENDS_CRYPTO_KEY; a shell still carrying
-        # that one deserves to be told what to run rather than "unset".
+        # What to run comes first: the key is never typed by hand, and a shell
+        # still carrying the old TD_BACKENDS_CRYPTO_KEY is told it is not read.
+        state = (
+            "is not set"
+            if not secret
+            else f"is shorter than {MIN_SECRET_LEN} characters"
+        )
         hint = (
-            " TD_BACKENDS_CRYPTO_KEY is set but no longer read: run `tdd env set --crypto`."
+            " (TD_BACKENDS_CRYPTO_KEY is set but no longer read)"
             if os.environ.get("TD_BACKENDS_CRYPTO_KEY")
             else ""
         )
         raise TdxError(
-            f"{ENV_VAR} must be set and at least {MIN_SECRET_LEN} characters long "
-            f"to run the system / domain commands (it encrypts the descriptors)." + hint
+            f"run `tdd env set --crypto` first: {ENV_VAR} {state}{hint}, and the "
+            f"system / domain commands need it (it encrypts the descriptors)"
         )
     return secret
 

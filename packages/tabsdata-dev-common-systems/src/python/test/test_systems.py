@@ -1461,6 +1461,51 @@ def test_a_star_elsewhere_is_refused_before_anything_runs(
     assert why in next(e for e in events if e["event"] == "error")["message"]
 
 
+@pytest.mark.parametrize(
+    ("tool", "argv"),
+    [
+        (constants.SYS_TOOL, [constants.V_STATUS, "--sys", "dev1"]),
+        (constants.SYS_TOOL, [constants.V_DESTROY, "--sys", "d*", "--force"]),
+        (constants.SYS_TOOL, [constants.V_CREATE, "--type", "dev,fs"]),
+        (constants.SYS_TOOL, [constants.V_LIST]),
+        (constants.DOM_TOOL, [constants.V_CREATE, "--sys", "dev1"]),
+        (constants.DOM_TOOL, [constants.V_DESTROY, "--domain", "ALL"]),
+    ],
+)
+def test_without_the_key_every_store_verb_fails_before_it_starts(
+    small_store, capsys, monkeypatch, tool, argv
+):
+    """No key, no run: the verb is refused up front naming what to run, not at
+    its first descriptor -- after a batch has started a child per target."""
+    monkeypatch.delenv("_TDD_CRYPTO_KEY")
+    rc, events = _run_json(capsys, tool, *argv)
+    assert rc == 1 and small_store == []
+    message = next(e for e in events if e["event"] == "error")["message"]
+    assert message.startswith("run `tdd env set --crypto` first: ")
+    assert "_TDD_CRYPTO_KEY is not set" in message
+
+
+def test_without_the_key_the_keyless_verbs_and_help_still_run(
+    small_store, capsys, monkeypatch
+):
+    monkeypatch.delenv("_TDD_CRYPTO_KEY")
+    rc, _ = _run_json(capsys, constants.SYS_TOOL, constants.V_TYPES)
+    assert rc == 0
+    rc, _ = _run_json(capsys, constants.DOM_TOOL, constants.V_TYPES)
+    assert rc == 0
+    rc, _ = _run_json(capsys, constants.SYS_TOOL, constants.V_STATUS, "--help")
+    assert rc == 0
+
+
+def test_a_short_key_is_named_as_short(small_store, capsys, monkeypatch):
+    monkeypatch.setenv("_TDD_CRYPTO_KEY", "short")
+    rc, events = _run_json(capsys, constants.SYS_TOOL, constants.V_LIST)
+    assert rc == 1
+    message = next(e for e in events if e["event"] == "error")["message"]
+    assert "run `tdd env set --crypto` first" in message
+    assert "is shorter than 12 characters" in message
+
+
 def test_a_manifest_destroy_leaves_out_what_the_store_does_not_hold(
     small_store, capfd, tmp_path
 ):

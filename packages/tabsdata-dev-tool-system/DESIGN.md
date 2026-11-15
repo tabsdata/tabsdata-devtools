@@ -61,7 +61,12 @@ connection details kept as encrypted descriptors.
   writes it, `_1p push` puts it in the vault, `_1p fetch --secrets` reads it back as the variables
   `create` needs. How it files (delete, then create; the item on stdin) is in the `_1p` design doc.
 - Every descriptor read or write needs `_TDD_CRYPTO_KEY`; `create --force` replaces a descriptor
-  an older key left unreadable.
+  an older key left unreadable. **No key fails fast**, on both tools: every verb but the four that
+  never touch the store (`types`, `1p-template`, `clean-docker`, `fetch-bin`), `config` and help
+  is refused before it starts with ``run `tdd env set --crypto` first: _TDD_CRYPTO_KEY is not set``
+  (or `is shorter than 12 characters`). It used to fail at the first descriptor read: a create
+  could provision before writing one, and a batch started a child per target, each failing the
+  same way.
 - **A verb exists when some type exposes it**, gated on a capability: `purge` on
   `supports_purge`, `restart` on `supports_restart` (a container or a native server; a stopped
   native one is started), `connect` on `is_container`. `fetch-bin` is ungated on purpose, so
