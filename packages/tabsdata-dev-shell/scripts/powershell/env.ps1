@@ -15,6 +15,8 @@ if (-not $global:_TDD_COMMON_LOADED) { . $env:_TDD_COMMON_PS1 }
 #                                                  --pypi-twine` (DevSecrets' PYPI_TWINE_USERNAME/_PASSWORD)
 #     td         TD_*                              (unset only)
 #     vars       <PREFIX>*                         (unset only)
+#     sys/domain <NAME>__<KEY>...                  a system's or domain's descriptor, via `tdd system|domain
+#                                                  info --format export --prefix NAME`, NAME uppercased
 #     py-idx     UV_INDEX, PIP_EXTRA_INDEX_URL     the extra Python package index, with UV_INDEX_STRATEGY=
 #                                                  unsafe-best-match so uv considers it (+ legacy UV_EXTRA_INDEX_URL on unset)
 #     py-default-idx  UV_DEFAULT_INDEX, PIP_INDEX_URL  the default index (+ legacy UV_INDEX_URL on unset)
@@ -119,7 +121,7 @@ example: tdd env set --crypto --secrets && tdd env show
 
 function _tdd_vars_help_set {
     _tdd_help_text @'
-usage: tdd env set (--crypto | --secrets | --pypi-twine | --py-idx URL | --py-default-idx URL)...
+usage: tdd env set (--crypto | --secrets | --pypi-twine | --sys NAME | --domain NAME | --py-idx URL | --py-default-idx URL)...
                    [--vault 1p:VAULT] [--item ITEM] [--field FIELD] [--value VALUE] [--force]
 
 Export the selected variables in THIS shell; several selections combine in one call. The
@@ -131,6 +133,8 @@ options:
   --crypto  _TDD_CRYPTO_KEY, the key that encrypts the system and domain descriptors; read only when the variable is not already set, unless --force (or --value, which reads nothing)
   --secrets  every <PREFIX>__<KEY> secret of a shared vault, plus _TDD_SYSTEMS, the prefix list that `unset --secrets` reads back
   --pypi-twine  the PyPI upload credentials, for twine: the fields PYPI_TWINE_USERNAME and PYPI_TWINE_PASSWORD of item DevSecrets (the crypto key's item and vault) exported as TWINE_USERNAME and TWINE_PASSWORD, the names `twine upload` reads. Fetched every time, set or not
+  --sys NAME  system NAME's descriptor as <NAME>__<KEY> variables, NAME uppercased: what `tdd system info --sys NAME --format export --prefix NAME` prints (repeatable; needs _TDD_CRYPTO_KEY, which --crypto in the same call sets first)
+  --domain NAME  domain NAME's descriptor the same way, from `tdd domain info --domain NAME` (repeatable)
   --py-idx URL  the extra Python package index: UV_INDEX and PIP_EXTRA_INDEX_URL, plus UV_INDEX_STRATEGY=unsafe-best-match so uv considers it. URL is a URL, or @dev for the development index (https://d3mm0r95u5i3hf.cloudfront.net/simple/), @dev:NAME for namespace NAME on it (https://d3mm0r95u5i3hf.cloudfront.net/NAME/, what tdd pypi push --at NAME publishes), @local[::PORT][:NAME] for tdd pypi serve on this machine (http://localhost:PORT/NAME/, PORT 8000 and NAME simple unless given) or @prod for the published one (https://pypi.tabsdata.com/simple/) -- quote a marker, since a bare @dev is PowerShell's splatting syntax
   --py-default-idx URL  the default Python package index: UV_DEFAULT_INDEX and PIP_INDEX_URL. Takes '@dev', '@dev:NAME', '@local[::PORT][:NAME]' and '@prod' too
   --vault 1p:VAULT  the vault to read from, as a provider ref (1p is the only provider today). Defaults: --crypto and --pypi-twine 1p:Employee, --secrets 1p:dev_xp
@@ -143,17 +147,19 @@ options:
 
 function _tdd_vars_help_unset {
     _tdd_help_text @'
-usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --py-idx | --py-default-idx)...
+usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --sys NAME | --domain NAME | --py-idx | --py-default-idx)...
 
 Remove the selected variables from THIS shell; several selections combine in one call.
 
 options:
-  --all  every selection below but --vars, which needs a PREFIX: --crypto --secrets --pypi-twine --td --py-idx --py-default-idx
+  --all  every selection below that takes no value -- not --vars, --sys or --domain: --crypto --secrets --pypi-twine --td --py-idx --py-default-idx
   --crypto  _TDD_CRYPTO_KEY
   --secrets  every secret _TDD_SYSTEMS names, and the list itself
   --pypi-twine  TWINE_USERNAME and TWINE_PASSWORD
   --td  every variable starting with TD_ -- tabsdata's own. tdd's _TDD_SYSTEMS and _TDD_CRYPTO_KEY are not among them; --secrets and --crypto remove those
   --vars PREFIX  every variable starting with PREFIX (repeatable). TDD_DIR, the tdd dir itself, is never unset
+  --sys NAME  every <NAME>__<KEY> variable, NAME uppercased: what `set --sys NAME` exported, without reading the descriptor, which may be gone (repeatable)
+  --domain NAME  the same for a domain (repeatable)
   --py-idx  UV_INDEX and PIP_EXTRA_INDEX_URL, and the legacy UV_EXTRA_INDEX_URL with them
   --py-default-idx  UV_DEFAULT_INDEX and PIP_INDEX_URL, and the legacy UV_INDEX_URL with them
 '@
@@ -340,21 +346,23 @@ function _tdd_vars_parse_exports {
     }
 }
 
-# Run `tdd-exe _1p fetch ARGS` and apply the export lines it prints -- the one
-# way a value a Python tool read reaches this session; appends the names it set
+# Run `tdd-exe TOOL ACTION ARGS` -- `_1p fetch`, `system info`, `domain info` --
+# and apply the export lines it prints -- the one way a value a Python tool read
+# reaches this session; appends the names it set
 # to $Names. Reports and leaves $_TDD_RC at 1
 # on failure -- the status never travels back as a value, because this function
 # has a caller that emits.
 function _tdd_vars_apply {
-    param([string[]]$FetchArgs, [System.Collections.Generic.List[string]]$Names)
+    param([string[]]$ExeArgs, [System.Collections.Generic.List[string]]$Names)
+    $what = "tdd $($ExeArgs[0]) $($ExeArgs[1])"
     $errFile = [System.IO.Path]::GetTempFileName()
     try {
-        $out = & { tdd-exe _1p fetch @FetchArgs 2>$errFile }
+        $out = & { tdd-exe @ExeArgs 2>$errFile }
         if ($global:_TDD_RC -ne 0) {
             $details = Get-Content -LiteralPath $errFile -Raw
             $last = @(@($details -split "`r?`n") | Where-Object { $_ -ne '' -and $_ -notmatch '^details:' })
             $summary = if ($last.Count -gt 0) { $last[-1] } else { '' }
-            _tdd_error "tdd _1p fetch failed: $summary" $details
+            _tdd_error "$what failed: $summary" $details
             return
         }
     } finally {
@@ -362,16 +370,45 @@ function _tdd_vars_apply {
     }
     $lines = @($out | ForEach-Object { [string]$_ })
     if ($lines.Count -eq 0 -or ($lines -join '') -eq '') {
-        _tdd_error "tdd _1p fetch returned nothing to export"
+        _tdd_error "$what returned nothing to export"
         return
     }
     _tdd_vars_parse_exports $lines $Names
+}
+
+# The variable prefix for a system or domain NAME: NAME uppercased, into
+# $_TDD_VARS_PREFIX; reports and leaves $_TDD_RC at 1 when NAME cannot be one --
+# never returned, since an error event in --format json is success-stream
+# output, and would be the return value. Descriptor names are letters, digits and _ already; one that
+# starts with a digit cannot start a variable name, and ALL (or a comma list)
+# is info's batch form, which renders each backend under its own name.
+# ToUpperInvariant: no culture decides the letters (Turkish i).
+function _tdd_vars_prefix {
+    param([string]$Option, [string]$Name)
+    if ($Name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or $Name -ceq 'ALL') {
+        _tdd_error "$Option takes one name of letters, digits and _, not starting with a digit (got: $Name)"
+        return
+    }
+    $global:_TDD_VARS_PREFIX = $Name.ToUpperInvariant()
+}
+
+# `tdd system|domain info --sys|--domain NAME --format export --prefix PREFIX`,
+# applied; appends the names it set to $Names.
+function _tdd_vars_apply_descriptor {
+    param([string]$Kind, [string]$Option, [string]$Name, [System.Collections.Generic.List[string]]$Names)
+    _tdd_vars_prefix $Option $Name
+    if (_tdd_failed) { return }
+    $prefix = $global:_TDD_VARS_PREFIX
+    _tdd_info "tdd $Kind info $Option $Name --format export --prefix $prefix"
+    _tdd_vars_apply @($Kind, 'info', $Option, $Name, '--format', 'export', '--prefix', $prefix) $Names
 }
 
 # ---------------------------------------------------------------- set
 
 function _tdd_vars_set {
     param([string[]]$Argv)
+    $sysNames = @()
+    $domainNames = @()
     $crypto = $false
     $secrets = $false
     $pypiTwine = $false
@@ -388,6 +425,14 @@ function _tdd_vars_set {
             '^--crypto$' { $crypto = $true; $i++; continue }
             '^--secrets$' { $secrets = $true; $i++; continue }
             '^--pypi-twine$' { $pypiTwine = $true; $i++; continue }
+            '^--sys(=.*)?$' {
+                if (-not (_tdd_optval $Argv $i)) { _tdd_error '--sys needs a NAME'; return }
+                $sysNames += $global:_TDD_OPTVAL; $i += $global:_TDD_CONSUMED; continue
+            }
+            '^--domain(=.*)?$' {
+                if (-not (_tdd_optval $Argv $i)) { _tdd_error '--domain needs a NAME'; return }
+                $domainNames += $global:_TDD_OPTVAL; $i += $global:_TDD_CONSUMED; continue
+            }
             '^(--force|-f)$' { $force = $true; $i++; continue }
             '^--vault(=.*)?$' {
                 if (-not (_tdd_optval $Argv $i)) { _tdd_error '--vault needs a value'; return }
@@ -449,13 +494,17 @@ function _tdd_vars_set {
     if ($global:_TDD_HELP) { _tdd_vars_help_set; return }
     _tdd_cmd_check
     if (_tdd_failed) { return }
+    # Every NAME checked before anything runs -- after the options are read, so
+    # an error honours --format json however late it came.
+    foreach ($n in $sysNames) { _tdd_vars_prefix '--sys' $n; if (_tdd_failed) { return } }
+    foreach ($n in $domainNames) { _tdd_vars_prefix '--domain' $n; if (_tdd_failed) { return } }
     if ($value -and -not $crypto) {
         # Before "nothing selected": --value says what to set, not that anything is.
         _tdd_error '--value is the crypto key itself; pass --crypto to say so'
         return
     }
-    if (-not $crypto -and -not $secrets -and -not $pypiTwine -and -not $pyExtra -and -not $pyDefault) {
-        _tdd_error 'nothing selected: --crypto, --secrets, --pypi-twine, --py-idx URL and/or --py-default-idx URL (see --help)'
+    if (-not $crypto -and -not $secrets -and -not $pypiTwine -and $sysNames.Count -eq 0 -and $domainNames.Count -eq 0 -and -not $pyExtra -and -not $pyDefault) {
+        _tdd_error 'nothing selected: --crypto, --secrets, --pypi-twine, --sys NAME, --domain NAME, --py-idx URL and/or --py-default-idx URL (see --help)'
         return
     }
     if ($vault) {
@@ -489,7 +538,7 @@ function _tdd_vars_set {
         # in every shell); --force refetches.
         $kept = $global:_TDD_VARS_CRYPTO
         # The ok says it when the key was the only selection; otherwise say it here.
-        if ($secrets -or $pypiTwine -or $pyExtra -or $pyDefault) {
+        if ($secrets -or $pypiTwine -or $sysNames.Count -or $domainNames.Count -or $pyExtra -or $pyDefault) {
             _tdd_info "$($global:_TDD_VARS_CRYPTO) is already set; not fetched (use --force to refetch)"
         }
         $crypto = $false
@@ -512,7 +561,15 @@ function _tdd_vars_set {
     }
     if ($fetchArgs.Count -gt 0) {
         _tdd_info "tdd _1p fetch $($fetchArgs -join ' ')"
-        _tdd_vars_apply $fetchArgs $setNames
+        _tdd_vars_apply (@('_1p', 'fetch') + $fetchArgs) $setNames
+        if (_tdd_failed) { return }
+    }
+    foreach ($n in $sysNames) {
+        _tdd_vars_apply_descriptor 'system' '--sys' $n $setNames
+        if (_tdd_failed) { return }
+    }
+    foreach ($n in $domainNames) {
+        _tdd_vars_apply_descriptor 'domain' '--domain' $n $setNames
         if (_tdd_failed) { return }
     }
     if ($pyExtra) {
@@ -550,6 +607,7 @@ function _tdd_vars_set {
 function _tdd_vars_unset {
     param([string[]]$Argv)
     $all = $false
+    $descNames = @()
     $crypto = $false
     $secrets = $false
     $pypiTwine = $false
@@ -567,6 +625,11 @@ function _tdd_vars_unset {
             '^--secrets$' { $secrets = $true; $i++; continue }
             '^--pypi-twine$' { $pypiTwine = $true; $i++; continue }
             '^--td$' { $td = $true; $i++; continue }
+            '^--(sys|domain)(=.*)?$' {
+                $option = "--$($Matches[1])"
+                if (-not (_tdd_optval $Argv $i)) { _tdd_error "$option needs a NAME"; return }
+                $descNames += , @($option, $global:_TDD_OPTVAL); $i += $global:_TDD_CONSUMED; continue
+            }
             '^--vars(=.*)?$' {
                 if (-not (_tdd_optval $Argv $i)) { _tdd_error '--vars needs a PREFIX'; return }
                 $prefixes += $global:_TDD_OPTVAL; $i += $global:_TDD_CONSUMED; continue
@@ -585,8 +648,9 @@ function _tdd_vars_unset {
     if ($global:_TDD_HELP) { _tdd_vars_help_unset; return }
     _tdd_cmd_check
     if (_tdd_failed) { return }
-    if (-not $crypto -and -not $secrets -and -not $pypiTwine -and -not $td -and $prefixes.Count -eq 0 -and -not $pyExtra -and -not $pyDefault) {
-        _tdd_error 'nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --py-idx and/or --py-default-idx (see --help)'
+    foreach ($d in $descNames) { _tdd_vars_prefix $d[0] $d[1]; if (_tdd_failed) { return } }
+    if (-not $crypto -and -not $secrets -and -not $pypiTwine -and -not $td -and $prefixes.Count -eq 0 -and $descNames.Count -eq 0 -and -not $pyExtra -and -not $pyDefault) {
+        _tdd_error 'nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --sys NAME, --domain NAME, --py-idx and/or --py-default-idx (see --help)'
         return
     }
     $wanted = [System.Collections.Generic.List[string]]::new()
@@ -606,6 +670,12 @@ function _tdd_vars_unset {
     if ($td) { foreach ($n in (_tdd_vars_names '^TD_')) { $wanted.Add($n) } }
     foreach ($p in $prefixes) {
         foreach ($n in (_tdd_vars_names "^${p}")) { $wanted.Add($n) }
+    }
+    # By prefix, not by `info --format unset`: the descriptor may be gone, or
+    # unreadable without the crypto key, and the variables are still here.
+    foreach ($d in $descNames) {
+        _tdd_vars_prefix $d[0] $d[1]
+        foreach ($n in (_tdd_vars_names "^$($global:_TDD_VARS_PREFIX)__")) { $wanted.Add($n) }
     }
     if ($pyExtra) {
         foreach ($n in ($global:_TDD_VARS_PY_EXTRA + $global:_TDD_VARS_PY_EXTRA_LEGACY + @($global:_TDD_VARS_PY_STRATEGY))) { $wanted.Add($n) }

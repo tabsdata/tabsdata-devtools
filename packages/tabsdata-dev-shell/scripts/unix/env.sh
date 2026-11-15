@@ -16,6 +16,8 @@
 #                                                  --pypi-twine` (DevSecrets' PYPI_TWINE_USERNAME/_PASSWORD)
 #     td         TD_*                              (unset only)
 #     vars       <PREFIX>*                         (unset only)
+#     sys/domain <NAME>__<KEY>...                  a system's or domain's descriptor, via `tdd system|domain
+#                                                  info --format export --prefix NAME`, NAME uppercased
 #     py-idx     UV_INDEX, PIP_EXTRA_INDEX_URL     the extra Python package index, with UV_INDEX_STRATEGY=
 #                                                  unsafe-best-match so uv considers it (+ legacy UV_EXTRA_INDEX_URL on unset)
 #     py-default-idx  UV_DEFAULT_INDEX, PIP_INDEX_URL  the default index (+ legacy UV_INDEX_URL on unset)
@@ -92,7 +94,7 @@ tddfn_env() {
             _tdd_rc=1
             ;;
     esac
-    unset _tdd_sub _tdd_all _tdd_crypto _tdd_secrets _tdd_pypi_twine _tdd_td _tdd_prefixes _tdd_py_extra _tdd_py_default _tdd_vault _tdd_item _tdd_field _tdd_value _tdd_reveal _tdd_rest _TDD_INDEX_RESOLVED \
+    unset _tdd_sub _tdd_all _tdd_sys _tdd_domain _TDD_VARS_PREFIX _tdd_crypto _tdd_secrets _tdd_pypi_twine _tdd_td _tdd_prefixes _tdd_py_extra _tdd_py_default _tdd_vault _tdd_item _tdd_field _tdd_value _tdd_reveal _tdd_rest _TDD_INDEX_RESOLVED \
         _tdd_force _tdd_kept _tdd_args _tdd_lines _tdd_err _tdd_names _tdd_n _tdd_json _tdd_v _tdd_p _tdd_rows _tdd_set_names _tdd_unset_names _tdd_row _tdd_val _tdd_shown
     return "$_tdd_rc"
 }
@@ -118,7 +120,7 @@ HELP
 
 _tdd_vars_help_set() {
     _tdd_help_text <<'HELP'
-usage: tdd env set (--crypto | --secrets | --pypi-twine | --py-idx URL | --py-default-idx URL)...
+usage: tdd env set (--crypto | --secrets | --pypi-twine | --sys NAME | --domain NAME | --py-idx URL | --py-default-idx URL)...
                    [--vault 1p:VAULT] [--item ITEM] [--field FIELD] [--value VALUE] [--force]
 
 Export the selected variables in THIS shell; several selections combine in one call. The
@@ -130,6 +132,8 @@ options:
   --crypto  _TDD_CRYPTO_KEY, the key that encrypts the system and domain descriptors; read only when the variable is not already set, unless --force (or --value, which reads nothing)
   --secrets  every <PREFIX>__<KEY> secret of a shared vault, plus _TDD_SYSTEMS, the prefix list that `unset --secrets` reads back
   --pypi-twine  the PyPI upload credentials, for twine: the fields PYPI_TWINE_USERNAME and PYPI_TWINE_PASSWORD of item DevSecrets (the crypto key's item and vault) exported as TWINE_USERNAME and TWINE_PASSWORD, the names `twine upload` reads. Fetched every time, set or not
+  --sys NAME  system NAME's descriptor as <NAME>__<KEY> variables, NAME uppercased: what `tdd system info --sys NAME --format export --prefix NAME` prints (repeatable; needs _TDD_CRYPTO_KEY, which --crypto in the same call sets first)
+  --domain NAME  domain NAME's descriptor the same way, from `tdd domain info --domain NAME` (repeatable)
   --py-idx URL  the extra Python package index: UV_INDEX and PIP_EXTRA_INDEX_URL, plus UV_INDEX_STRATEGY=unsafe-best-match so uv considers it. URL is a URL, or @dev for the development index (https://d3mm0r95u5i3hf.cloudfront.net/simple/), @dev:NAME for namespace NAME on it (https://d3mm0r95u5i3hf.cloudfront.net/NAME/, what tdd pypi push --at NAME publishes), @local[::PORT][:NAME] for tdd pypi serve on this machine (http://localhost:PORT/NAME/, PORT 8000 and NAME simple unless given) or @prod for the published one (https://pypi.tabsdata.com/simple/)
   --py-default-idx URL  the default Python package index: UV_DEFAULT_INDEX and PIP_INDEX_URL. Takes @dev, @dev:NAME, @local[::PORT][:NAME] and @prod too
   --vault 1p:VAULT  the vault to read from, as a provider ref (1p is the only provider today). Defaults: --crypto and --pypi-twine 1p:Employee, --secrets 1p:dev_xp
@@ -142,17 +146,19 @@ HELP
 
 _tdd_vars_help_unset() {
     _tdd_help_text <<'HELP'
-usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --py-idx | --py-default-idx)...
+usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --sys NAME | --domain NAME | --py-idx | --py-default-idx)...
 
 Remove the selected variables from THIS shell; several selections combine in one call.
 
 options:
-  --all  every selection below but --vars, which needs a PREFIX: --crypto --secrets --pypi-twine --td --py-idx --py-default-idx
+  --all  every selection below that takes no value -- not --vars, --sys or --domain: --crypto --secrets --pypi-twine --td --py-idx --py-default-idx
   --crypto  _TDD_CRYPTO_KEY
   --secrets  every secret _TDD_SYSTEMS names, and the list itself
   --pypi-twine  TWINE_USERNAME and TWINE_PASSWORD
   --td  every variable starting with TD_ -- tabsdata's own. tdd's _TDD_SYSTEMS and _TDD_CRYPTO_KEY are not among them; --secrets and --crypto remove those
   --vars PREFIX  every variable starting with PREFIX (repeatable). TDD_DIR, the tdd dir itself, is never unset
+  --sys NAME  every <NAME>__<KEY> variable, NAME uppercased: what `set --sys NAME` exported, without reading the descriptor, which may be gone (repeatable)
+  --domain NAME  the same for a domain (repeatable)
   --py-idx  UV_INDEX and PIP_EXTRA_INDEX_URL, and the legacy UV_EXTRA_INDEX_URL with them
   --py-default-idx  UV_DEFAULT_INDEX and PIP_INDEX_URL, and the legacy UV_INDEX_URL with them
 HELP
@@ -192,20 +198,21 @@ _tdd_vars_names() {
     env | awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/{print $1}' | grep -E "$1" | sort
 }
 
-# Run `tdd-exe _1p fetch ARGS` and eval its export lines here -- the one way a
-# value a Python tool read reaches this shell; appends the names it set to
-# _tdd_set_names. Returns 1 after reporting.
+# Run `tdd-exe TOOL ACTION ARGS` -- `_1p fetch`, `system info`, `domain info` --
+# and eval its export lines here -- the one way a value a Python tool read
+# reaches this shell; appends the names it set to _tdd_set_names. Returns 1
+# after reporting.
 _tdd_vars_apply() {
     _tdd_err="$(mktemp)"
-    _tdd_lines="$(tdd-exe _1p fetch "$@" 2>"$_tdd_err")"
+    _tdd_lines="$(tdd-exe "$@" 2>"$_tdd_err")"
     if [ $? -ne 0 ]; then
-        _tdd_error "tdd _1p fetch failed: $(grep -v '^details:' "$_tdd_err" | tail -1)" "$(cat "$_tdd_err")"
+        _tdd_error "tdd $1 $2 failed: $(grep -v '^details:' "$_tdd_err" | tail -1)" "$(cat "$_tdd_err")"
         rm -f "$_tdd_err"
         return 1
     fi
     rm -f "$_tdd_err"
     if [ -z "$_tdd_lines" ]; then
-        _tdd_error "tdd _1p fetch returned nothing to export"
+        _tdd_error "tdd $1 $2 returned nothing to export"
         return 1
     fi
     eval "$_tdd_lines"
@@ -213,7 +220,39 @@ _tdd_vars_apply() {
     return 0
 }
 
+# The variable prefix for a system or domain NAME: NAME uppercased, into
+# _TDD_VARS_PREFIX. Descriptor names are letters, digits and _ already; one
+# that starts with a digit cannot start a variable name, and ALL (or a comma
+# list) is info's batch form, which renders each backend under its own name.
+# tr with the letters spelled out, not [:lower:]: no locale decides them.
+# Returns 1 after reporting.
+_tdd_vars_prefix() {
+    case "$2" in
+        "" | ALL | [0-9]* | *[!A-Za-z0-9_]*)
+            _tdd_error "$1 takes one name of letters, digits and _, not starting with a digit (got: $2)"
+            return 1 ;;
+    esac
+    _TDD_VARS_PREFIX="$(printf '%s' "$2" | tr 'abcdefghijklmnopqrstuvwxyz' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')"
+}
+
+# Every --sys and --domain NAME checked before anything runs -- after the
+# options are read, so an error honours --format json however late it came.
+_tdd_vars_check_names() {
+    for _tdd_v in $(printf '%s' "$_tdd_sys"); do _tdd_vars_prefix --sys "$_tdd_v" || return 1; done
+    for _tdd_v in $(printf '%s' "$_tdd_domain"); do _tdd_vars_prefix --domain "$_tdd_v" || return 1; done
+}
+
+# `tdd system|domain info --sys|--domain NAME --format export --prefix PREFIX`,
+# applied: KIND OPTION NAME.
+_tdd_vars_apply_descriptor() {
+    _tdd_vars_prefix "$2" "$3" || return 1
+    _tdd_info "tdd $1 info $2 $3 --format export --prefix $_TDD_VARS_PREFIX"
+    _tdd_vars_apply "$1" info "$2" "$3" --format export --prefix "$_TDD_VARS_PREFIX"
+}
+
 _tdd_vars_set() {
+    _tdd_sys=""
+    _tdd_domain=""
     _tdd_crypto=0
     _tdd_secrets=0
     _tdd_pypi_twine=0
@@ -230,6 +269,12 @@ _tdd_vars_set() {
             --crypto) _tdd_crypto=1; shift ;;
             --secrets) _tdd_secrets=1; shift ;;
             --pypi-twine) _tdd_pypi_twine=1; shift ;;
+            --sys | --sys=*)
+                _tdd_optval "$@" || { _tdd_error "--sys needs a NAME"; return 1; }
+                _tdd_sys="$_tdd_sys $_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
+            --domain | --domain=*)
+                _tdd_optval "$@" || { _tdd_error "--domain needs a NAME"; return 1; }
+                _tdd_domain="$_tdd_domain $_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
             --force | -f) _tdd_force=1; shift ;;
             --vault | --vault=*)
                 _tdd_optval "$@" || { _tdd_error "--vault needs a value"; return 1; }
@@ -269,13 +314,14 @@ _tdd_vars_set() {
         return 0
     fi
     _tdd_cmd_check || return 1
+    _tdd_vars_check_names || return 1
     if [ -n "$_tdd_value" ] && [ "$_tdd_crypto" = 0 ]; then
         # Before "nothing selected": --value says what to set, not that anything is.
         _tdd_error "--value is the crypto key itself; pass --crypto to say so"
         return 1
     fi
-    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ -z "$_tdd_py_extra" ] && [ -z "$_tdd_py_default" ]; then
-        _tdd_error "nothing selected: --crypto, --secrets, --pypi-twine, --py-idx URL and/or --py-default-idx URL (see --help)"
+    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ -z "$_tdd_sys$_tdd_domain" ] && [ -z "$_tdd_py_extra" ] && [ -z "$_tdd_py_default" ]; then
+        _tdd_error "nothing selected: --crypto, --secrets, --pypi-twine, --sys NAME, --domain NAME, --py-idx URL and/or --py-default-idx URL (see --help)"
         return 1
     fi
     if [ -n "$_tdd_vault" ]; then
@@ -309,7 +355,7 @@ _tdd_vars_set() {
         # in every shell); --force refetches.
         _tdd_kept="$_TDD_VARS_CRYPTO"
         # The ok says it when the key was the only selection; otherwise say it here.
-        if [ "$_tdd_secrets" = 1 ] || [ "$_tdd_pypi_twine" = 1 ] || [ -n "$_tdd_py_extra" ] || [ -n "$_tdd_py_default" ]; then
+        if [ "$_tdd_secrets" = 1 ] || [ "$_tdd_pypi_twine" = 1 ] || [ -n "$_tdd_sys$_tdd_domain" ] || [ -n "$_tdd_py_extra" ] || [ -n "$_tdd_py_default" ]; then
             _tdd_info "$_TDD_VARS_CRYPTO is already set; not fetched (use --force to refetch)"
         fi
         _tdd_crypto=0
@@ -330,8 +376,14 @@ _tdd_vars_set() {
     if [ -n "$_tdd_args" ]; then
         _tdd_info "tdd _1p fetch$_tdd_args"
         # shellcheck disable=SC2086
-        _tdd_vars_apply $(printf '%s' "$_tdd_args") || return 1
+        _tdd_vars_apply _1p fetch $(printf '%s' "$_tdd_args") || return 1
     fi
+    for _tdd_v in $(printf '%s' "$_tdd_sys"); do
+        _tdd_vars_apply_descriptor system --sys "$_tdd_v" || return 1
+    done
+    for _tdd_v in $(printf '%s' "$_tdd_domain"); do
+        _tdd_vars_apply_descriptor domain --domain "$_tdd_v" || return 1
+    done
     if [ -n "$_tdd_py_extra" ]; then
         for _tdd_v in $(printf '%s' "$_TDD_VARS_PY_EXTRA"); do
             export "$_tdd_v=$_tdd_py_extra"
@@ -358,6 +410,8 @@ _tdd_vars_set() {
 
 _tdd_vars_unset() {
     _tdd_all=0
+    _tdd_sys=""
+    _tdd_domain=""
     _tdd_crypto=0
     _tdd_secrets=0
     _tdd_pypi_twine=0
@@ -374,6 +428,12 @@ _tdd_vars_unset() {
             --secrets) _tdd_secrets=1; shift ;;
             --pypi-twine) _tdd_pypi_twine=1; shift ;;
             --td) _tdd_td=1; shift ;;
+            --sys | --sys=*)
+                _tdd_optval "$@" || { _tdd_error "--sys needs a NAME"; return 1; }
+                _tdd_sys="$_tdd_sys $_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
+            --domain | --domain=*)
+                _tdd_optval "$@" || { _tdd_error "--domain needs a NAME"; return 1; }
+                _tdd_domain="$_tdd_domain $_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
             --vars | --vars=*)
                 _tdd_optval "$@" || { _tdd_error "--vars needs a PREFIX"; return 1; }
                 _tdd_prefixes="$_tdd_prefixes $_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
@@ -389,8 +449,9 @@ _tdd_vars_unset() {
         return 0
     fi
     _tdd_cmd_check || return 1
-    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ "$_tdd_td" = 0 ] && [ -z "$_tdd_prefixes" ] && [ "$_tdd_py_extra" = 0 ] && [ "$_tdd_py_default" = 0 ]; then
-        _tdd_error "nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --py-idx and/or --py-default-idx (see --help)"
+    _tdd_vars_check_names || return 1
+    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ "$_tdd_td" = 0 ] && [ -z "$_tdd_prefixes$_tdd_sys$_tdd_domain" ] && [ "$_tdd_py_extra" = 0 ] && [ "$_tdd_py_default" = 0 ]; then
+        _tdd_error "nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --sys NAME, --domain NAME, --py-idx and/or --py-default-idx (see --help)"
         return 1
     fi
     _tdd_unset_names=""
@@ -410,6 +471,12 @@ _tdd_vars_unset() {
     [ "$_tdd_td" = 1 ] && _tdd_unset_names="$_tdd_unset_names $(_tdd_vars_names '^TD_' | tr '\n' ' ')"
     for _tdd_p in $(printf '%s' "$_tdd_prefixes"); do
         _tdd_unset_names="$_tdd_unset_names $(_tdd_vars_names "^${_tdd_p}" | tr '\n' ' ')"
+    done
+    # By prefix, not by `info --format unset`: the descriptor may be gone, or
+    # unreadable without the crypto key, and the variables are still here.
+    for _tdd_v in $(printf '%s' "$_tdd_sys $_tdd_domain"); do
+        _tdd_vars_prefix --sys "$_tdd_v"
+        _tdd_unset_names="$_tdd_unset_names $(_tdd_vars_names "^${_TDD_VARS_PREFIX}__" | tr '\n' ' ')"
     done
     [ "$_tdd_py_extra" = 1 ] && _tdd_unset_names="$_tdd_unset_names $_TDD_VARS_PY_EXTRA $_TDD_VARS_PY_EXTRA_LEGACY $_TDD_VARS_PY_STRATEGY"
     [ "$_tdd_py_default" = 1 ] && _tdd_unset_names="$_tdd_unset_names $_TDD_VARS_PY_DEFAULT $_TDD_VARS_PY_DEFAULT_LEGACY"
