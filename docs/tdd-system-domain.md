@@ -94,7 +94,7 @@ its own name.
 
 ## Models and data
 
-13 models ship with tdd; 4 of them have tables that `modify-data` can change. Data is generated deterministically (seed
+14 models ship with tdd; 5 of them have tables that `modify-data` can change. Data is generated deterministically (seed
 42), except sakila and world, which load the MySQL sample data sets, and salesforce, which loads a fixed snowfakery
 recipe. Every model also carries an empty `xp_sentinel` table that suites write marker rows to.
 
@@ -104,6 +104,7 @@ recipe. Every model also carries an empty `xp_sentinel` table that suites write 
 | employees        | HR: departments, employees, titles, salaries                                                                          | employees (insert, update, delete); departments (update)                                                      |
 | employeescdc     | CDC row-identity cases: a changing primary key, a composite key, a unique index without a key, no key, an audit table | all 5 tables (insert, update, delete)                                                                         |
 | finance          | Subscription billing keyed to a snapshot of Salesforce accounts                                                       | customers (insert, update); subscription events (delete)                                                      |
+| revops           | finance's Salesforce accounts, their opportunities and daily product usage, for file domains                          | accounts, opportunities (insert, update: a new snapshot file); usage (insert: the next day)                   |
 | bronze           | Bronze-layer arrival patterns: snapshot, upsert with and without soft delete, CDC stream, append-only events          | nothing                                                                                                       |
 | courierlogistics | Hubs, couriers, customers, shipments, tracking events                                                                 | nothing                                                                                                       |
 | hospital         | Wards, staff, patients, admissions, appointments, diagnoses, prescriptions                                            | nothing                                                                                                       |
@@ -128,6 +129,7 @@ only · **-** = not supported. Systems with identical support share a column.
 | employees        |                                                     M                                                     |                         M                          |            -            |               M               |             M             |   C    |      -      |
 | employeescdc     |                                                     M                                                     |                         -                          |            -            |               M               |             M             |   C    |      -      |
 | finance          |                                                     M                                                     |                         M                          |            -            |               M               |             M             |   C    |      -      |
+| revops           |                                                     -                                                     |                         -                          |            -            |               M               |             M             |   C    |      -      |
 | bronze           |                                                     S                                                     |                         S                          |            -            |               S               |             M             |   C    |      -      |
 | courierlogistics |                                                     S                                                     |                         S                          |            -            |               S               |             M             |   C    |      -      |
 | hospital         |                                                     S                                                     |                         S                          |            -            |               S               |             M             |   C    |      -      |
@@ -145,7 +147,8 @@ create takes `--registry` and `--message-format`, create-model `--up-to-partitio
 only. Not listed: mongodb, bigquery, anthropic, openai, typesafe and dev take no models.
 
 SQL systems take a model when they have DDL for it, which is why clickhouse and starrocks stop at world and mssqlserver,
-oracle, snowflake and databricks skip employeescdc. Object stores and Kafka take any generated model but only append.
+oracle, snowflake and databricks skip employeescdc, and why no SQL system takes revops, a model made for files. Object
+stores and Kafka take any generated model but only append.
 
 ## Gotchas
 
@@ -153,8 +156,8 @@ oracle, snowflake and databricks skip employeescdc. Object stores and Kafka take
   `redpanda_sasl` system fails the `kafka_sasl` suite with `no system named 'redpandasasl'`. Fix it with
   `tdd system create --type redpandasasl`.
 - **Insert-only systems.** Object stores only append, so the default `--ops Mix` fails there; pass `--ops Insert`.
-  A snapshot table (bronze's `brz_full_snapshot`) is the exception: it takes Mix and gets a new file of its whole
-  state. Kafka (`redpanda`, `redpandasasl`) has its own modify-data, which appends a fresh batch for any model but
+  A snapshot table (bronze's `brz_full_snapshot`, revops' `sf_accounts` and `sf_opportunities`) is the exception:
+  it takes Mix and gets a new file of its whole state. Kafka (`redpanda`, `redpandasasl`) has its own modify-data, which appends a fresh batch for any model but
   bronze, whose next inserts continue its seed.
 - **No key, no store.** In a shell without `tdd env set --crypto`, every `tdd system` / `tdd domain` command but
   `types`, `1p-template`, `clean-docker`, `fetch-bin`, `config` and help fails at once with ``run `tdd env set --crypto`
