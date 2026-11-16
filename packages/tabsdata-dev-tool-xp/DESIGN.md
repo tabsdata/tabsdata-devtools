@@ -157,6 +157,12 @@ times the phases, `--dry-run` prints the commands.
     is also why there is one subscriber per table). The finance side of gold runs only on a
     CDC flush, so one finance change follows, then a revops run with no new file rebuilds the
     rest over it.
+  - **Then it keeps changing, for 24 hours** (tag `live`): every minute two update sets on the
+    current subscriptions and payment methods and two insert sets of the events those left and
+    new cards, through the stream; every ten minutes a revops `modify-data` (new snapshot files,
+    the next usage day) and a detached trigger of the S3 publisher. A final monitor fails the
+    run on any transaction that failed meanwhile. `--skip-tags live` loads and stops; a
+    `--suite ALL` run takes the suite, so it wants `--skip-tags live` too.
 - No `bin-reqs`: xp reaches tdk and tdkserver only through `tdd tdk`/`tdd tdkserver`,
   and those launchers declare the binaries themselves -- the requirement belongs to the
   command that runs the program. Pointers under `<tdd_dir>/data/xp`; a scratch dir per run
