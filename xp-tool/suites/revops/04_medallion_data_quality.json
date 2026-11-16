@@ -1,0 +1,602 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "REVOPS MEDALLION, DATA QUALITY -- revops/03_medallion_sparse_redeploy with data quality and its trends on the first silver step of subscriptions and accounts (functions/silver_dq.py): their SCD2 change-detects check the open versions they write (status on its list, the share of live subscriptions, seats, a payment method on file, the seats histogram; an account's industry, rating, type, revenue, size and country), and Summary(trends=Trends()) writes <t>_valid_raw_dq_summary and _dq_summary_trends, folded run by run through the full and partial halves of the live part. It is revops/02_medallion_per_table (one transformer per table) with a live part that alternates and updates functions: every other version some tables get no data, and between the data pushes every function outside the sources is re-registered, its body changed only by a comment, on and off. Load, gold and Snowflake are 02_medallion_per_table's. the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: fin_cdc streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); revops_s3 reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, the split layers in *_split.py, helpers in _logic.py). GOLD: dimensions (dim_customer: a finance customer joined with its Salesforce account; dim_customer_history and dim_account_history, Type 2; dim_plan with its list price and period length; dim_payment_method), facts (fct_subscription_mrr: status, MRR and ARR per subscription; fct_subscription_events; fct_usage_daily: usage against the seats finance bills, cumulative; fct_pipeline: opportunities with weighted amounts and the account's ARR) and marts (mart_account_360: ARR, pipeline, last week's utilisation, churn risk and expansion signal per account; mart_revenue_by_industry). SNOWFLAKE: every gold table replaced on each new version, the medallion bookkeeping renamed to plain columns (entity_sk, version_sk, valid_from, valid_to). LIVE (tag live): about 5 hours of cycles, each a full change of both sources, a comment-only update of every function, a partial change (subscriptions, events, accounts and opportunities get no data) and the update undone; then a monitor fails the run on any failed transaction. --skip-tags live runs the load and stops."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(finance)}",
+          "system": "mysqlcdc",
+          "model": "finance",
+          "size": 10
+        },
+        {
+          "name": "${xp:name(revops)}",
+          "system": "s3",
+          "model": "revops",
+          "size": 1
+        },
+        {
+          "name": "${xp:name(snowflake)}",
+          "system": "snowflake"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "fin_cdc",
+        "type": "mysql_cdc",
+        "connection_template": "connection-file:connections/mysql_cdc.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(finance)}"
+        }
+      },
+      {
+        "name": "revops_s3",
+        "type": "s3_file_in",
+        "connection_template": "connection-file:connections/s3_file_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(revops)}"
+        }
+      },
+      {
+        "name": "bronze",
+        "type": "transform",
+        "group": "bronze"
+      },
+      {
+        "name": "silver",
+        "type": "transform",
+        "group": "silver"
+      },
+      {
+        "name": "gold",
+        "type": "transform",
+        "group": "gold"
+      },
+      {
+        "name": "snowflake_out",
+        "type": "snowflake_bulk_out",
+        "connection_template": "connection-file:connections/snowflake_bulk_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(snowflake)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "fin_cdc",
+        "functionpath": "functions/sources.py::fin_stream",
+        "enabled": false
+      },
+      {
+        "collection": "revops_s3",
+        "functionpath": "functions/sources.py::pub_revops"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze_split.py::tfr_plans_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze_split.py::tfr_prices_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze_split.py::tfr_customers_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze_split.py::tfr_payment_methods_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze_split.py::tfr_subscriptions_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze_split.py::tfr_events_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze.py::tfr_accounts_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze.py::tfr_opportunities_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze.py::tfr_usage_bronze"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_plans_scd1"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_prices_scd1"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_payment_methods_scd1"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_events_scd1"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_opportunities_scd1"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_plans_current"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_prices_current"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_payment_methods_current"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_events_current"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_opportunities_current"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_customers_scd2"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_dq.py::tfr_subscriptions_scd2"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_dq.py::tfr_accounts_scd2"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_customers_cleanse"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_subscriptions_cleanse"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver_split.py::tfr_accounts_cleanse"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_usage_silver"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "start-stream",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "enable",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "fin_cdc",
+            "--name",
+            "fin_stream",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "revops_s3",
+        "function": "pub_revops",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "wait-loaded",
+          "script": "scripts/wait_loaded.py",
+          "params": [
+            "${xp:project}",
+            "silver/subscriptions_valid_silver",
+            "silver/events_current",
+            "silver/plans_current",
+            "silver/accounts_valid_silver",
+            "silver/opportunities_current",
+            "silver/usage_silver",
+            "--time-out",
+            "1200",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "_comment": "Gold and Snowflake once both sources have loaded through silver: a function run before then gets no table for the source still loading, and a subscriber handed none fails its transaction.",
+    "functions": [
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_customer"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_customer_history"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_account_history"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_plan"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_payment_method"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_subscription_mrr"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_subscription_events"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_usage_daily"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_pipeline"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_mart_account_360"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_mart_revenue_by_industry"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_customer"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_customer_history"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_account_history"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_plan"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_payment_method"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_subscription_mrr"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_subscription_events"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_usage_daily"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_pipeline"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_mart_account_360"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_mart_revenue_by_industry"
+      }
+    ]
+  },
+  {
+    "_comment": "A finance change once gold is registered: the finance side of gold runs only on a CDC flush, and the initial load flushed before gold existed.",
+    "actions": [
+      {
+        "tdd": {
+          "name": "touch-finance",
+          "tool": "domain",
+          "command": "modify-data",
+          "options": [
+            "--domain",
+            "${xp:name(finance)}",
+            "--entity",
+            "customers",
+            "--ops",
+            "Update",
+            "--sets",
+            "1"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "wait-finance-gold",
+          "script": "scripts/wait_loaded.py",
+          "params": [
+            "${xp:project}",
+            "gold/dim_plan",
+            "gold/fct_subscription_mrr",
+            "gold/fct_subscription_events",
+            "gold/dim_customer_history",
+            "gold/dim_payment_method",
+            "--time-out",
+            "1200",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "_comment": "Then a revops run with no new file: the revops side of gold (dim_account_history, the usage fact, the marts) rebuilt over the finance side's tables.",
+    "triggers": [
+      {
+        "collection": "revops_s3",
+        "function": "pub_revops",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  },
+  {
+    "_comment": "The data quality tables of the first silver step, written by the load: a summary and its trends for subscriptions and accounts.",
+    "actions": [
+      {
+        "python": {
+          "name": "dq-tables",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/wait_loaded.py",
+          "params": [
+            "${xp:project}",
+            "silver/subscriptions_valid_raw_dq_summary",
+            "silver/subscriptions_valid_raw_dq_summary_trends",
+            "silver/accounts_valid_raw_dq_summary",
+            "silver/accounts_valid_raw_dq_summary_trends",
+            "--time-out",
+            "600",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "_comment": "LIVE (tag live; --skip-tags live leaves it out): one loop of 27 cycles, about 5 hours, each a FULL half and a PARTIAL half with the functions updated in between. FULL: ten current subscriptions change with the events that record them and payment methods change, through the CDC stream; revops gets new account and opportunity snapshots and a usage day, and the S3 publisher is triggered. PARTIAL: only payment methods change and only a usage day lands, so subscriptions, events, accounts and opportunities get no data in that version. Each half settles 5 minutes (a CDC flush is two minutes at most), then every function outside the sources is re-registered with --update: after FULL with a comment added to its body (scripts/toggle_comments.py --state on), after PARTIAL from the suite's own files (--state off). A comment is the only difference, so each update is a new function version that computes the same thing. Publishers are not updated: updating the stream would restart it.",
+    "actions": [
+      {
+        "loop": {
+          "name": "cycle",
+          "tags": [
+            "live"
+          ],
+          "repeat": 27,
+          "actions": [
+            {
+              "tdd": {
+                "name": "full-subscriptions",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(finance)}",
+                  "--entity",
+                  "customer_subscriptions,payment_methods",
+                  "--ops",
+                  "Update",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "full-events",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(finance)}",
+                  "--entity",
+                  "customer_subscription_events,payment_methods",
+                  "--ops",
+                  "Insert",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "full-snapshots",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(revops)}",
+                  "--entity",
+                  "ALL",
+                  "--ops",
+                  "Mix",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "full-ingest",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "revops_s3",
+                  "--name",
+                  "pub_revops",
+                  "--detach",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "sleep": {
+                "name": "full-settle",
+                "time": "5m"
+              }
+            },
+            {
+              "python": {
+                "name": "comments-on",
+                "script": "scripts/toggle_comments.py",
+                "params": [
+                  "04_medallion_data_quality.json",
+                  "${xp:project}",
+                  "--state",
+                  "on",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "partial-payment-methods",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(finance)}",
+                  "--entity",
+                  "payment_methods",
+                  "--ops",
+                  "Update",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "partial-usage-day",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(revops)}",
+                  "--entity",
+                  "product_usage_daily",
+                  "--ops",
+                  "Insert",
+                  "--sets",
+                  "1"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "partial-ingest",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "revops_s3",
+                  "--name",
+                  "pub_revops",
+                  "--detach",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "sleep": {
+                "name": "partial-settle",
+                "time": "5m"
+              }
+            },
+            {
+              "python": {
+                "name": "comments-off",
+                "script": "scripts/toggle_comments.py",
+                "params": [
+                  "04_medallion_data_quality.json",
+                  "${xp:project}",
+                  "--state",
+                  "off",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  }
+]
