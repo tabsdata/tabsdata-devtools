@@ -187,14 +187,24 @@ times the phases, `--dry-run` prints the commands.
   the full and partial halves. The checks keep to strings, integers and presence: the amounts are
   decimals, and the classifiers skip a column of a type they do not read (`on_wrong_type`
   defaults to `ignore`) rather than fail. A `check` step waits for the four tables after the load.
-- The customer360 suites are numbered `01`-`04` in the order they build on each other; with
+- `customer360/05_medallion_model_publish` is `04_medallion_data_quality` with the gold model
+  delivered by one subscriber (`functions/to_snowflake_model.py::publish_customer360_model`)
+  instead of eleven: the dimensions, facts and marts are one model a reader wants from the same
+  version, so one function writes all of them on one connection whenever any changes. A
+  subscriber hands the destination a frame for every table or `None` for all (all `None` skips
+  the write; some `None` fails the transaction), so until every gold table exists, or when a
+  plan hands one over as `None`, it writes nothing and the warehouse keeps the last complete
+  model. The Snowflake connector truncates and copies the tables one after another with no
+  transaction around them, so the write is one function, not one atomic commit.
+- The customer360 suites are numbered `01`-`05` in the order they build on each other; with
   `--name acme` their projects are `acme_customer360_01_medallion` ...
-  `acme_customer360_03_medallion_sparse_redeploy`, and 04, the full demo, names its own:
+  `acme_customer360_03_medallion_sparse_redeploy` and `acme_customer360_05_medallion_model_publish`,
+  and 04, the full demo, names its own:
   `acme_customer360` (`{"project": "customer360"}`; without `--name`, `<XP_ID>_customer360`). Their sources, destination and domains carry
   business names: collections `billing` (the MySQL CDC stream, `stream_billing_changes`, its
   tables `billing_<entity>`), `crm_and_usage` (the S3 files, `load_crm_and_usage_files`:
   `crm_accounts`, `crm_opportunities`, `product_usage_daily`) and `analytics_warehouse` (one
-  `publish_<table>` subscriber per gold table); domains `<XP_ID>_billing`, `_crm` and
+  `publish_<table>` subscriber per gold table, or 05's `publish_customer360_model`); domains `<XP_ID>_billing`, `_crm` and
   `_warehouse`. The data models stay `finance` and `revops`.
 - No `bin-reqs`: xp reaches tdk and tdkserver only through `tdd tdk`/`tdd tdkserver`,
   and those launchers declare the binaries themselves -- the requirement belongs to the
