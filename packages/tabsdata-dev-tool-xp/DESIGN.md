@@ -130,6 +130,23 @@ times the phases, `--dry-run` prints the commands.
   the refused writes fail their transactions on purpose. BigQuery's and Snowflake's append
   cases run under both engines, side by side. A directory of its own for now, outside the
   connector type dirs the smoke runs take. `--suite <type>/<name>|<type>` selects under them or under `--suites-dir DIR`; `export-suites --dir DIR` copies them out.
+- `revops/medallion` is a medallion over two sources that join: the `finance` model streamed
+  from MySQL by CDC (`mysqlcdc`, size 10) and the `revops` model's files in S3, keyed on the
+  Salesforce account id. A directory of its own, so no connector or demo run takes it. One
+  functions file per layer (`sources`, `bronze`, `silver`), helpers in `_logic.py`; several
+  tables share a transformer, so fewer workers run per cascade.
+  - **The stream is registered first and disabled**, so its tables exist for the transformers
+    registered after it, and enabled (`tdk fn enable`) once they all are, so its initial load
+    (`start_from="full"`) cascades through every layer.
+  - **A table with no new rows in a fire**: a state table (an SCD raw, a current or valid
+    silver) returns its prior state, a delta table (bronze, SCD2 expired, usage) returns
+    `None`. A function that returns `None` hands `None`, not its table's last version, to the
+    functions after it in the same plan, so a state table returning `None` starved every
+    layer below it -- found on a 2.4.0 server. Delta readers take `@NEW`, which is then empty.
+  - **Snapshot files are diffed, not reloaded**: the S3 publisher reads only the files written
+    since its last run (`initial_last_modified`), drops `@td.file.path` (in a snapshot it
+    would differ file to file and every row would diff as changed), and the snapshot bronze
+    does nothing on a fire with no new file -- the helper reads an empty `@NEW` as a refresh.
 - No `bin-reqs`: xp reaches tdk and tdkserver only through `tdd tdk`/`tdd tdkserver`,
   and those launchers declare the binaries themselves -- the requirement belongs to the
   command that runs the program. Pointers under `<tdd_dir>/data/xp`; a scratch dir per run

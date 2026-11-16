@@ -1,0 +1,149 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "REVOPS MEDALLION -- the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: fin_cdc streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); revops_s3 reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, helpers in _logic.py)."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(finance)}",
+          "system": "mysqlcdc",
+          "model": "finance",
+          "size": 10
+        },
+        {
+          "name": "${xp:name(revops)}",
+          "system": "s3",
+          "model": "revops",
+          "size": 1
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "fin_cdc",
+        "type": "mysql_cdc",
+        "connection_template": "connection-file:connections/mysql_cdc.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(finance)}"
+        }
+      },
+      {
+        "name": "revops_s3",
+        "type": "s3_file_in",
+        "connection_template": "connection-file:connections/s3_file_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(revops)}"
+        }
+      },
+      {
+        "name": "bronze",
+        "type": "transform",
+        "group": "bronze"
+      },
+      {
+        "name": "silver",
+        "type": "transform",
+        "group": "silver"
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "fin_cdc",
+        "functionpath": "functions/sources.py::fin_stream",
+        "enabled": false
+      },
+      {
+        "collection": "revops_s3",
+        "functionpath": "functions/sources.py::pub_revops"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze.py::tfr_fin_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze.py::tfr_accounts_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze.py::tfr_opportunities_bronze"
+      },
+      {
+        "collection": "bronze",
+        "functionpath": "functions/bronze.py::tfr_usage_bronze"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_fin_scd1"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_fin_scd1_cleanse"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_fin_scd2"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_fin_scd2_cleanse"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_revops_scd"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_revops_cleanse"
+      },
+      {
+        "collection": "silver",
+        "functionpath": "functions/silver.py::tfr_usage_silver"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "start-stream",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "enable",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "fin_cdc",
+            "--name",
+            "fin_stream",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "revops_s3",
+        "function": "pub_revops",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  }
+]
