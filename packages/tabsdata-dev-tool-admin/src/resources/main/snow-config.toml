@@ -1,0 +1,12 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# The Snowflake CLI's configuration for `tdd admin snow`, copied into a scratch
+# SNOWFLAKE_HOME for the length of a run. It names one connection and holds no
+# value: the account, user, PAT, role and warehouse reach the CLI as
+# SNOWFLAKE_CONNECTIONS_ADMIN_<KEY> in its environment, so no secret is written.
+
+default_connection_name = "admin"
+
+[connections.admin]

@@ -4,14 +4,15 @@ Copyright 2026 Tabsdata Inc.
 
 # tdd admin
 
-`tdd admin aws|az|gcloud` runs the cloud's CLI as an account's administrator. The administrator is a
-cloud admin system -- `adminaws`, `adminazure` or `admingcp` -- created once from its 1Password
-item in the vault `dev_admin_cloud` (alias `@admin`), like any other system:
+`tdd admin aws|az|gcloud|snow` runs the cloud's CLI as an account's administrator; each subcommand
+is named after the CLI it runs (`snow` is the Snowflake CLI). The administrator is a cloud admin
+system -- `adminaws`, `adminazure`, `admingcp` or `adminsnowflake` -- created once from its
+1Password item in the vault `dev_admin_cloud` (alias `@admin`), like any other system:
 
 ```sh
 tdd env set --crypto --secrets --vault @admin   # every item: ADMINAWS__* and so on
-tdd system create --type adminaws                           # reads ADMINAWS__* into its descriptor
-tdd env unset --secrets                                     # the shell needs them no more
+tdd system create --type adminaws               # reads ADMINAWS__* into its descriptor
+tdd env unset --secrets                         # the shell needs them no more
 
 tdd admin aws --status                          # can it reach AWS, and as whom?
 tdd admin aws s3 ls                             # any aws command, as that administrator
@@ -21,8 +22,8 @@ tdd admin aws s3 ls                             # any aws command, as that admin
 does), never the environment. The admin systems hold no domains and take no port slot.
 
 Nothing of your own reaches the CLI: no profile, login or configuration in `~` is read or
-written, and what az and gcloud need on disk lives in a scratch folder removed when the command
-ends (Ctrl-C and `kill` included). The design is in [DESIGN.md](DESIGN.md). Not supported on
+written, and what az, gcloud and snow need on disk lives in a scratch folder removed when the
+command ends (Ctrl-C and `kill` included). The design is in [DESIGN.md](DESIGN.md). Not supported on
 Windows.
 
 This file says how to make each item: what to gather or create in the cloud's web console (step
@@ -33,8 +34,10 @@ by step below), how to check the values, and how to file the item.
 | `adminaws` | `ADMINAWS` | `account_id`, `admin_user`, `access_key_name`, **`access_key`**, **`secret_key`**, `expires_on` |
 | `adminazure` | `ADMINAZURE` | `admin_user`, `app_registration_name`, `secret_name`, `tenant_id`, `client_id`, **`secret_value`**, `expires_on` |
 | `admingcp` | `ADMINGCP` | `project_id`, `service_account_name`, `organization_id`, `admin_user`, **`secret_json`**, `expires_on` |
+| `adminsnowflake` | `ADMINSNOWFLAKE` | `account`, `account_locator`, `admin_user`, `pat_name`, **`pat`**, `role`, `warehouse`, `expires_on` |
 
-`expires_on` is the secret's expiry as `YYYY-MM-DD`, blank when it does not expire. Every item
+`expires_on` is the secret's expiry as `YYYY-MM-DD`, blank when it does not expire -- required
+for Snowflake, whose PAT always does; `tdd admin <cli> --status` warns from 14 days before it. Every item
 also carries 1Password's own `expires` field (`2099-12-31` by default), which tdd never reads;
 set it to the same date if you want 1Password to flag it.
 
@@ -184,13 +187,138 @@ rm -rf "$cfg"
 echo "expected: organizations/$ORGANIZATION_ID and its display name"
 ```
 
-A value on a command line (`--password`, `--key-file`'s path) is visible to other users of the
-machine while the call runs: check on a machine of your own.
+## Snowflake
+
+The administrator is a user of its own, `TDD_ADMIN`, of type `SERVICE` (no password, no MFA: it
+signs in with its PAT only), granted `ACCOUNTADMIN`. Snowflake lets a service user *create* a PAT
+only while it is under a network policy listing real addresses: a rule allowing every address
+(`0.0.0.0/0`) is refused then, and so was an authentication policy waiving the requirement
+(`PAT_POLICY = (NETWORK_POLICY_EVALUATION = ENFORCED_NOT_REQUIRED)`) when tried. *Using* the PAT
+takes the allow-all rule. So the scripts create the PAT under your address, and the rule is
+widened afterwards for use from anywhere (below).
+
+Run the scripts as `ACCOUNTADMIN` in a Snowsight SQL worksheet (<https://app.snowflake.com> >
+**Projects** > **Worksheets** > **+** > **SQL Worksheet**, role `ACCOUNTADMIN`). Script 1 can go
+in one **Run All** (Cmd/Ctrl+Shift+Enter). Run script 2 **one statement at a time** (select it,
+Cmd/Ctrl+Enter) and read each result: Run All can carry on past a failed statement, and a network
+policy that was never attached shows up only as the PAT's "Network Policy is required".
+
+**1. Clean up** -- everything an earlier attempt may have left; every statement is `IF EXISTS`:
+
+```sql
+USE ROLE ACCOUNTADMIN;
+DROP USER IF EXISTS TDD_ADMIN;                    -- removes its PATs, detaches its policies
+DROP NETWORK POLICY IF EXISTS TDD_ADMIN_NETWORK;
+DROP DATABASE IF EXISTS TDD_ADMIN_POLICIES;       -- its network rule goes with it
+```
+
+**2. Create** -- put in `VALUE_LIST` the public address of every machine that will run `tdd admin
+snow` (`curl -s https://checkip.amazonaws.com` prints this one's), and copy `token_secret` from the
+result: it is shown this once.
+
+```sql
+USE ROLE ACCOUNTADMIN;
+
+-- the admin user: SERVICE = no password, no MFA, PAT (or key pair) only
+CREATE USER TDD_ADMIN
+  TYPE = SERVICE
+  DEFAULT_ROLE = ACCOUNTADMIN
+  COMMENT = 'administrator for tdd admin snow';
+GRANT ROLE ACCOUNTADMIN TO USER TDD_ADMIN;
+
+-- a service user's PAT needs a network policy listing where it may be used from
+CREATE DATABASE TDD_ADMIN_POLICIES COMMENT = 'network rule and policy of TDD_ADMIN';
+CREATE NETWORK RULE TDD_ADMIN_POLICIES.PUBLIC.TDD_ADMIN_IPS
+  MODE = INGRESS TYPE = IPV4
+  VALUE_LIST = ('203.0.113.10/32');               -- EDIT: your public IPs
+CREATE NETWORK POLICY TDD_ADMIN_NETWORK
+  ALLOWED_NETWORK_RULE_LIST = ('TDD_ADMIN_POLICIES.PUBLIC.TDD_ADMIN_IPS')
+  COMMENT = 'where TDD_ADMIN may sign in from';
+ALTER USER TDD_ADMIN SET NETWORK_POLICY = TDD_ADMIN_NETWORK;
+
+-- check before the PAT: value TDD_ADMIN_NETWORK, level USER
+SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN USER TDD_ADMIN;
+
+-- the PAT, restricted to the admin role, LAST: copy token_secret from this result
+ALTER USER TDD_ADMIN ADD PROGRAMMATIC ACCESS TOKEN TDD_ADMIN_PAT
+  ROLE_RESTRICTION = 'ACCOUNTADMIN'
+  DAYS_TO_EXPIRY = 365
+  COMMENT = 'tdd admin snow';
+-- result: token_name -> pat_name, token_secret -> pat
+```
+
+**3. The item's other values** -- two queries, run separately:
+
+```sql
+-- account (what the CLI connects with), account_locator (the account's ID)
+SELECT CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME() AS account,
+       CURRENT_ACCOUNT()                                              AS account_locator;
+```
+
+```sql
+-- pat_name = name, role = role_restriction, expires_on = the date of expires_at
+SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER TDD_ADMIN;
+```
+
+With `admin_user` `TDD_ADMIN` and `pat` the `token_secret`, that fills the `ADMINSNOWFLAKE` item;
+`warehouse` is optional, a warehouse for commands that need compute (an admin's `SHOW` and
+`CREATE` do not).
+
+**Another address later**: list them all again (the PAT keeps working; only where it may be used
+from changes):
+
+```sql
+ALTER NETWORK RULE TDD_ADMIN_POLICIES.PUBLIC.TDD_ADMIN_IPS
+  SET VALUE_LIST = ('203.0.113.10/32', '198.51.100.7/32');
+```
+
+**Missed the secret, or renewing the PAT** before `expires_on`: rotate it, running the statement
+on its own (Cmd/Ctrl+Enter with it selected) so its result is the one shown. It gives a new
+`token_secret` and a new expiry under the same name -- run script 3 again for `expires_on` -- and
+`EXPIRE_ROTATED_TOKEN_AFTER_HOURS = 0` ends the old secret at once. A rotation does not check the
+network policy. File the new secret and recreate the system.
+
+```sql
+ALTER USER TDD_ADMIN ROTATE PROGRAMMATIC ACCESS TOKEN TDD_ADMIN_PAT
+  EXPIRE_ROTATED_TOKEN_AFTER_HOURS = 0;
+```
+
+**From any address** -- after script 2, widen the rule; the PAT then works from anywhere (tried:
+`tdd admin snow --status` with only `0.0.0.0/0` in the rule). It is an administrator's token, so
+anyone holding it has `ACCOUNTADMIN` from any network until it expires or is removed.
+
+```sql
+ALTER NETWORK RULE TDD_ADMIN_POLICIES.PUBLIC.TDD_ADMIN_IPS SET VALUE_LIST = ('0.0.0.0/0');
+```
+
+A rotation does not check the network policy (Snowflake's documentation says so), so renewing the
+PAT needs nothing else. A *new* PAT does: put your address back in the rule before script 2's `ADD
+PROGRAMMATIC ACCESS TOKEN`, then widen it again.
+
+**Check the values**: `snow -x` (a temporary connection) takes them as options, with a temporary
+`SNOWFLAKE_HOME`, removed after, so no `config.toml` or connection of yours is read.
+
+```sh
+ACCOUNT='<account>' ADMIN_USER='<admin_user>' PAT='<pat>' ROLE='<role>'
+cfg="$(mktemp -d)"
+env -i PATH="$PATH" SNOWFLAKE_HOME="$cfg" \
+  snow sql -x --account "$ACCOUNT" --user "$ADMIN_USER" --password "$PAT" --role "$ROLE" \
+    -q "select current_account() as locator, current_user() as usr, current_role() as role"
+rm -rf "$cfg"
+echo "expected: the account locator, $ADMIN_USER, $ROLE"
+```
+
+"Network policy is required" is the user without a network policy, or this address not in it;
+"Incorrect username or password" a wrong user or PAT (or one that expired).
+
+A value on a command line (az's and snow's `--password`, gcloud's `--key-file` path) is visible to
+other users of the machine while the call runs: check on a machine of your own.
 
 ## File the item
 
 The template is the system's, as for every system; replace every `?`, and make `expires_on` an
-empty string when the secret does not expire.
+empty string when the secret does not expire (Snowflake's always does; its `warehouse` may be
+empty).
 
 ```sh
 tdd system 1p-template --type adminaws > adminaws.json
@@ -221,8 +349,8 @@ template.
 ## Create the system
 
 ```sh
-tdd env set --crypto --secrets --vault @admin   # ADMINAWS__<FIELD>, ADMINAZURE__..., ADMINGCP__...
-tdd system create --type adminaws,adminazure,admingcp       # each reads its own <TYPE>__<FIELD>
+tdd env set --crypto --secrets --vault @admin   # ADMINAWS__<FIELD>, ADMINAZURE__..., ...
+tdd system create --type adminaws,adminazure,admingcp,adminsnowflake   # each its own <TYPE>__<FIELD>
 tdd env unset --secrets
 ```
 
@@ -241,13 +369,16 @@ then `tdd admin aws --sys adminaws_prod`.
 ```sh
 tdd admin aws --status        # account and user
 tdd admin az --status         # tenant and client (az signs in to a scratch folder every run)
-tdd admin gcloud --status        # organization, project and service account
+tdd admin gcloud --status     # organization, project and service account
+tdd admin snow --status       # account, locator, user and role, and the PAT's days left
 tdd admin aws s3 ls
 tdd admin gcloud projects list --filter="parent.id=<organization_id>"
 tdd admin aws --sys adminaws_prod iam list-users
+tdd admin snow sql -q "show users"
 ```
 
 Every argument after the cloud word is the CLI's, `--help` included, but a leading `--sys NAME`
 or `--status`; `--` ends those. aws runs in the environment's region, `us-east-1` when none is
 set (the config file, and its region, are not read). az signs in afresh every run, into a scratch
-folder: no extensions or defaults of yours carry over.
+folder: no extensions or defaults of yours carry over. snow runs with one connection, `admin`, the
+default: no connection of yours is there, and `-c`/`--connection` names nothing else.

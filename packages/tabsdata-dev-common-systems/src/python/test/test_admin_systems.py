@@ -31,6 +31,16 @@ FIELDS = {
         "secret_value",
         "expires_on",
     ],
+    "adminsnowflake": [
+        "account",
+        "account_locator",
+        "admin_user",
+        "pat_name",
+        "pat",
+        "role",
+        "warehouse",
+        "expires_on",
+    ],
     "admingcp": [
         "project_id",
         "service_account_name",
@@ -40,7 +50,10 @@ FIELDS = {
         "expires_on",
     ],
 }
-SECRETS = {"access_key", "secret_key", "secret_value", "secret_json"}
+SECRETS = {"access_key", "secret_key", "secret_value", "secret_json", "pat"}
+# What a create may leave blank: a secret's expiry, but for Snowflake, whose
+# PAT always expires -- there the warehouse.
+OPTIONAL = {"adminsnowflake": ["WAREHOUSE"]}
 KEY = {"type": "service_account", "client_email": "admin@p1.iam.gserviceaccount.com"}
 
 
@@ -54,7 +67,9 @@ def test_an_admin_system_holds_credentials_and_nothing_else(slug):
     assert {n.lower() for n, o in opts.items() if o.secret} == SECRETS & set(
         FIELDS[slug]
     )
-    assert [n for n, o in opts.items() if not o.required] == ["EXPIRES_ON"]
+    assert [n for n, o in opts.items() if not o.required] == OPTIONAL.get(
+        slug, ["EXPIRES_ON"]
+    )
 
 
 @pytest.mark.parametrize("slug", sorted(FIELDS))

@@ -5,7 +5,7 @@
 [project]
 name = "tabsdata-dev-tool-admin"
 dynamic = ["version"]
-description = "run the aws, az or gcloud CLI as the administrator of a cloud admin system (adminaws, adminazure, admingcp)"
+description = "run the aws, az, gcloud or snow CLI as the administrator of a cloud admin system (adminaws, adminazure, admingcp, adminsnowflake)"
 requires-python = ">=3.11"
 dependencies = [
     "tabsdata-dev-common-core",
@@ -28,6 +28,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 only-include = ["src/python/main/tabsdata_dev"]
 sources = ["src/python/main"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/resources/main" = "tabsdata_dev/tool/admin/resources"
 
 [tool.pytest.ini_options]
 testpaths = ["src/python/test"]

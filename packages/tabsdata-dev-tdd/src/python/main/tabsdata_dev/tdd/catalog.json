@@ -1,5 +1,5 @@
 {
-  "fingerprint": "26a83ba8d8a08c26",
+  "fingerprint": "35af37774790e5aa",
   "interpreter": "3.12.13",
   "members": {
     "launchers": [
@@ -190,11 +190,12 @@
       "optional": [
         "aws",
         "az",
-        "gcloud"
+        "gcloud",
+        "snow"
       ],
       "package": "tabsdata-dev-tool-admin",
       "required": [],
-      "summary": "run the aws, az or gcloud CLI as the administrator of a cloud admin system (adminaws, adminazure, admingcp)",
+      "summary": "run the aws, az, gcloud or snow CLI as the administrator of a cloud admin system (adminaws, adminazure, admingcp, adminsnowflake)",
       "toolset": "launchers"
     },
     "apidoc": {

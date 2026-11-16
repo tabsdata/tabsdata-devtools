@@ -48,6 +48,16 @@ META = {
         "SECRET_VALUE": "sv",
         "EXPIRES_ON": "2027-11-15",
     },
+    "adminsnowflake": {
+        "ACCOUNT": "myorg-my_acct",
+        "ACCOUNT_LOCATOR": "XY12345",
+        "ADMIN_USER": "tdd_admin",
+        "PAT_NAME": "tdd_admin_pat",
+        "PAT": "pat-s3cr3t",
+        "ROLE": "ACCOUNTADMIN",
+        "WAREHOUSE": "",
+        "EXPIRES_ON": "2099-01-01",
+    },
     "admingcp": {
         "PROJECT_ID": "p1",
         "SERVICE_ACCOUNT_NAME": "admin",
@@ -73,7 +83,7 @@ def fake(tmp_path, monkeypatch, resource_folder):
     stand-ins write."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name in ("aws", "az", "gcloud"):
+    for name in ("aws", "az", "gcloud", "snow"):
         shutil.copy(resource_folder / "fake_cli.sh", bin_dir / name)
         (bin_dir / name).chmod(0o755)
     shutil.copy(resource_folder / "fake_tdd_exe.sh", bin_dir / "tdd-exe")
@@ -301,7 +311,7 @@ def test_sweep_removes_the_folders_of_runs_that_are_gone(tmp_path):
 
 
 @pytest.mark.parametrize("how", ["sigterm", "ctrl-c"])
-@pytest.mark.parametrize("cloud", ["az", "gcloud"])
+@pytest.mark.parametrize("cloud", ["az", "gcloud", "snow"])
 def test_the_scratch_folder_goes_when_the_run_is_stopped(fake, how, cloud):
     """A SIGTERM to `tdd admin` alone, or a Ctrl-C to its process group (what
     a terminal sends): the CLI is stopped and the scratch folder removed."""
@@ -326,3 +336,92 @@ def test_the_scratch_folder_goes_when_the_run_is_stopped(fake, how, cloud):
     assert child.wait(20) == 1
     assert not folder.exists()
     assert list(fake.temp.iterdir()) == []
+
+
+def test_snow_gets_the_pat_through_its_environment_never_a_file(
+    fake, monkeypatch, capsys
+):
+    monkeypatch.setenv("SNOWFLAKE_ACCOUNT", "my-own-account")
+    monkeypatch.setenv("SNOWFLAKE_DEFAULT_CONNECTION_NAME", "personal")
+    code, _, _ = _run(["snow", "sql", "-q", "show users"], monkeypatch, capsys)
+    assert code == 0
+    assert _calls(fake, "snow") == ["sql -q show users"]
+    env = _env(fake, "snow")
+    assert env["SNOWFLAKE_CONNECTIONS_ADMIN_ACCOUNT"] == "myorg-my_acct"
+    assert env["SNOWFLAKE_CONNECTIONS_ADMIN_USER"] == "tdd_admin"
+    assert env["SNOWFLAKE_CONNECTIONS_ADMIN_PASSWORD"] == "pat-s3cr3t"
+    assert env["SNOWFLAKE_CONNECTIONS_ADMIN_ROLE"] == "ACCOUNTADMIN"
+    assert "SNOWFLAKE_CONNECTIONS_ADMIN_WAREHOUSE" not in env  # blank: not set
+    assert (
+        "SNOWFLAKE_ACCOUNT" not in env
+        and "SNOWFLAKE_DEFAULT_CONNECTION_NAME" not in env
+    )
+    config = (fake.out / "snow.config").read_text()
+    assert (
+        'default_connection_name = "admin"' in config
+        and "[connections.admin]" in config
+    )
+    assert "pat-s3cr3t" not in config
+    home = pathlib.Path(env["SNOWFLAKE_HOME"])
+    assert home.parent.name.startswith(scratch.PREFIX)
+    assert list(fake.temp.iterdir()) == []
+
+
+def test_snow_status_names_account_locator_user_role_and_expiry(
+    fake, monkeypatch, capsys
+):
+    code, events, _ = _run(["snow", "--status"], monkeypatch, capsys)
+    assert code == 0, events
+    ok = events[-1]
+    assert (ok["account"], ok["account_locator"]) == ("MYORG-MY_ACCT", "XY12345")
+    assert (ok["user"], ok["role"]) == ("TDD_ADMIN", "ACCOUNTADMIN")
+    assert ok["expires_on"] == "2099-01-01" and ok["days_left"] > 14
+    assert not [e for e in events if e["event"] == "warn"]
+    (call,) = _calls(fake, "snow")
+    assert call.startswith("sql -q select current_organization_name()")
+
+
+def test_snow_status_fails_when_the_pat_is_another_roles(fake, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_SNOW_ROLE", "PUBLIC")
+    code, events, _ = _run(["snow", "--status"], monkeypatch, capsys)
+    assert code == 1
+    assert "role 'PUBLIC', not the item's 'ACCOUNTADMIN'" in events[-1]["message"]
+
+
+def test_status_warns_as_the_secret_nears_its_expiry(fake, monkeypatch, capsys):
+    import datetime
+
+    soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    _descriptor(
+        fake,
+        "adminsnowflake",
+        "adminsnowflake",
+        META["adminsnowflake"] | {"EXPIRES_ON": soon},
+    )
+    code, events, _ = _run(["snow", "--status"], monkeypatch, capsys)
+    assert code == 0
+    (warn,) = [e for e in events if e["event"] == "warn"]
+    assert f"expires on {soon}, in 3 day(s)" in warn["message"]
+
+
+def test_expiry_reads_the_date_and_tolerates_a_bad_one():
+    today = __import__("datetime").date(2026, 11, 15)
+    assert admin.expiry({"EXPIRES_ON": "2026-11-20"}, today) == ("2026-11-20", 5)
+    assert admin.expiry({"EXPIRES_ON": "2026-11-10T00:00:00Z"}, today) == (
+        "2026-11-10T00:00:00Z",
+        -5,
+    )
+    assert admin.expiry({"EXPIRES_ON": "someday"}, today) == ("someday", 0)
+    assert admin.expiry({"EXPIRES_ON": ""}, today) is None
+
+
+def test_snow_status_reports_snows_own_error(fake, monkeypatch, capsys):
+    """snow prints nothing on a failure with --format json; the message is asked
+    for again without it, and its boilerplate left out."""
+    monkeypatch.setenv("FAKE_SNOW_FAIL", "390422 (08001): Network policy is required.")
+    code, events, _ = _run(["snow", "--status"], monkeypatch, capsys)
+    assert code == 1
+    assert events[-1]["message"] == (
+        "snow sql failed (status 1): 390422 (08001): Network policy is required."
+    )
+    assert len(_calls(fake, "snow")) == 2
