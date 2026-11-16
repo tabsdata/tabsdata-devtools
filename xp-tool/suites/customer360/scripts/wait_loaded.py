@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""Wait until both sources of the revops medallion have loaded through silver.
+"""Wait until both sources of the customer360 medallion have loaded through silver.
 
     wait_loaded.py PROJECT COLL/TABLE... [--time-out SECONDS] [--profile NAME]
 

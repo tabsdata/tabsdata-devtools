@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""_logic -- the revops medallion's TableFrame helpers, shared by its layers.
+"""_logic -- the customer360 medallion's TableFrame helpers, shared by its layers.
 
 The medallion helpers (``tabsdatak._medallion``) fold one table each and refuse
 an empty fire with no prior state. The functions here put several tables in one

@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · silver_dq -- revops/04_medallion_data_quality's first silver step for
+"""customer360 · silver_dq -- customer360/04_medallion_data_quality's first silver step for
 subscriptions and accounts, with data quality and its trends.
 
 The same SCD2 change-detect as ``silver_split.tfr_subscriptions_scd2`` and

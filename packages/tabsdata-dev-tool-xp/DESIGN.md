@@ -130,7 +130,7 @@ times the phases, `--dry-run` prints the commands.
   the refused writes fail their transactions on purpose. BigQuery's and Snowflake's append
   cases run under both engines, side by side. A directory of its own for now, outside the
   connector type dirs the smoke runs take. `--suite <type>/<name>|<type>` selects under them or under `--suites-dir DIR`; `export-suites --dir DIR` copies them out.
-- `revops/01_medallion` is a medallion over two sources that join: the `finance` model streamed
+- `customer360/01_medallion` is a medallion over two sources that join: the `finance` model streamed
   from MySQL by CDC (`mysqlcdc`, size 10) and the `revops` model's files in S3, keyed on the
   Salesforce account id. A directory of its own, so no connector or demo run takes it. One
   functions file per layer (`sources`, `bronze`, `silver`, `gold`, `to_snowflake` -- not
@@ -163,14 +163,14 @@ times the phases, `--dry-run` prints the commands.
     the next usage day) and a detached trigger of the S3 publisher. A final monitor fails the
     run on any transaction that failed meanwhile. `--skip-tags live` loads and stops; a
     `--suite ALL` run takes the suite, so it wants `--skip-tags live` too.
-- `revops/02_medallion_per_table` is `01_medallion` with one transformer per table: a function
+- `customer360/02_medallion_per_table` is `01_medallion` with one transformer per table: a function
   holds several tables only when they meet in it (a join; an SCD2's valid and expired sides, one
   fold). The finance bronze is six functions (`bronze_split.py`) and silver a change-detect and
   a cleanse per entity (`silver_split.py`), 28 functions before gold where medallion has 13;
   the rest is medallion's own files, already one per table. The same tables, stages and live
   changes, for 5 hours instead of 24 (300 MySQL minutes, 30 S3 drops), so the two compare a
   cascade of a few wide workers with one of many narrow ones.
-- `revops/03_medallion_sparse_redeploy` is `02_medallion_per_table` with a live part of two halves
+- `customer360/03_medallion_sparse_redeploy` is `02_medallion_per_table` with a live part of two halves
   per cycle (27 cycles, about 5 hours), each settling 5 minutes. A full half changes both sources;
   a partial one changes only payment methods and adds a usage day, so subscriptions, events,
   accounts and opportunities get no data every other version (the CDC flush is two minutes at
@@ -180,15 +180,21 @@ times the phases, `--dry-run` prints the commands.
   from the suite's own files. A comment is the only difference -- the copy parses to the same
   tree -- so each update is a new function version that computes the same thing, crossed by
   live data. Publishers are not updated: updating the stream publisher restarts the stream.
-- `revops/04_medallion_data_quality` is `03_medallion_sparse_redeploy` with data quality on the
+- `customer360/04_medallion_data_quality` is `03_medallion_sparse_redeploy` with data quality on the
   first silver step of subscriptions and accounts (`functions/silver_dq.py`, the same SCD2
   change-detects with an `on_tables` `DataQuality`): classifiers over the open versions each
   writes and `Summary(trends=Trends())`, so `<t>_valid_raw_dq_summary` and its `_trends` follow
   the full and partial halves. The checks keep to strings, integers and presence: the amounts are
   decimals, and the classifiers skip a column of a type they do not read (`on_wrong_type`
   defaults to `ignore`) rather than fail. A `check` step waits for the four tables after the load.
-- The revops suites are numbered `01`-`04` in the order they build on each other; with
-  `--name demo` their projects are `demo_revops_01_medallion` ... `demo_revops_04_medallion_data_quality`.
+- The customer360 suites are numbered `01`-`04` in the order they build on each other; with
+  `--name acme` their projects are `acme_customer360_01_medallion` ...
+  `acme_customer360_04_medallion_data_quality`. Their sources, destination and domains carry
+  business names: collections `billing` (the MySQL CDC stream, `stream_billing_changes`, its
+  tables `billing_<entity>`), `crm_and_usage` (the S3 files, `load_crm_and_usage_files`:
+  `crm_accounts`, `crm_opportunities`, `product_usage_daily`) and `analytics_warehouse` (one
+  `publish_<table>` subscriber per gold table); domains `<XP_ID>_billing`, `_crm` and
+  `_warehouse`. The data models stay `finance` and `revops`.
 - No `bin-reqs`: xp reaches tdk and tdkserver only through `tdd tdk`/`tdd tdkserver`,
   and those launchers declare the binaries themselves -- the requirement belongs to the
   command that runs the program. Pointers under `<tdd_dir>/data/xp`; a scratch dir per run
@@ -330,7 +336,7 @@ times the phases, `--dry-run` prints the commands.
   entity name inside it, which the project scopes. A project on the server that the run does not
   hold is refused unless `--force`, which deletes it and creates it again.
 - **`--name N` heads the project instead** (`one-shot`, `create-instance`): `<N>_<suite>`, so a
-  demo is `demo_revops_medallion`, not `xp_tucu_0_s00_<time>_revops_medallion`. The suite run's
+  demo is `acme_customer360_01_medallion`, not `xp_tucu_0_s00_<time>_customer360_01_medallion`. The suite run's
   pointer keeps N, so its later commands (`run-actions`, `destroy-project`) default to the same
   project; a comma list or ALL hands N to every child, each project `<N>_<its suite>`. With
   `--project` it is refused, as two names for one thing. The domains keep the XP_ID: a second

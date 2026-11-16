@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · bronze_split -- revops/medallion_per_table's finance bronze, one transformer per
+"""customer360 · bronze_split -- customer360/02_medallion_per_table's finance bronze, one transformer per
 table.
 
 The same build_cdc_bronze per table as ``bronze.tfr_fin_bronze``, but a table
@@ -12,7 +12,7 @@ that table's function with them; the others get an empty ``@NEW`` and return
 ``None`` (a delta table: no new version).
 
 The revops bronze (accounts, opportunities, usage) is already one function per
-table; revops/medallion_per_table registers it from ``bronze.py``.
+table; customer360/02_medallion_per_table registers it from ``bronze.py``.
 """
 
 from __future__ import annotations
@@ -27,25 +27,25 @@ except ImportError:
     from bronze import FINANCE_PK
 
 
-@transformer(input_tables=["fin_cdc/plans_cdc@NEW"], output_tables=["plans_bronze"])
+@transformer(input_tables=["billing/billing_plans@NEW"], output_tables=["plans_bronze"])
 def tfr_plans_bronze(commits: TableFramesSpec) -> TableFrameSpec:
     return cdc_bronze(commits, FINANCE_PK["plans"])
 
 
-@transformer(input_tables=["fin_cdc/prices_cdc@NEW"], output_tables=["prices_bronze"])
+@transformer(input_tables=["billing/billing_prices@NEW"], output_tables=["prices_bronze"])
 def tfr_prices_bronze(commits: TableFramesSpec) -> TableFrameSpec:
     return cdc_bronze(commits, FINANCE_PK["prices"])
 
 
 @transformer(
-    input_tables=["fin_cdc/customers_cdc@NEW"], output_tables=["customers_bronze"]
+    input_tables=["billing/billing_customers@NEW"], output_tables=["customers_bronze"]
 )
 def tfr_customers_bronze(commits: TableFramesSpec) -> TableFrameSpec:
     return cdc_bronze(commits, FINANCE_PK["customers"])
 
 
 @transformer(
-    input_tables=["fin_cdc/payment_methods_cdc@NEW"],
+    input_tables=["billing/billing_payment_methods@NEW"],
     output_tables=["payment_methods_bronze"],
 )
 def tfr_payment_methods_bronze(commits: TableFramesSpec) -> TableFrameSpec:
@@ -53,13 +53,13 @@ def tfr_payment_methods_bronze(commits: TableFramesSpec) -> TableFrameSpec:
 
 
 @transformer(
-    input_tables=["fin_cdc/subscriptions_cdc@NEW"],
+    input_tables=["billing/billing_subscriptions@NEW"],
     output_tables=["subscriptions_bronze"],
 )
 def tfr_subscriptions_bronze(commits: TableFramesSpec) -> TableFrameSpec:
     return cdc_bronze(commits, FINANCE_PK["subscriptions"])
 
 
-@transformer(input_tables=["fin_cdc/events_cdc@NEW"], output_tables=["events_bronze"])
+@transformer(input_tables=["billing/billing_subscription_events@NEW"], output_tables=["events_bronze"])
 def tfr_events_bronze(commits: TableFramesSpec) -> TableFrameSpec:
     return cdc_bronze(commits, FINANCE_PK["events"])
