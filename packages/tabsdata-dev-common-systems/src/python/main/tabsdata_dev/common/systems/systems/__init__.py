@@ -65,6 +65,7 @@ _SLUGS: dict[str, tuple[str, str]] = {
     "adminazure": ("adminazure", "AdminAzure"),
     "admingcp": ("admingcp", "AdminGcp"),
     "adminsnowflake": ("adminsnowflake", "AdminSnowflake"),
+    "awsglue": ("awsglue", "AwsGlue"),
 }
 
 

@@ -74,6 +74,7 @@ domains and nothing of theirs listens (`systems.NO_SLOT`).
 | `postgresnative` | 23200-23299 | native |
 | `postgrespgvector` | 23300-23399 | container |
 | `postgresnativepgvector` | 23400-23499 | native |
+| `awsglue` | 23500-23599 | no ports |
 
 ## Where in the code
 
