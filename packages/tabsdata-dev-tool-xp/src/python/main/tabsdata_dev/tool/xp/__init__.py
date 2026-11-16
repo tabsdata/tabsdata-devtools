@@ -28,7 +28,7 @@ manifest this tool writes.
     tdd xp list-suites [--suites-dir DIR]
     tdd xp export-suites --dir DIR [--force]
     tdd xp list-instances | list-projects
-    tdd xp create-instance  --suite SEL [--suite-run R] [--suites-dir DIR]
+    tdd xp create-instance  --suite SEL [--suite-run R] [--name N] [--suites-dir DIR]
     tdd xp create-domains   --suite-run R [--secret-env VAR] [--latch F] [--report F] [--dry-run]
     tdd xp destroy-domains  --suite-run R [--force] ...
     tdd xp create-project   --suite-run R [--project P] [--force] [--profile NAME] ...
@@ -40,7 +40,7 @@ manifest this tool writes.
     tdd xp run-suite        --suite-run R [--project P] [--force] [--tags T,...] [--skip-tags T,...] [--no-actions] [--profile NAME] ...
     tdd xp enable-function  --project P --collection C --function F [--profile NAME]
     tdd xp disable-function --project P --collection C --function F [--profile NAME]
-    tdd xp one-shot         --suite SEL|s1,s2|ALL [--suite-run R] [--project P] [--force] [--keep] [--tags T,...] [--skip-tags T,...] [--no-actions] [--profile NAME] [--fail-fast] [--suites-dir DIR] ...
+    tdd xp one-shot         --suite SEL|s1,s2|ALL [--suite-run R] [--name N | --project P] [--force] [--keep] [--tags T,...] [--skip-tags T,...] [--no-actions] [--profile NAME] [--fail-fast] [--suites-dir DIR] ...
     tdd xp bench            --suite TYPE [--name N] [--keep] [--profile NAME] [--fail-fast] [--suites-dir DIR] ...
 """
 
@@ -187,12 +187,24 @@ def _suite_run(c, required: bool = True):
     )
 
 
+def _name_opt(c):
+    c.add_argument(
+        "--name",
+        type=project.project_name_arg,
+        default=None,
+        metavar="N",
+        help="the head of the project's name: <N>_<suite> (demo -> demo_revops_medallion) "
+        "instead of <XP_ID>_<suite>; recorded in the suite run, so its later commands "
+        "find that project. The domains keep the XP_ID",
+    )
+
+
 def _project_opt(c):
     c.add_argument(
         "--project",
         default=None,
         metavar="P",
-        help="the project (default: <XP_ID>_<suite>); one that exists and is not this suite run's is refused unless --force",
+        help="the project (default: <NAME>_<suite>, NAME the suite run's --name, else its XP_ID); one that exists and is not this suite run's is refused unless --force",
     )
     c.add_argument(
         "--force",
@@ -270,6 +282,7 @@ def configure(p: argparse.ArgumentParser) -> None:
     )
     _suite(c, SUITE_HELP)
     _suite_run(c, required=False)
+    _name_opt(c)
     _common(c)
     c.set_defaults(func=project.cmd_create_instance)
 
@@ -390,6 +403,7 @@ def configure(p: argparse.ArgumentParser) -> None:
         "(--suite-run and --project are refused then)",
     )
     _suite_run(c, required=False)
+    _name_opt(c)
     _project_opt(c)
     c.add_argument(
         "--keep",

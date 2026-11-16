@@ -310,6 +310,14 @@ times the phases, `--dry-run` prints the commands.
   refused. **The project is `<XP_ID>_<suite>`** unless `--project P` names one; XP_ID is in no
   entity name inside it, which the project scopes. A project on the server that the run does not
   hold is refused unless `--force`, which deletes it and creates it again.
+- **`--name N` heads the project instead** (`one-shot`, `create-instance`): `<N>_<suite>`, so a
+  demo is `demo_revops_medallion`, not `xp_tucu_0_s00_<time>_revops_medallion`. The suite run's
+  pointer keeps N, so its later commands (`run-actions`, `destroy-project`) default to the same
+  project; a comma list or ALL hands N to every child, each project `<N>_<its suite>`. With
+  `--project` it is refused, as two names for one thing. The domains keep the XP_ID: a second
+  run of one name gets databases of its own, and its project is refused as one it does not
+  hold. Not the pointer's name either (bench's `--name` is that): a pointer named N would be
+  reused by the next run of N, of whatever suite.
 
 ## Suite stages
 
