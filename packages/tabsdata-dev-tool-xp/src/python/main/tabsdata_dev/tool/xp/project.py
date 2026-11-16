@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 
 from tabsdata_dev.common.core import proc
 
-from . import conn, ids, lanes, pointers, shell, state, suites, work
+from . import conn, ids, lanes, models, pointers, shell, state, suites, work
 from .models import Monitor, Sentinel, build_instance
 from .reporter import fs_token, rep, reporting, say
 
@@ -367,7 +367,7 @@ def default_project(suite_run: str, project_name: str | None = None) -> str:
     """``<NAME>_<suite path>``: the project a suite run gets unless
     ``--project`` names one -- a group's too, its lanes ``<that>_<lane>``.
     NAME is `project_name`, else the ``--name`` the run was made with, else its
-    XP_ID. A name is for a project people look at (``demo_revops_medallion``);
+    XP_ID; the suite path is the suite's own ``{"project": P}`` when it names one. A name is for a project people look at (``demo_revops_medallion``);
     the domains keep the XP_ID, so two runs of one name never share a database."""
     doc = pointers.doc_of(pointers.instance_file(suite_run))
     ref = doc.get("file") or doc.get("suite")
@@ -375,7 +375,8 @@ def default_project(suite_run: str, project_name: str | None = None) -> str:
     if not ref or not xp_id:
         pointers.load_instance(suite_run)  # says why
     head = project_name or pointers.name_of(suite_run) or xp_id
-    return f"{head}_{suites.token(pathlib.Path(ref))}"
+    tail = models.declared_project(pathlib.Path(ref)) or suites.token(pathlib.Path(ref))
+    return f"{head}_{tail}"
 
 
 def claim_project(project: str, suite_run: str, force: bool) -> None:

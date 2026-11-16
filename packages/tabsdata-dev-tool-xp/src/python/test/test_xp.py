@@ -210,6 +210,37 @@ def test_a_suite_run_made_with_a_name_keeps_it_for_its_default_project(xp_root):
     assert project.default_project("named", "show") == "show_demo_one"
 
 
+def test_a_suite_that_names_its_project_is_run_in_name_underscore_that(xp_root):
+    """`{"project": "c360"}` is no stage: it makes the project `<NAME>_c360`,
+    NAME the run's --name, else its XP_ID -- not `<NAME>_<dir>_<file>`."""
+    from tabsdata_dev.tool.xp import models, pointers, project
+
+    one = xp_root / "suites" / "demo" / "one.json"
+    named = one.with_name("named.json")
+    named.write_text(
+        json.dumps([{"project": "c360"}, *json.loads(one.read_text())]),
+        encoding="utf-8",
+    )
+    pointers.write_instance("auto", named, (XP_ID, XP_SHORT))
+    pointers.write_instance("acme", named, (XP_ID, XP_SHORT), "acme")
+    assert project.default_project("auto") == f"{XP_ID}_c360"
+    assert project.default_project("acme") == "acme_c360"
+    # read as the suite it was, the project entry no stage of it
+    assert [d.name for d in pointers.load_instance("auto").domains] == [
+        f"{XP_ID}_fs",
+        f"{XP_ID}_world",
+    ]
+    assert models.declared_project(one) is None
+
+
+@pytest.mark.parametrize("value", ["9c360", "c-360", 360, ""])
+def test_a_project_a_suite_cannot_name_is_refused(xp_root, value):
+    from tabsdata_dev.tool.xp import models, state
+
+    with pytest.raises(state.XpError, match="project takes a name"):
+        models.project_of([{"project": value}], xp_root / "suites" / "demo" / "x.json")
+
+
 @pytest.mark.parametrize("name", ["9demo", "de-mo", "x" * 33, ""])
 def test_a_name_that_cannot_head_a_project_is_refused(xp_root, capsys, name):
     rc = _run(
