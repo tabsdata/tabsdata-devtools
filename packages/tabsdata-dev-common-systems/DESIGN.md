@@ -238,6 +238,38 @@ handle carries them, so every produce encodes by them (`redpanda/wire.py`).
 - **`--schema-changes` is refused on such a topic**: an Avro or Protobuf message is its schema's,
   and no row can add, drop or retype a field of it.
 
+## adminaws, adminazure, admingcp: a cloud account's administrator
+
+Three credential-only systems (`CloudAdmin`, `nature/credential/cloud_admin.py`), one per cloud,
+each holding who the admin is, in which account, and the secret that signs in as them:
+
+| Type | Fields (secret in bold) |
+|---|---|
+| `adminaws` | `account_id`, `admin_user`, `access_key_name`, **`access_key`**, **`secret_key`**, `expires_on` |
+| `adminazure` | `admin_user`, `app_registration_name`, `secret_name`, `tenant_id`, `client_id`, **`secret_value`**, `expires_on` |
+| `admingcp` | `project_id`, `service_account_name`, `organization_id`, `admin_user`, **`secret_json`**, `expires_on` |
+
+- **Created like any credential system**, from `<TYPE>__<KEY>` (`ADMINAWS__ACCESS_KEY`, ...): `tdd env
+  set --secrets --vault @admin` sweeps the vault holding their items, which are `tdd
+  system 1p-template --type adminaws`'s, titled with the type's prefix. Another account of a
+  cloud is another item (`ADMINAWS_PROD`) and another system, created with `--env-prefix
+  ADMINAWS_PROD`. The account setup and the console steps that give each value are in the
+  [admin tool's README](../tabsdata-dev-tool-admin/README.md).
+- **No domains, no port slot.** There is nothing to carve out of an account's administrator, so
+  `domain create` refuses them (`supports_domains = False`), and nothing of theirs listens, so
+  they are in `systems.NO_SLOT` and take no slot -- they sit at the end of the registry, so no
+  other type's slot moves.
+- **`expires_on` is the secret's expiry, kept apart from 1Password's own `expires`** field, which
+  every credential item carries and `secrets_1p` never reads back. It is the one optional field
+  (`CredentialAccount.optional_creds`): an access key does not expire.
+- **`admingcp` checks its key at create, offline**: JSON, a service account's, whose
+  `client_email` is `ADMIN_USER`. A key pasted into the wrong item fails here, not at the first
+  gcloud call. The others are checked for presence only, as every credential system is; `tdd
+  admin <cloud> --status` is the check against the cloud.
+- **`tdd admin aws|az|gcloud` runs the cloud's CLI with the descriptor** (default: the system named
+  after the type), read through `tdd system info`; a test here holds its defaults in step with
+  these three types.
+
 ## The two backend bases
 
 All eight postgres types hand a new domain's owner the `public` schema of its own database

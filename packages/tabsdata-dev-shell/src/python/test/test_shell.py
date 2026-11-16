@@ -458,7 +458,7 @@ def test_env_set_takes_provider_refs_a_literal_default_and_a_crypto_value():
         "",
     )
     # --vault is one form for both: a provider ref
-    assert "1p:?*) ;;" in text and "1p:NAME" in text
+    assert "1p:?* | @dev | @admin) ;;" in text and "1p:NAME" in text
     # both selections are one `_1p fetch`, each passing its ref as it is
     assert '_tdd_args=" --crypto=${_tdd_vault:-$_TDD_VAULT_CRYPTO}"' in text
     assert '_tdd_args="$_tdd_args --secrets=${_tdd_vault:-$_TDD_VAULT_SECRETS}"' in text
@@ -1432,3 +1432,41 @@ def test_env_sets_and_unsets_a_system_and_a_domain_under_their_names(
             "PG_OTHER",
             "bad 1",
         ], (shell_bin, done.stdout, done.stderr)
+
+
+def test_env_set_passes_a_vault_alias_on_and_refuses_an_unknown_one(
+    tmp_path,
+    resource_folder,
+):
+    """`env set --secrets --vault @admin` hands the alias to `_1p fetch` as it
+    is -- `_1p` resolves it -- and an unknown `@name` is refused before
+    anything runs, in every half."""
+    import os
+    import shutil
+    import subprocess
+
+    for shell_bin in [s for s in ("bash", "zsh", "pwsh") if shutil.which(s)]:
+        run = tmp_path / shell_bin
+        run.mkdir()
+        calls = run / "argv"
+        fake = run / "tdd-exe"
+        shutil.copy(resource_folder / "fake_tdd_exe.sh", fake)
+        fake.chmod(0o755)
+        done = subprocess.run(
+            _half(resource_folder, shell_bin, "vault_alias"),
+            check=False,
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                "FAKE_TDD_EXE_CALLS": str(calls),
+                "PATH": f"{run}{os.pathsep}{os.environ['PATH']}",
+                "NO_COLOR": "1",
+                "_TDD_COMMON_SH": str(shell.scripts_dir() / COMMON),
+                "_TDD_COMMON_PS1": str(_ps_dir() / PS_COMMON),
+            },
+        )
+        assert done.stdout.split() == ["0", "1"], (shell_bin, done.stdout, done.stderr)
+        assert calls.read_text().splitlines() == ["_1p fetch --secrets=@admin"], (
+            shell_bin
+        )

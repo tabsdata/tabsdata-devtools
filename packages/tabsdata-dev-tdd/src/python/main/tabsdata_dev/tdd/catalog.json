@@ -1,11 +1,12 @@
 {
-  "fingerprint": "0742e66cd878c956",
+  "fingerprint": "26a83ba8d8a08c26",
   "interpreter": "3.12.13",
   "members": {
     "launchers": [
       "tabsdata-dev-common-core",
       "tabsdata-dev-deps-launchers",
       "tabsdata-dev-tool-1p",
+      "tabsdata-dev-tool-admin",
       "tabsdata-dev-tool-apidoc",
       "tabsdata-dev-tool-ci",
       "tabsdata-dev-tool-jq",
@@ -178,6 +179,22 @@
         "uv"
       ],
       "summary": "plumbing of tdd venv: create, delete, list and describe managed venvs (no activation)",
+      "toolset": "launchers"
+    },
+    "admin": {
+      "commons": [
+        "tabsdata-dev-common-core"
+      ],
+      "hidden": false,
+      "launcher": false,
+      "optional": [
+        "aws",
+        "az",
+        "gcloud"
+      ],
+      "package": "tabsdata-dev-tool-admin",
+      "required": [],
+      "summary": "run the aws, az or gcloud CLI as the administrator of a cloud admin system (adminaws, adminazure, admingcp)",
       "toolset": "launchers"
     },
     "apidoc": {

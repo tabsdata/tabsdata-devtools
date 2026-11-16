@@ -61,6 +61,9 @@ _SLUGS: dict[str, tuple[str, str]] = {
     "postgresnative": ("postgresnative", "PostgresNative"),
     "postgrespgvector": ("postgrespgvector", "Postgrespgvector"),
     "postgresnativepgvector": ("postgresnativepgvector", "PostgresNativePgvector"),
+    "adminaws": ("adminaws", "AdminAws"),
+    "adminazure": ("adminazure", "AdminAzure"),
+    "admingcp": ("admingcp", "AdminGcp"),
 }
 
 
@@ -68,11 +71,18 @@ def all_slugs() -> list[str]:
     return sorted(_SLUGS)
 
 
+# Types that take no host-port slot: nothing of theirs listens, and they hold
+# no domains. Named here rather than read from the classes, so assigning slots
+# imports no backend.
+NO_SLOT = frozenset({"adminaws", "adminazure", "admingcp"})
+
+
 def slot_order() -> list[str]:
     """The slugs in declaration order -- the order that assigns each system type
-    its host-port slot (docs/ports.md). Append new systems at the END of
-    ``_SLUGS``: inserting one shifts every slot after it."""
-    return list(_SLUGS)
+    its host-port slot (docs/ports.md) -- but those that take none. Append new
+    systems at the END of ``_SLUGS``: inserting one shifts every slot after it
+    (a slotless type at the end shifts nothing)."""
+    return [slug for slug in _SLUGS if slug not in NO_SLOT]
 
 
 def get_class(slug: str) -> type[Backend]:

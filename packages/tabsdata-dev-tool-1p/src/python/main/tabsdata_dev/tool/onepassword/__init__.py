@@ -76,6 +76,12 @@ UNMASKED = (secrets.SYSTEMS_ENV,)
 DEFAULT_CRYPTO_VAULT = "1p:Employee"
 DEFAULT_SECRETS_VAULT = "1p:dev_xp"
 DEFAULT_CRYPTO_ITEM = "DevSecrets"
+# Short names for the shared vaults, taken wherever a vault is (`--crypto`,
+# `--secrets`, `--pypi-twine`, `push --vault`, and `tdd env set --vault`, which
+# hands them on as they are): the team's, and the one holding the cloud admin
+# systems' items. An alias, never a default: --secrets alone still reads
+# DEFAULT_SECRETS_VAULT.
+VAULT_ALIASES = {"@dev": "1p:dev_xp", "@admin": "1p:dev_admin_cloud"}
 DEFAULT_CRYPTO_FIELD = "TD_BACKENDS_CRYPTO_KEY"
 # The PyPI upload credentials live in the crypto key's item, under names of
 # their own; exported under the names twine reads, so `twine upload` (and
@@ -85,6 +91,18 @@ TWINE_FIELDS = (
     ("PYPI_TWINE_USERNAME", "TWINE_USERNAME"),
     ("PYPI_TWINE_PASSWORD", "TWINE_PASSWORD"),
 )
+
+
+def resolve_vault(option: str, value: str | None) -> str | None:
+    """`value` with a vault alias (`@dev`, `@admin`) replaced by the ref it
+    stands for; a ref, or nothing, as it is. An unknown alias is refused,
+    naming the known ones, rather than read as a vault called `@x`."""
+    if not value or not value.startswith("@"):
+        return value
+    if value not in VAULT_ALIASES:
+        known = ", ".join(f"{k} ({v})" for k, v in VAULT_ALIASES.items())
+        raise ToolError(f"{option}: unknown vault alias {value!r} (known: {known})")
+    return VAULT_ALIASES[value]
 
 
 def _ref(option: str, value: str) -> tuple[str, str]:
@@ -156,6 +174,7 @@ def _vault(option: str, value: str) -> str:
 
 
 def _push(args: argparse.Namespace, out: render.Renderer) -> int:
+    args.vault = resolve_vault("--vault", args.vault)
     vault = _vault("--vault", args.vault)  # refused before the entry is read
     item = read_entry(args.entry)
     title = str(item["title"])
@@ -173,6 +192,9 @@ def _push(args: argparse.Namespace, out: render.Renderer) -> int:
 
 
 def _fetch(args: argparse.Namespace, out: render.Renderer) -> int:
+    args.crypto = resolve_vault("--crypto", args.crypto)
+    args.secrets = resolve_vault("--secrets", args.secrets)
+    args.pypi_twine = resolve_vault("--pypi-twine", args.pypi_twine)
     if not args.crypto and not args.secrets and not args.pypi_twine:
         raise ToolError(
             "nothing to fetch: pass --crypto [1p:VAULT], --secrets [1p:VAULT] "
@@ -407,7 +429,8 @@ def configure(p: argparse.ArgumentParser) -> None:
         "--vault",
         required=True,
         metavar="1p:VAULT",
-        help="the vault to push the item to, as a provider ref",
+        help="the vault to push the item to, as a provider ref or an alias: "
+        + ", ".join(f"{k} ({v})" for k, v in VAULT_ALIASES.items()),
     )
     push.add_argument(
         "--entry",

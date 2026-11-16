@@ -522,3 +522,49 @@ def test_push_has_nothing_to_export(op_items, tmp_path, monkeypatch, capsys):
         capsys,
     )[0]
     assert code == 1
+
+
+def test_vault_aliases_stand_for_the_shared_vaults(op, monkeypatch, capsys):
+    """`@dev` and `@admin` are resolved wherever a vault is taken; `--secrets`
+    alone still reads 1p:dev_xp -- an alias is never a default."""
+    code, _, _ = _stdout(["fetch", "--secrets", "@dev"], monkeypatch, capsys)
+    assert code == 0 and op.reads == [("dev_xp",)]
+    op.reads.clear()
+    _stdout(["fetch", "--crypto", "@dev"], monkeypatch, capsys)
+    assert op.reads == [("dev_xp", "DevSecrets", "TD_BACKENDS_CRYPTO_KEY")]
+    assert onepassword.VAULT_ALIASES == {
+        "@dev": "1p:dev_xp",
+        "@admin": "1p:dev_admin_cloud",
+    }
+    assert onepassword.DEFAULT_SECRETS_VAULT == "1p:dev_xp"
+
+
+def test_an_unknown_vault_alias_is_refused_naming_the_known(op, monkeypatch, capsys):
+    code, _, err = _stdout(["fetch", "--secrets", "@prod"], monkeypatch, capsys)
+    assert code == 1
+    assert "unknown vault alias '@prod'" in err and "@admin (1p:dev_admin_cloud)" in err
+    assert op.reads == []
+
+
+def test_push_takes_an_alias_too(op_items, tmp_path, monkeypatch, capsys):
+    entry = tmp_path / "s3.json"
+    entry.write_text(json.dumps(ITEM))
+    code, events = _run(
+        ["push", "--vault", "@admin", "--entry", str(entry), "--format", "json"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0 and events[-1]["vault"] == "dev_admin_cloud"
+
+
+def test_env_accepts_exactly_the_aliases_1p_resolves():
+    """`tdd env set --vault` passes an alias on untouched; both halves accept
+    the names `_1p` knows, and no others."""
+    root = pathlib.Path(__file__).resolve().parents[5]
+    scripts = root / "packages/tabsdata-dev-shell/scripts"
+    env_sh = (scripts / "unix/env.sh").read_text(encoding="utf-8")
+    sh_names = " | ".join(onepassword.VAULT_ALIASES)
+    assert f"1p:?* | {sh_names})" in env_sh
+    env_ps1 = (scripts / "powershell/env.ps1").read_text(encoding="utf-8")
+    ps_names = ", ".join(f"'{n}'" for n in onepassword.VAULT_ALIASES)
+    assert f"-cnotin @({ps_names})" in env_ps1
