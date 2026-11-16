@@ -133,8 +133,11 @@ times the phases, `--dry-run` prints the commands.
 - `revops/medallion` is a medallion over two sources that join: the `finance` model streamed
   from MySQL by CDC (`mysqlcdc`, size 10) and the `revops` model's files in S3, keyed on the
   Salesforce account id. A directory of its own, so no connector or demo run takes it. One
-  functions file per layer (`sources`, `bronze`, `silver`), helpers in `_logic.py`; several
-  tables share a transformer, so fewer workers run per cascade.
+  functions file per layer (`sources`, `bronze`, `silver`, `gold`, `to_snowflake` -- not
+  `snowflake.py`, which shadows the connector's `snowflake` package on the function's path),
+  helpers in `_logic.py`; several tables share a transformer, so fewer workers run per cascade.
+  Gold is five dimensions (`dim_customer` joins a finance customer to its Salesforce account),
+  four facts and two marts, each replaced in Snowflake under an upper-case name.
   - **The stream is registered first and disabled**, so its tables exist for the transformers
     registered after it, and enabled (`tdk fn enable`) once they all are, so its initial load
     (`start_from="full"`) cascades through every layer.
@@ -147,6 +150,13 @@ times the phases, `--dry-run` prints the commands.
     since its last run (`initial_last_modified`), drops `@td.file.path` (in a snapshot it
     would differ file to file and every row would diff as changed), and the snapshot bronze
     does nothing on a fire with no new file -- the helper reads an empty `@NEW` as a refresh.
+  - **Gold and Snowflake are registered after both sources have loaded**
+    (`scripts/wait_loaded.py` waits for silver tables and an idle project): a function run
+    before then gets no table for the source still loading, and a Snowflake subscriber handed
+    none fails its transaction (2.4 needs a frame for every table a destination writes, which
+    is also why there is one subscriber per table). The finance side of gold runs only on a
+    CDC flush, so one finance change follows, then a revops run with no new file rebuilds the
+    rest over it.
 - No `bin-reqs`: xp reaches tdk and tdkserver only through `tdd tdk`/`tdd tdkserver`,
   and those launchers declare the binaries themselves -- the requirement belongs to the
   command that runs the program. Pointers under `<tdd_dir>/data/xp`; a scratch dir per run
