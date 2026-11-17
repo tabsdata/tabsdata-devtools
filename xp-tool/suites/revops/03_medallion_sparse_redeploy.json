@@ -1,7 +1,7 @@
 [
   {
     "_copyright": "Copyright 2026 Tabsdata Inc.",
-    "_comment": "REVOPS MEDALLION, SPLIT (demo2) -- revops/medallion with one transformer per table: a function holds several tables only when they meet in it (a join, an SCD2's valid and expired sides). The finance bronze is six functions (bronze_split.py), silver is a change-detect and a cleanse per entity (silver_split.py); sources, the revops bronze, usage silver, gold and Snowflake are medallion's own, already one per table. Everything else is medallion's: the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: fin_cdc streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); revops_s3 reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, the split layers in *_split.py, helpers in _logic.py). GOLD: dimensions (dim_customer: a finance customer joined with its Salesforce account; dim_customer_history and dim_account_history, Type 2; dim_plan with its list price and period length; dim_payment_method), facts (fct_subscription_mrr: status, MRR and ARR per subscription; fct_subscription_events; fct_usage_daily: usage against the seats finance bills, cumulative; fct_pipeline: opportunities with weighted amounts and the account's ARR) and marts (mart_account_360: ARR, pipeline, last week's utilisation, churn risk and expansion signal per account; mart_revenue_by_industry). SNOWFLAKE: every gold table replaced on each new version, the medallion bookkeeping renamed to plain columns (entity_sk, version_sk, valid_from, valid_to). LIVE (tag live): every minute ten current subscriptions change (status, seats or plan) with the events that record them and payment-method updates, through the CDC stream; every ten minutes new account and opportunity snapshots and a day of usage land in S3 and the publisher is triggered; 5 hours, then a monitor fails the run on any failed transaction. --skip-tags live runs the load and stops."
+    "_comment": "REVOPS MEDALLION, SPARSE VERSIONS AND REDEPLOYS -- revops/02_medallion_per_table (one transformer per table) with a live part that alternates and updates functions: every other version some tables get no data, and between the data pushes every function outside the sources is re-registered, its body changed only by a comment, on and off. Load, gold and Snowflake are 02_medallion_per_table's. the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: fin_cdc streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); revops_s3 reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, the split layers in *_split.py, helpers in _logic.py). GOLD: dimensions (dim_customer: a finance customer joined with its Salesforce account; dim_customer_history and dim_account_history, Type 2; dim_plan with its list price and period length; dim_payment_method), facts (fct_subscription_mrr: status, MRR and ARR per subscription; fct_subscription_events; fct_usage_daily: usage against the seats finance bills, cumulative; fct_pipeline: opportunities with weighted amounts and the account's ARR) and marts (mart_account_360: ARR, pipeline, last week's utilisation, churn risk and expansion signal per account; mart_revenue_by_industry). SNOWFLAKE: every gold table replaced on each new version, the medallion bookkeeping renamed to plain columns (entity_sk, version_sk, valid_from, valid_to). LIVE (tag live): about 5 hours of cycles, each a full change of both sources, a comment-only update of every function, a partial change (subscriptions, events, accounts and opportunities get no data) and the update undone; then a monitor fails the run on any failed transaction. --skip-tags live runs the load and stops."
   },
   {
     "domain-manifest": {
@@ -391,140 +391,179 @@
     }
   },
   {
-    "_comment": "LIVE (tag live; --skip-tags live leaves them out): MySQL changes every minute and a new revops snapshot every ten, for 5 hours. A minute's change is two update sets (ten current subscriptions change status, seats or plan; two payment methods renewed or retired) and two insert sets (the ten events those changes left; two new cards), so the CDC stream carries a billing story and flushes within two minutes. Every ten minutes revops gets new account and opportunity snapshot files and the next day of usage, and the S3 publisher is triggered to ingest them. Each cascades through bronze, silver and gold to Snowflake. Shorten the run by stopping it (Ctrl-C ends the loops), or run without them.",
+    "_comment": "LIVE (tag live; --skip-tags live leaves it out): one loop of 27 cycles, about 5 hours, each a FULL half and a PARTIAL half with the functions updated in between. FULL: ten current subscriptions change with the events that record them and payment methods change, through the CDC stream; revops gets new account and opportunity snapshots and a usage day, and the S3 publisher is triggered. PARTIAL: only payment methods change and only a usage day lands, so subscriptions, events, accounts and opportunities get no data in that version. Each half settles 5 minutes (a CDC flush is two minutes at most), then every function outside the sources is re-registered with --update: after FULL with a comment added to its body (scripts/toggle_comments.py --state on), after PARTIAL from the suite's own files (--state off). A comment is the only difference, so each update is a new function version that computes the same thing. Publishers are not updated: updating the stream would restart it.",
     "actions": [
       {
-        "background": {
-          "name": "mysql-churn",
+        "loop": {
+          "name": "cycle",
           "tags": [
             "live"
           ],
+          "repeat": 27,
           "actions": [
             {
-              "loop": {
-                "name": "mysql-minute",
-                "repeat": 300,
-                "actions": [
-                  {
-                    "tdd": {
-                      "name": "change-subscriptions",
-                      "tool": "domain",
-                      "command": "modify-data",
-                      "options": [
-                        "--domain",
-                        "${xp:name(finance)}",
-                        "--entity",
-                        "customer_subscriptions,payment_methods",
-                        "--ops",
-                        "Update",
-                        "--sets",
-                        "2"
-                      ]
-                    }
-                  },
-                  {
-                    "tdd": {
-                      "name": "record-events",
-                      "tool": "domain",
-                      "command": "modify-data",
-                      "options": [
-                        "--domain",
-                        "${xp:name(finance)}",
-                        "--entity",
-                        "customer_subscription_events,payment_methods",
-                        "--ops",
-                        "Insert",
-                        "--sets",
-                        "2"
-                      ]
-                    }
-                  },
-                  {
-                    "sleep": {
-                      "name": "mysql-pause",
-                      "time": "60s"
-                    }
-                  }
+              "tdd": {
+                "name": "full-subscriptions",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(finance)}",
+                  "--entity",
+                  "customer_subscriptions,payment_methods",
+                  "--ops",
+                  "Update",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "full-events",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(finance)}",
+                  "--entity",
+                  "customer_subscription_events,payment_methods",
+                  "--ops",
+                  "Insert",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "full-snapshots",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(revops)}",
+                  "--entity",
+                  "ALL",
+                  "--ops",
+                  "Mix",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "full-ingest",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "revops_s3",
+                  "--name",
+                  "pub_revops",
+                  "--detach",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "sleep": {
+                "name": "full-settle",
+                "time": "5m"
+              }
+            },
+            {
+              "python": {
+                "name": "comments-on",
+                "script": "scripts/toggle_comments.py",
+                "params": [
+                  "03_medallion_sparse_redeploy.json",
+                  "${xp:project}",
+                  "--state",
+                  "on",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "partial-payment-methods",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(finance)}",
+                  "--entity",
+                  "payment_methods",
+                  "--ops",
+                  "Update",
+                  "--sets",
+                  "2"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "partial-usage-day",
+                "tool": "domain",
+                "command": "modify-data",
+                "options": [
+                  "--domain",
+                  "${xp:name(revops)}",
+                  "--entity",
+                  "product_usage_daily",
+                  "--ops",
+                  "Insert",
+                  "--sets",
+                  "1"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "partial-ingest",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "revops_s3",
+                  "--name",
+                  "pub_revops",
+                  "--detach",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "sleep": {
+                "name": "partial-settle",
+                "time": "5m"
+              }
+            },
+            {
+              "python": {
+                "name": "comments-off",
+                "script": "scripts/toggle_comments.py",
+                "params": [
+                  "03_medallion_sparse_redeploy.json",
+                  "${xp:project}",
+                  "--state",
+                  "off",
+                  "--profile",
+                  "${td:profile}"
                 ]
               }
             }
-          ]
-        }
-      },
-      {
-        "background": {
-          "name": "s3-drop",
-          "tags": [
-            "live"
-          ],
-          "actions": [
-            {
-              "loop": {
-                "name": "s3-ten-minutes",
-                "repeat": 30,
-                "actions": [
-                  {
-                    "sleep": {
-                      "name": "s3-pause",
-                      "time": "10m"
-                    }
-                  },
-                  {
-                    "tdd": {
-                      "name": "new-snapshots",
-                      "tool": "domain",
-                      "command": "modify-data",
-                      "options": [
-                        "--domain",
-                        "${xp:name(revops)}",
-                        "--entity",
-                        "ALL",
-                        "--ops",
-                        "Mix",
-                        "--sets",
-                        "2"
-                      ]
-                    }
-                  },
-                  {
-                    "tdd": {
-                      "name": "ingest-s3",
-                      "tool": "tdk",
-                      "command": "fn",
-                      "options": [
-                        "trigger",
-                        "--proj",
-                        "${xp:project}",
-                        "--coll",
-                        "revops_s3",
-                        "--name",
-                        "pub_revops",
-                        "--detach",
-                        "--profile",
-                        "${td:profile}"
-                      ]
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      }
-    ]
-  },
-  {
-    "_comment": "After the live changes: every transaction they started has to have committed.",
-    "actions": [
-      {
-        "wait": {
-          "name": "live-done",
-          "tags": [
-            "live"
-          ],
-          "for": [
-            "mysql-churn",
-            "s3-drop"
           ]
         }
       }

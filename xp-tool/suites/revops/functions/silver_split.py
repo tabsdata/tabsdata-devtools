@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · silver_split -- revops/demo2's silver, one transformer per entity.
+"""revops · silver_split -- revops/medallion_per_table's silver, one transformer per entity.
 
 The same change-detect and cleanse as ``silver.py``, the same tables, but a
 function never holds two entities that do not meet in it: each SCD1 entity gets
@@ -11,7 +11,7 @@ valid and expired sides stay together (one fold writes both). The guards are
 ``silver.py``'s: a state table with no new rows returns its prior state, a
 delta returns ``None``.
 
-Usage silver is already one function; revops/demo2 registers it from
+Usage silver is already one function; revops/medallion_per_table registers it from
 ``silver.py``.
 """
 

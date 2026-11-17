@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · bronze_split -- revops/demo2's finance bronze, one transformer per
+"""revops · bronze_split -- revops/medallion_per_table's finance bronze, one transformer per
 table.
 
 The same build_cdc_bronze per table as ``bronze.tfr_fin_bronze``, but a table
@@ -12,7 +12,7 @@ that table's function with them; the others get an empty ``@NEW`` and return
 ``None`` (a delta table: no new version).
 
 The revops bronze (accounts, opportunities, usage) is already one function per
-table; revops/demo2 registers it from ``bronze.py``.
+table; revops/medallion_per_table registers it from ``bronze.py``.
 """
 
 from __future__ import annotations
