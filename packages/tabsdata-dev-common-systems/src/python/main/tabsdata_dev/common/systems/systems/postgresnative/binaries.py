@@ -143,6 +143,18 @@ def postgresql_archive_name(version: str, target: str) -> str:
     return f"postgresql-{version}-{target}.tar.gz"
 
 
+SHA256_DIGEST = re.compile(rb"\b[0-9a-fA-F]{64}\b")
+
+
+def published_sha256(checksum: bytes, name: str) -> str:
+    """The digest in a published ``.sha256``, whatever wraps it: the Linux and
+    macOS ones start with it, the Windows one labels it first."""
+    match = SHA256_DIGEST.search(checksum)
+    if match is None:
+        raise TdxError(f"the checksum of {name} holds no SHA-256 digest")
+    return match.group().decode("ascii")
+
+
 def postgresql_archive(version: str, target: str) -> Path:
     """The cached PostgreSQL archive, downloaded once. A fresh download is
     checked against the ``.sha256`` theseus-rs publishes beside it; one already
@@ -157,7 +169,7 @@ def postgresql_archive(version: str, target: str) -> Path:
         url,
         path,
         what=f"PostgreSQL {version} ({target})",
-        sha256=checksum.decode("utf-8").split()[0],
+        sha256=published_sha256(checksum, path.name),
     )
 
 
