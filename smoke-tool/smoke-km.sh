@@ -303,7 +303,7 @@ common_run tdd env set --crypto
 # then the pods get nothing: the pymanager pod prints `UV_INDEX = <unset>` and
 # resolves against PyPI alone, so a version that exists only on that index
 # cannot be installed and quickstart dies in `ins-pymanager` with "no version
-# of tabsdata[all]==X". Seen on 2.0.0, 2.0.1 and 2.1.0; UV_INDEX_STRATEGY
+# of tabsdata==X". Seen on 2.0.0, 2.0.1 and 2.1.0; UV_INDEX_STRATEGY
 # beside it does arrive, so it is that one placeholder, not the mechanism.
 # kminus runs its pods as local processes, so they inherit this environment:
 # setting the pair here is what reaches them, and `--py-idx` is the same pair

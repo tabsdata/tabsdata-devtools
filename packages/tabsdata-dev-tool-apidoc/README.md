@@ -72,7 +72,7 @@ The current venv is, first found:
 
 With none, `generate` refuses and says to activate one. So, to document:
 
-- **a release** — install it in a venv (`pip install "tabsdata[all]"`) and activate it. The
+- **a release** — install it in a venv (`pip install tabsdata`) and activate it. The
   installed tree is one merged `site-packages/tabsdatak/`, stubs included;
 - **a checkout** — install it editable in a venv. Its `.pth` files put every distribution's
   `src/main/python` on `sys.path`, and griffe merges the namespace package across them, so
