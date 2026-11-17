@@ -130,6 +130,32 @@ A system narrows them by its nature (`change_verbs`): a file domain INSERT but o
   each entity's per-set rows times `--size`, the next period per size unit -- instead of
   re-emitting the seed, whose keys and counters would repeat; it needs create-data first.
 
+## The revops model: the CRM and product side of finance, for files
+
+`models/revops/` is what a file domain holds next to a `finance` database: `sf_accounts`, the
+accounts in finance's `accounts.csv` with an owner and a rating (so every `Id` is a
+`customers.salesforce_account_id`), `sf_opportunities`, zero to five per account, and
+`product_usage_daily`, a row a day for every account whose current subscription is live, its seats
+the subscription's quantity (`--size` thirty-day blocks up to finance's frozen now). Columns keep
+Salesforce's API names, as an export of the org would. It exists for the medallion demo that joins
+a MySQL CDC stream of finance with files in S3.
+
+- **Built on finance's seed, not a copy of it.** finance exposes `load_accounts()` and
+  `current_subscriptions()` (a customer's first subscription is drawn first from its own RNG, so it
+  is the same at every size); revops reads both, so the two models cannot drift apart.
+- **Accounts and opportunities are snapshots; usage appends.** An UPDATE changes an account's
+  rating, owner, type or headcount, or moves an open opportunity a stage on (won from Negotiation,
+  lost one time in five); an INSERT opens an opportunity, and one time in four adds a prospect
+  that finance does not bill. A usage INSERT is the next day, every licensed account at once. The
+  model replays (`Model.replays`), as bronze does: the next day and an opportunity's stage depend
+  on the earlier runs. A usage row is a function of its account and day alone.
+- **A change is stamped after everything the seed holds** -- some accounts were created after
+  finance's frozen now -- one second after the last change, so an incremental read on
+  `LastModifiedDate` sees each.
+- **Files only**: no SQL dialect has DDL for it. Rejected: the `salesforce` model in an org --
+  its load wipes the org and mints new Ids, so finance would not join, and it has no
+  modify-data.
+
 ## redpanda: topics, partitions and the shape of a message
 
 A redpanda domain is a topic prefix; its data plane produces one message per row to

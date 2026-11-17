@@ -576,6 +576,33 @@ def _build_tables(accounts: list[dict], subs_per_customer: int) -> list[Table]:
     ]
 
 
+def load_accounts() -> list[dict]:
+    """The Salesforce Account snapshot every customer is made from, as read
+    from ``accounts.csv``: the rows another model joins finance on."""
+    with _ACCOUNTS_CSV.open(newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def current_subscriptions(accounts: list[dict]) -> dict[str, dict]:
+    """Each account's current subscription in the seed, by Salesforce Id: its
+    ``plan_code``, ``quantity`` and ``status``. The current one is a
+    customer's first and is drawn first from the customer's own RNG, so it is
+    the same at every ``--size``."""
+    codes = {p.plan_id: p.plan_code for p in _build_plans()}
+    tables = {t.name: t for t in _build_tables(accounts, 1)}
+    by_customer = {
+        r["customer_id"]: r["salesforce_account_id"] for r in tables["customers"].rows
+    }
+    return {
+        by_customer[r["customer_id"]]: {
+            "plan_code": codes[r["plan_id"]],
+            "quantity": r["quantity"],
+            "status": r["status"],
+        }
+        for r in tables["customer_subscriptions"].rows
+    }
+
+
 _TS = datetime(2020, 1, 1, 0, 0, 0)
 
 
@@ -633,9 +660,7 @@ class _Finance(Model):
 
     def build_initial(self, rng: random.Random, n: int) -> list[Table]:
         random.seed(SEED)
-        with _ACCOUNTS_CSV.open(newline="", encoding="utf-8") as fh:
-            accounts = list(csv.DictReader(fh))
-        return _build_tables(accounts, max(1, n // BASE_SIZE))
+        return _build_tables(load_accounts(), max(1, n // BASE_SIZE))
 
 
 def datagenerator() -> Model:

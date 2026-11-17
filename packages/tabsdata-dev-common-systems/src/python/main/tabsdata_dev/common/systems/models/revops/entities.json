@@ -1,0 +1,18 @@
+[
+  {
+    "name": "sf_accounts",
+    "sizeable": false
+  },
+  {
+    "name": "sf_opportunities",
+    "sizeable": false
+  },
+  {
+    "name": "product_usage_daily",
+    "sizeable": true
+  },
+  {
+    "name": "xp_sentinel",
+    "sizeable": false
+  }
+]
