@@ -1356,3 +1356,27 @@ def test_pypi_twine_exports_twines_names_from_the_crypto_vault(
             shell_bin,
             out,
         )
+
+
+def test_unset_all_removes_every_selection_but_vars(resource_folder):
+    """`env unset --all` is every selection that takes no value: one variable
+    of each goes, a variable no selection names stays, in every half."""
+    import os
+    import shutil
+    import subprocess
+
+    for shell_bin in [s for s in ("bash", "zsh", "pwsh") if shutil.which(s)]:
+        done = subprocess.run(
+            _half(resource_folder, shell_bin, "unset_all"),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={
+                **os.environ,
+                "NO_COLOR": "1",
+                "_TDD_COMMON_SH": str(shell.scripts_dir() / COMMON),
+                "_TDD_COMMON_PS1": str(_ps_dir() / PS_COMMON),
+            },
+        )
+        assert done.stdout.split() == ["0", "KEEP_ME"], (shell_bin, done.stdout)
