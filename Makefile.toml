@@ -532,7 +532,9 @@ script = [
 # must hold its value, catalog.json must parse with its schema and fingerprint
 # keys, and tdd-venvs must exist -- each failure refused with its own message
 # rather than trusting a mistyped --dir or a stray TDD_DIR. The trash move runs
-# through `uvx send2trash`, never from an env inside the dir being removed. Then
+# through `uvx send2trash`, never from an env inside the dir being removed, and
+# from PyPI like `lock`: a shell left pointing uv at a tabsdata index, which
+# carries no send2trash, must not keep tdd from uninstalling. Then
 # it names the line to remove from whichever shell profile -- bash, zsh or
 # PowerShell -- loads one of the loaders that went with it.
 [tasks.uninstall]
@@ -585,7 +587,11 @@ script = [
         assert_fail "cargo make uninstall: refusing, ${tdd_dir} has no tdd-venvs folder so it is not a tdd folder"
     end
 
-    exec --fail-on-error uvx send2trash@2.1.0 ${tdd_dir}
+    unset_env UV_INDEX
+    unset_env UV_DEFAULT_INDEX
+    unset_env UV_INDEX_URL
+    unset_env UV_EXTRA_INDEX_URL
+    exec --fail-on-error uvx --default-index https://pypi.org/simple send2trash@2.1.0 ${tdd_dir}
     echo "moved ${tdd_dir} to the trash (its tool envs, its descriptors and any managed venvs under ${tdd_dir}/managed-venvs)"
     echo ""
     echo "Its loaders are gone with it. If a shell profile loads one, remove that line:"

@@ -324,20 +324,18 @@ def test_every_toolset_lock_resolves_against_pypi_alone():
     )
 
 
-def test_the_lock_task_drops_the_same_index_settings_the_sync_does():
+def test_the_tasks_drop_the_same_index_settings_the_sync_does():
     """Makefile.toml's `lock` and initialize.py's sync must agree on the index
     and on which of the shell's settings to drop, or one of them re-locks onto
-    a mirror the other never sees."""
+    a mirror the other never sees; `uninstall` fetches send2trash the same way,
+    or a shell pointing uv at another index keeps tdd from uninstalling."""
     from tabsdata_dev.tdd import initialize
 
     root = paths.repo_root()
     assert root is not None
-    task = (
-        (root / "Makefile.toml")
-        .read_text()
-        .split("[tasks.lock]", 1)[1]
-        .split("\n[tasks.", 1)[0]
-    )
-    for variable in initialize.INDEX_ENV:
-        assert f"unset_env {variable}\n" in task, variable
-    assert f"--default-index {initialize.LOCK_INDEX}" in task
+    makefile = (root / "Makefile.toml").read_text(encoding="utf-8")
+    for name in ("lock", "uninstall"):
+        task = makefile.split(f"[tasks.{name}]", 1)[1].split("\n[tasks.", 1)[0]
+        for variable in initialize.INDEX_ENV:
+            assert f"unset_env {variable}\n" in task, (name, variable)
+        assert f"--default-index {initialize.LOCK_INDEX}" in task, name
