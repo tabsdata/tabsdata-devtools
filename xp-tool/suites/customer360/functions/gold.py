@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · gold -- dimensions, facts and marts, the two models joined on the
+"""customer360 · gold -- dimensions, facts and marts, the two models joined on the
 Salesforce account id.
 
 Dimensions

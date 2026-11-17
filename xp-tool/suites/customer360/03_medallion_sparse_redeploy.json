@@ -1,25 +1,25 @@
 [
   {
     "_copyright": "Copyright 2026 Tabsdata Inc.",
-    "_comment": "REVOPS MEDALLION, DATA QUALITY -- revops/03_medallion_sparse_redeploy with data quality and its trends on the first silver step of subscriptions and accounts (functions/silver_dq.py): their SCD2 change-detects check the open versions they write (status on its list, the share of live subscriptions, seats, a payment method on file, the seats histogram; an account's industry, rating, type, revenue, size and country), and Summary(trends=Trends()) writes <t>_valid_raw_dq_summary and _dq_summary_trends, folded run by run through the full and partial halves of the live part. It is revops/02_medallion_per_table (one transformer per table) with a live part that alternates and updates functions: every other version some tables get no data, and between the data pushes every function outside the sources is re-registered, its body changed only by a comment, on and off. Load, gold and Snowflake are 02_medallion_per_table's. the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: fin_cdc streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); revops_s3 reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, the split layers in *_split.py, helpers in _logic.py). GOLD: dimensions (dim_customer: a finance customer joined with its Salesforce account; dim_customer_history and dim_account_history, Type 2; dim_plan with its list price and period length; dim_payment_method), facts (fct_subscription_mrr: status, MRR and ARR per subscription; fct_subscription_events; fct_usage_daily: usage against the seats finance bills, cumulative; fct_pipeline: opportunities with weighted amounts and the account's ARR) and marts (mart_account_360: ARR, pipeline, last week's utilisation, churn risk and expansion signal per account; mart_revenue_by_industry). SNOWFLAKE: every gold table replaced on each new version, the medallion bookkeeping renamed to plain columns (entity_sk, version_sk, valid_from, valid_to). LIVE (tag live): about 5 hours of cycles, each a full change of both sources, a comment-only update of every function, a partial change (subscriptions, events, accounts and opportunities get no data) and the update undone; then a monitor fails the run on any failed transaction. --skip-tags live runs the load and stops."
+    "_comment": "REVOPS MEDALLION, SPARSE VERSIONS AND REDEPLOYS -- customer360/02_medallion_per_table (one transformer per table) with a live part that alternates and updates functions: every other version some tables get no data, and between the data pushes every function outside the sources is re-registered, its body changed only by a comment, on and off. Load, gold and Snowflake are 02_medallion_per_table's. the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: billing streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); crm_and_usage reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, the split layers in *_split.py, helpers in _logic.py). GOLD: dimensions (dim_customer: a finance customer joined with its Salesforce account; dim_customer_history and dim_account_history, Type 2; dim_plan with its list price and period length; dim_payment_method), facts (fct_subscription_mrr: status, MRR and ARR per subscription; fct_subscription_events; fct_usage_daily: usage against the seats finance bills, cumulative; fct_pipeline: opportunities with weighted amounts and the account's ARR) and marts (mart_account_360: ARR, pipeline, last week's utilisation, churn risk and expansion signal per account; mart_revenue_by_industry). SNOWFLAKE: every gold table replaced on each new version, the medallion bookkeeping renamed to plain columns (entity_sk, version_sk, valid_from, valid_to). LIVE (tag live): about 5 hours of cycles, each a full change of both sources, a comment-only update of every function, a partial change (subscriptions, events, accounts and opportunities get no data) and the update undone; then a monitor fails the run on any failed transaction. --skip-tags live runs the load and stops."
   },
   {
     "domain-manifest": {
       "domains": [
         {
-          "name": "${xp:name(finance)}",
+          "name": "${xp:name(billing)}",
           "system": "mysqlcdc",
           "model": "finance",
           "size": 10
         },
         {
-          "name": "${xp:name(revops)}",
+          "name": "${xp:name(crm)}",
           "system": "s3",
           "model": "revops",
           "size": 1
         },
         {
-          "name": "${xp:name(snowflake)}",
+          "name": "${xp:name(warehouse)}",
           "system": "snowflake"
         }
       ]
@@ -28,21 +28,21 @@
   {
     "collections": [
       {
-        "name": "fin_cdc",
+        "name": "billing",
         "type": "mysql_cdc",
         "connection_template": "connection-file:connections/mysql_cdc.yaml",
         "group": "sources",
         "domains": {
-          "D0": "${xp:name(finance)}"
+          "D0": "${xp:name(billing)}"
         }
       },
       {
-        "name": "revops_s3",
+        "name": "crm_and_usage",
         "type": "s3_file_in",
         "connection_template": "connection-file:connections/s3_file_in.yaml",
         "group": "sources",
         "domains": {
-          "D0": "${xp:name(revops)}"
+          "D0": "${xp:name(crm)}"
         }
       },
       {
@@ -61,12 +61,12 @@
         "group": "gold"
       },
       {
-        "name": "snowflake_out",
+        "name": "analytics_warehouse",
         "type": "snowflake_bulk_out",
         "connection_template": "connection-file:connections/snowflake_bulk_out.yaml",
         "group": "destinations",
         "domains": {
-          "D0": "${xp:name(snowflake)}"
+          "D0": "${xp:name(warehouse)}"
         }
       }
     ]
@@ -74,13 +74,13 @@
   {
     "functions": [
       {
-        "collection": "fin_cdc",
-        "functionpath": "functions/sources.py::fin_stream",
+        "collection": "billing",
+        "functionpath": "functions/sources.py::stream_billing_changes",
         "enabled": false
       },
       {
-        "collection": "revops_s3",
-        "functionpath": "functions/sources.py::pub_revops"
+        "collection": "crm_and_usage",
+        "functionpath": "functions/sources.py::load_crm_and_usage_files"
       },
       {
         "collection": "bronze",
@@ -164,11 +164,11 @@
       },
       {
         "collection": "silver",
-        "functionpath": "functions/silver_dq.py::tfr_subscriptions_scd2"
+        "functionpath": "functions/silver_split.py::tfr_subscriptions_scd2"
       },
       {
         "collection": "silver",
-        "functionpath": "functions/silver_dq.py::tfr_accounts_scd2"
+        "functionpath": "functions/silver_split.py::tfr_accounts_scd2"
       },
       {
         "collection": "silver",
@@ -200,9 +200,9 @@
             "--proj",
             "${xp:project}",
             "--coll",
-            "fin_cdc",
+            "billing",
             "--name",
-            "fin_stream",
+            "stream_billing_changes",
             "--profile",
             "${td:profile}"
           ]
@@ -213,8 +213,8 @@
   {
     "triggers": [
       {
-        "collection": "revops_s3",
-        "function": "pub_revops",
+        "collection": "crm_and_usage",
+        "function": "load_crm_and_usage_files",
         "detached": true
       }
     ]
@@ -290,48 +290,48 @@
         "functionpath": "functions/gold.py::tfr_mart_revenue_by_industry"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_dim_customer"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_dim_customer"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_dim_customer_history"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_dim_customer_history"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_dim_account_history"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_dim_account_history"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_dim_plan"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_dim_plan"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_dim_payment_method"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_dim_payment_method"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_fct_subscription_mrr"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_fct_subscription_mrr"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_fct_subscription_events"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_fct_subscription_events"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_fct_usage_daily"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_fct_usage_daily"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_fct_pipeline"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_fct_pipeline"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_mart_account_360"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_mart_account_360"
       },
       {
-        "collection": "snowflake_out",
-        "functionpath": "functions/to_snowflake.py::snow_mart_revenue_by_industry"
+        "collection": "analytics_warehouse",
+        "functionpath": "functions/to_snowflake.py::publish_mart_revenue_by_industry"
       }
     ]
   },
@@ -345,7 +345,7 @@
           "command": "modify-data",
           "options": [
             "--domain",
-            "${xp:name(finance)}",
+            "${xp:name(billing)}",
             "--entity",
             "customers",
             "--ops",
@@ -379,8 +379,8 @@
     "_comment": "Then a revops run with no new file: the revops side of gold (dim_account_history, the usage fact, the marts) rebuilt over the finance side's tables.",
     "triggers": [
       {
-        "collection": "revops_s3",
-        "function": "pub_revops",
+        "collection": "crm_and_usage",
+        "function": "load_crm_and_usage_files",
         "detached": true
       }
     ]
@@ -389,31 +389,6 @@
     "monitor": {
       "time_out": "30m"
     }
-  },
-  {
-    "_comment": "The data quality tables of the first silver step, written by the load: a summary and its trends for subscriptions and accounts.",
-    "actions": [
-      {
-        "python": {
-          "name": "dq-tables",
-          "tags": [
-            "check"
-          ],
-          "script": "scripts/wait_loaded.py",
-          "params": [
-            "${xp:project}",
-            "silver/subscriptions_valid_raw_dq_summary",
-            "silver/subscriptions_valid_raw_dq_summary_trends",
-            "silver/accounts_valid_raw_dq_summary",
-            "silver/accounts_valid_raw_dq_summary_trends",
-            "--time-out",
-            "600",
-            "--profile",
-            "${td:profile}"
-          ]
-        }
-      }
-    ]
   },
   {
     "_comment": "LIVE (tag live; --skip-tags live leaves it out): one loop of 27 cycles, about 5 hours, each a FULL half and a PARTIAL half with the functions updated in between. FULL: ten current subscriptions change with the events that record them and payment methods change, through the CDC stream; revops gets new account and opportunity snapshots and a usage day, and the S3 publisher is triggered. PARTIAL: only payment methods change and only a usage day lands, so subscriptions, events, accounts and opportunities get no data in that version. Each half settles 5 minutes (a CDC flush is two minutes at most), then every function outside the sources is re-registered with --update: after FULL with a comment added to its body (scripts/toggle_comments.py --state on), after PARTIAL from the suite's own files (--state off). A comment is the only difference, so each update is a new function version that computes the same thing. Publishers are not updated: updating the stream would restart it.",
@@ -433,7 +408,7 @@
                 "command": "modify-data",
                 "options": [
                   "--domain",
-                  "${xp:name(finance)}",
+                  "${xp:name(billing)}",
                   "--entity",
                   "customer_subscriptions,payment_methods",
                   "--ops",
@@ -450,7 +425,7 @@
                 "command": "modify-data",
                 "options": [
                   "--domain",
-                  "${xp:name(finance)}",
+                  "${xp:name(billing)}",
                   "--entity",
                   "customer_subscription_events,payment_methods",
                   "--ops",
@@ -467,7 +442,7 @@
                 "command": "modify-data",
                 "options": [
                   "--domain",
-                  "${xp:name(revops)}",
+                  "${xp:name(crm)}",
                   "--entity",
                   "ALL",
                   "--ops",
@@ -487,9 +462,9 @@
                   "--proj",
                   "${xp:project}",
                   "--coll",
-                  "revops_s3",
+                  "crm_and_usage",
                   "--name",
-                  "pub_revops",
+                  "load_crm_and_usage_files",
                   "--detach",
                   "--profile",
                   "${td:profile}"
@@ -507,7 +482,7 @@
                 "name": "comments-on",
                 "script": "scripts/toggle_comments.py",
                 "params": [
-                  "04_medallion_data_quality.json",
+                  "03_medallion_sparse_redeploy.json",
                   "${xp:project}",
                   "--state",
                   "on",
@@ -523,7 +498,7 @@
                 "command": "modify-data",
                 "options": [
                   "--domain",
-                  "${xp:name(finance)}",
+                  "${xp:name(billing)}",
                   "--entity",
                   "payment_methods",
                   "--ops",
@@ -540,7 +515,7 @@
                 "command": "modify-data",
                 "options": [
                   "--domain",
-                  "${xp:name(revops)}",
+                  "${xp:name(crm)}",
                   "--entity",
                   "product_usage_daily",
                   "--ops",
@@ -560,9 +535,9 @@
                   "--proj",
                   "${xp:project}",
                   "--coll",
-                  "revops_s3",
+                  "crm_and_usage",
                   "--name",
-                  "pub_revops",
+                  "load_crm_and_usage_files",
                   "--detach",
                   "--profile",
                   "${td:profile}"
@@ -580,7 +555,7 @@
                 "name": "comments-off",
                 "script": "scripts/toggle_comments.py",
                 "params": [
-                  "04_medallion_data_quality.json",
+                  "03_medallion_sparse_redeploy.json",
                   "${xp:project}",
                   "--state",
                   "off",

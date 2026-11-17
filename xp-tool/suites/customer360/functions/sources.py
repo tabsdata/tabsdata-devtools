@@ -2,19 +2,21 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · sources -- the two ingests of the revops medallion.
+"""customer360 · sources -- the two ingests of the customer360 medallion.
 
-fin_cdc     (@stream_publisher)  MySQL binlog of the finance model's six tables,
-                                 start_from="full": an ``l`` row and each table's
-                                 snapshot as inserts, then every change from the
-                                 snapshot's log position. Registering it starts
-                                 it; it has no trigger. One slot per table.
-revops_s3   (@publisher)         the revops files in S3: the newest snapshot of
-                                 the accounts and of the opportunities, and every
-                                 new day of product usage. ``initial_last_modified``
-                                 makes each run read only the files written since
-                                 the last one, so a run with nothing new for a
-                                 table leaves it without a new version.
+billing         (@stream_publisher)  MySQL binlog of the finance model's six
+                                     tables, start_from="full": an ``l`` row and
+                                     each table's snapshot as inserts, then every
+                                     change from the snapshot's log position.
+                                     Registering it starts it; it has no
+                                     trigger. One slot per table.
+crm_and_usage   (@publisher)         the revops model's files in S3: the newest
+                                     snapshot of the accounts and of the
+                                     opportunities, and every new day of product
+                                     usage. ``initial_last_modified`` makes each
+                                     run read only the files written since the
+                                     last one, so a run with nothing new for a
+                                     table leaves it without a new version.
 """
 
 from __future__ import annotations
@@ -48,15 +50,15 @@ FINANCE_TABLES = [
     # to Snowflake, and the churn changes the database every minute.
     batch_max_secs=120,
     output_tables=[
-        "plans_cdc",
-        "prices_cdc",
-        "customers_cdc",
-        "payment_methods_cdc",
-        "subscriptions_cdc",
-        "events_cdc",
+        "billing_plans",
+        "billing_prices",
+        "billing_customers",
+        "billing_payment_methods",
+        "billing_subscriptions",
+        "billing_subscription_events",
     ],
 )
-def fin_stream(
+def stream_billing_changes(
     plans: TableFramesSpec,
     prices: TableFramesSpec,
     customers: TableFramesSpec,
@@ -92,9 +94,9 @@ def fin_stream(
         # from file to file, and the snapshot diff would see every row change.
         src_cfg={"tabsdata.src_metadata.drop": True},
     ),
-    output_tables=["accounts_raw", "opportunities_raw", "usage_raw"],
+    output_tables=["crm_accounts", "crm_opportunities", "product_usage_daily"],
 )
-def pub_revops(
+def load_crm_and_usage_files(
     accounts: TableFramesSpec,
     opportunities: TableFramesSpec,
     usage: TableFramesSpec,

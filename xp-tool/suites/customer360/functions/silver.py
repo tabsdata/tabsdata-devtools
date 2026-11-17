@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · silver -- current state and history, cleansed of the bronze
+"""customer360 · silver -- current state and history, cleansed of the bronze
 bookkeeping.
 
 SCD2 (the entities whose history the gold dimensions keep): finance customers

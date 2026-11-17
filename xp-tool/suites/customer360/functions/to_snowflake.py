@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · to_snowflake -- the gold layer served to Snowflake, one subscriber
+"""customer360 · to_snowflake -- the gold layer served to Snowflake, one subscriber
 and one table each.
 
 Not ``snowflake.py``: the function's folder is on its path, and a module of that
@@ -65,55 +65,55 @@ def _dest(table: str) -> SnowflakeDest:
 
 
 @subscriber(destination=_dest("dim_customer"), input_tables=["gold/dim_customer"])
-def snow_dim_customer(table: TableFrameSpec) -> TableFrameSpec:
+def publish_dim_customer(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("dim_customer_history"), input_tables=["gold/dim_customer_history"])
-def snow_dim_customer_history(table: TableFrameSpec) -> TableFrameSpec:
+def publish_dim_customer_history(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("dim_account_history"), input_tables=["gold/dim_account_history"])
-def snow_dim_account_history(table: TableFrameSpec) -> TableFrameSpec:
+def publish_dim_account_history(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("dim_plan"), input_tables=["gold/dim_plan"])
-def snow_dim_plan(table: TableFrameSpec) -> TableFrameSpec:
+def publish_dim_plan(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("dim_payment_method"), input_tables=["gold/dim_payment_method"])
-def snow_dim_payment_method(table: TableFrameSpec) -> TableFrameSpec:
+def publish_dim_payment_method(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("fct_subscription_mrr"), input_tables=["gold/fct_subscription_mrr"])
-def snow_fct_subscription_mrr(table: TableFrameSpec) -> TableFrameSpec:
+def publish_fct_subscription_mrr(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("fct_subscription_events"), input_tables=["gold/fct_subscription_events"])
-def snow_fct_subscription_events(table: TableFrameSpec) -> TableFrameSpec:
+def publish_fct_subscription_events(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("fct_usage_daily"), input_tables=["gold/fct_usage_daily"])
-def snow_fct_usage_daily(table: TableFrameSpec) -> TableFrameSpec:
+def publish_fct_usage_daily(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("fct_pipeline"), input_tables=["gold/fct_pipeline"])
-def snow_fct_pipeline(table: TableFrameSpec) -> TableFrameSpec:
+def publish_fct_pipeline(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("mart_account_360"), input_tables=["gold/mart_account_360"])
-def snow_mart_account_360(table: TableFrameSpec) -> TableFrameSpec:
+def publish_mart_account_360(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)
 
 
 @subscriber(destination=_dest("mart_revenue_by_industry"), input_tables=["gold/mart_revenue_by_industry"])
-def snow_mart_revenue_by_industry(table: TableFrameSpec) -> TableFrameSpec:
+def publish_mart_revenue_by_industry(table: TableFrameSpec) -> TableFrameSpec:
     return _tidy(table)

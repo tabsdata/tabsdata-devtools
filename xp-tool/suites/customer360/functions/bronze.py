@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""revops · bronze -- every change as it arrived, with its op and time.
+"""customer360 · bronze -- every change as it arrived, with its op and time.
 
 finance   build_cdc_bronze per table: the stream's rows with their op (i/u/d, and
           the l of the initial load) and commit time as @td.medallion.op /
@@ -38,10 +38,19 @@ FINANCE_PK = {
     "subscriptions": [{"subscription_id": td.Int64}],
     "events": [{"event_id": td.Int64}],
 }
+# Each entity's table in the billing source collection.
+BILLING_TABLE = {
+    "plans": "billing_plans",
+    "prices": "billing_prices",
+    "customers": "billing_customers",
+    "payment_methods": "billing_payment_methods",
+    "subscriptions": "billing_subscriptions",
+    "events": "billing_subscription_events",
+}
 
 
 @transformer(
-    input_tables=[f"fin_cdc/{t}_cdc@NEW" for t in FINANCE_PK],
+    input_tables=[f"billing/{BILLING_TABLE[t]}@NEW" for t in FINANCE_PK],
     output_tables=[f"{t}_bronze" for t in FINANCE_PK],
 )
 def tfr_fin_bronze(
@@ -73,9 +82,9 @@ def _snapshot_bronze(
 
 @transformer(
     input_tables=[
-        "revops_s3/accounts_raw@HEAD",
-        "revops_s3/accounts_raw@HEAD^",
-        "revops_s3/accounts_raw@NEW",
+        "crm_and_usage/crm_accounts@HEAD",
+        "crm_and_usage/crm_accounts@HEAD^",
+        "crm_and_usage/crm_accounts@NEW",
     ],
     output_tables=["accounts_bronze"],
 )
@@ -87,9 +96,9 @@ def tfr_accounts_bronze(
 
 @transformer(
     input_tables=[
-        "revops_s3/opportunities_raw@HEAD",
-        "revops_s3/opportunities_raw@HEAD^",
-        "revops_s3/opportunities_raw@NEW",
+        "crm_and_usage/crm_opportunities@HEAD",
+        "crm_and_usage/crm_opportunities@HEAD^",
+        "crm_and_usage/crm_opportunities@NEW",
     ],
     output_tables=["opportunities_bronze"],
 )
@@ -100,7 +109,7 @@ def tfr_opportunities_bronze(
 
 
 @transformer(
-    input_tables=["revops_s3/usage_raw@NEW"],
+    input_tables=["crm_and_usage/product_usage_daily@NEW"],
     output_tables=["usage_bronze"],
 )
 def tfr_usage_bronze(new: TableFramesSpec) -> TableFrameSpec:
