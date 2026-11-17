@@ -9,9 +9,10 @@ Not ``snowflake.py``: the function's folder is on its path, and a module of that
 name shadows the connector's own ``snowflake`` package (the write fails with
 "'snowflake' is not a package").
 
-One subscriber per table, not one per family: a destination needs a frame for
-every table it writes, every run, and a subscriber runs in each plan any of its
-inputs is in -- a family's would run in a plan that had built only some of them.
+One subscriber per table: a destination needs a frame for every table it writes,
+or ``None`` for all of them, so each table here goes out as soon as it exists.
+customer360/05_medallion_model_publish writes the whole model in one subscriber
+instead (``to_snowflake_model.py``), all or nothing.
 
 Every table is written with ``if_table_exists="replace"``: each gold table is
 its whole state at every version (fct_usage_daily too, which accumulates), so
