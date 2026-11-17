@@ -87,6 +87,7 @@ OPT_SEED = "--seed"
 OPT_TRX_MODE = "--trx-mode"
 OPT_TRX_CONCURRENCY = "--trx-concurrency"
 OPT_PREFIX = "--prefix"
+OPT_KEY = "--key"  # info: render only this meta key
 OPT_NAME_IN_SYSTEM = "--name-in-system"
 OPT_PORT = "--port"
 OPT_PORTS = "--ports"

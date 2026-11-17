@@ -378,6 +378,8 @@ def test_env_routes_set_unset_show_and_owns_every_managed_variable():
         "--crypto)",
         "--secrets)",
         "--pypi-twine)",
+        "--anthropic | --anthropic=*)",
+        "--openai | --openai=*)",
         "--td)",
         # the tdd dir itself survives any prefix
         "TDD_DIR kept (tdd needs it; never unset)",
@@ -1470,3 +1472,53 @@ def test_env_set_passes_a_vault_alias_on_and_refuses_an_unknown_one(
         assert calls.read_text().splitlines() == ["_1p fetch --secrets=@admin"], (
             shell_bin
         )
+
+
+def test_env_sets_an_ai_key_from_its_system_and_fetches_the_crypto_key_it_needs(
+    tmp_path,
+    resource_folder,
+):
+    """`env set --anthropic [SYS] --openai [SYS]` exports one variable each,
+    `ANTHROPIC__API_KEY` and `OPENAI__API_KEY`, from `system info --key API_KEY`
+    of SYS -- the type's own name when none is given, and whatever SYS is
+    called -- after fetching `_TDD_CRYPTO_KEY` when the shell has none, and
+    only then; `unset` removes both and leaves the crypto key, in every half."""
+    import os
+    import shutil
+    import subprocess
+
+    names = ("_TDD_CRYPTO_KEY", "ANTHROPIC__API_KEY", "OPENAI__API_KEY")
+    for shell_bin in [s for s in ("bash", "zsh", "pwsh") if shutil.which(s)]:
+        run = tmp_path / shell_bin
+        run.mkdir()
+        calls = run / "argv"
+        shutil.copy(resource_folder / "fake_tdd_ai.sh", run / "tdd-exe")
+        (run / "tdd-exe").chmod(0o755)
+        done = subprocess.run(
+            _half(resource_folder, shell_bin, "ai_keys"),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={
+                **{k: v for k, v in os.environ.items() if k not in names},
+                "FAKE_TDD_EXE_CALLS": str(calls),
+                "PATH": f"{run}{os.pathsep}{os.environ['PATH']}",
+                "NO_COLOR": "1",
+                "_TDD_COMMON_SH": str(shell.scripts_dir() / COMMON),
+                "_TDD_COMMON_PS1": str(_ps_dir() / PS_COMMON),
+            },
+        )
+        info = "system info --sys {} --format export --prefix {} --key API_KEY"
+        assert calls.read_text().splitlines() == [
+            "_1p fetch --crypto=1p:Employee",
+            info.format("anthropic", "ANTHROPIC"),
+            info.format("my_llm", "OPENAI"),
+            info.format("claude", "ANTHROPIC"),
+        ], (shell_bin, done.stdout, done.stderr)
+        assert done.stdout.splitlines() == [
+            "0|fetched-crypto-key|sk anthropic|sk my_llm",
+            "0|fetched-crypto-key|sk claude|sk my_llm",
+            "0|fetched-crypto-key|unset|unset",
+            "bad 1",
+        ], (shell_bin, done.stdout, done.stderr)

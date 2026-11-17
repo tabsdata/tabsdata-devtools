@@ -48,6 +48,20 @@ crypto key, the 1Password secrets, tabsdata's `TD_*` settings and the Python ind
   batch form) is refused too. `unset --sys|--domain NAME` removes every `<PREFIX>__*` variable
   without reading the descriptor. Rejected: `info --format unset` -- it needs the crypto key
   and a descriptor that still exists, and the variables outlive both.
+- `set --anthropic [SYS]` / `--openai [SYS]` export one variable each, `ANTHROPIC__API_KEY` and
+  `OPENAI__API_KEY`: the API key of system SYS, which defaults to the type's own name (what
+  `system create --type anthropic` calls it). They run `tdd system info --sys SYS --format export
+  --prefix ANTHROPIC --key API_KEY` -- `--key` was added to `info` for this, since a descriptor
+  holds more than the key (`SYSTEM_KIND`) and filtering export lines in two shells means parsing
+  quoting twice. The variable is named after the provider, not after SYS as `--sys` would, so
+  whatever reads the key needs one name. The value is optional, so only a following argument
+  that is not an option is taken as SYS; `--anthropic=` is refused. **The crypto key is fetched
+  when the shell has none**: the descriptor cannot be read without it, so the option turns
+  `--crypto` on for that call -- same vault, `--item`, `--field` and one `_1p fetch` -- and with
+  the key already set nothing goes to 1Password. `unset --anthropic|--openai` removes the
+  variable (a SYS after it is accepted and ignored; both are part of `--all`), and `show` lists
+  the two among Secrets while set. Rejected: checking SYS's type -- a typesafe system has an
+  `API_KEY` too, but which system to read is what the option's value says.
 - `unset --td` clears every `TD_*` variable -- tabsdata's own; none of tdd's are `TD_`.
   `--vars PREFIX` clears by prefix but never `TDD_DIR`, which `tdd` itself needs.
 - **Selections combine**: `set --crypto --secrets --py-idx URL` is one call, and `unset` the

@@ -18,7 +18,8 @@ function tdd_fn_register { param($Name, $Summary) }
 $names = @(
     '_TDD_CRYPTO_KEY', '_TDD_SYSTEMS', 'XPSYS__USER', 'TWINE_USERNAME', 'TWINE_PASSWORD',
     'TD_SOMETHING', 'UV_INDEX', 'PIP_EXTRA_INDEX_URL', 'UV_EXTRA_INDEX_URL', 'UV_INDEX_STRATEGY',
-    'UV_DEFAULT_INDEX', 'PIP_INDEX_URL', 'UV_INDEX_URL', 'KEEP_ME'
+    'UV_DEFAULT_INDEX', 'PIP_INDEX_URL', 'UV_INDEX_URL', 'ANTHROPIC__API_KEY', 'OPENAI__API_KEY',
+    'KEEP_ME'
 )
 foreach ($name in $names) { Set-Item "Env:$name" 'x' }
 Set-Item Env:_TDD_SYSTEMS 'XPSYS'

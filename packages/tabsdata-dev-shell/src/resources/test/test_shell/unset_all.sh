@@ -16,7 +16,7 @@ set --
 # The positional parameters, not a string to split: zsh does not split one.
 set -- _TDD_CRYPTO_KEY _TDD_SYSTEMS XPSYS__USER TWINE_USERNAME TWINE_PASSWORD TD_SOMETHING \
     UV_INDEX PIP_EXTRA_INDEX_URL UV_EXTRA_INDEX_URL UV_INDEX_STRATEGY UV_DEFAULT_INDEX PIP_INDEX_URL \
-    UV_INDEX_URL KEEP_ME
+    UV_INDEX_URL ANTHROPIC__API_KEY OPENAI__API_KEY KEEP_ME
 for name in "$@"; do export "$name=x"; done
 export _TDD_SYSTEMS=XPSYS
 
