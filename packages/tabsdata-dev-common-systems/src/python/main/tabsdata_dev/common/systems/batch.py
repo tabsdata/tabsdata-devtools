@@ -7,7 +7,8 @@
 The multi-target selector is ``--type`` for a system ``create`` (one system per
 type, named after it), ``--sys`` for a domain ``create`` (one domain per system,
 named after it), and ``--sys`` / ``--domain`` for every other verb (each stored
-system / domain). Each accepts a single name, a comma-separated list, or ``ALL``;
+system / domain). Each accepts a single name, a comma-separated list, or ``ALL``,
+and on ``destroy`` a name ending in ``*`` selects every stored target with that prefix;
 ``--sys-prefix P`` / ``--domain-prefix P`` prepends ``P_`` to the created names.
 Any list / ALL (or a lone ``--report`` / ``--fail-fast``) puts the verb in batch
 mode: each target runs as its own child process through ``tdd-exe`` -- full
@@ -96,14 +97,49 @@ def _is_all(sel: str) -> bool:
     return len(names) == 1 and names[0].upper() == constants.TARGET_ALL
 
 
+def _has_pattern(sel: str) -> bool:
+    return any(PATTERN in n for n in _names(sel))
+
+
+#: A selector name ending in it matches every stored target with that prefix.
+PATTERN = "*"
+
+
+def _matching(sel: str, stored: list[str], verb: str, selector: str) -> list[str]:
+    """The names `sel` selects: each plain name as given, each ``P*`` every
+    stored name starting with ``P``, in store order, each name once.
+
+    Only ``destroy`` takes a pattern: it is how a run's leftovers (``sm_aks*``)
+    go in one command, and every other verb has ALL or a list for many targets.
+    A ``*`` anywhere but at the end is refused rather than read as a name no
+    target can have."""
+    out: list[str] = []
+    for name in _names(sel):
+        if PATTERN in name:
+            if verb != constants.V_DESTROY:
+                raise TdxError(
+                    f"{selector} {name}: a trailing '*' selects by prefix on "
+                    f"{constants.V_DESTROY} only"
+                )
+            prefix = name[: -len(PATTERN)]
+            if not name.endswith(PATTERN) or PATTERN in prefix:
+                raise TdxError(
+                    f"{selector} {name}: '*' is allowed only once, at the end (PREFIX*)"
+                )
+            out.extend(s for s in stored if s.startswith(prefix))
+        else:
+            out.append(name)
+    return list(dict.fromkeys(out))
+
+
 def is_batch(tool: str, verb: str, rest: list[str]) -> bool:
-    """Whether the verb targets many systems/domains (comma list or ALL) or a
-    report/fail-fast/brief was requested (so even one target runs through
-    here)."""
+    """Whether the verb targets many systems/domains (comma list, ALL or a
+    ``P*`` prefix) or a report/fail-fast/brief was requested (so even one
+    target runs through here)."""
     sel = cli.peek(rest, _batch_selector(tool, verb))
     if sel is None:
         return False
-    if len(_names(sel)) > 1 or _is_all(sel):
+    if len(_names(sel)) > 1 or _is_all(sel) or _has_pattern(sel):
         return True
     return cli.peek(rest, constants.OPT_REPORT) is not None or any(
         flag in rest for flag in (constants.OPT_FAIL_FAST, constants.OPT_BRIEF)
@@ -222,14 +258,16 @@ def _expand(tool: str, verb: str, rest: list[str]) -> list[Task]:
                 )
             )
         return tasks
-    # non-create verbs: ALL = every stored target, else the named ones
+    # non-create verbs: ALL = every stored target, P* those with the prefix
+    # (destroy only), else the named ones
     selector = _selector(tool)
     sel = cli.peek(rest, selector) or ""
     role = (
         constants.ROLE_DOMAIN if tool == constants.DOM_TOOL else constants.ROLE_SYSTEM
     )
     passthrough = _strip(rest, {selector, *_BATCH_VALUE}, _BATCH_ONLY)
-    target_names = [i.name for i in _stored(role)] if _is_all(sel) else _names(sel)
+    stored = [i.name for i in _stored(role)]
+    target_names = stored if _is_all(sel) else _matching(sel, stored, verb, selector)
     for name in target_names:
         tasks.append(
             Task(

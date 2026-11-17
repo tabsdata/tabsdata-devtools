@@ -111,7 +111,8 @@ def add_sys(
         constants.OPT_SYS,
         required=required,
         metavar="NAME",
-        help="system name; a comma list or ALL selects several"
+        help="system name; a comma list or ALL selects several, and on "
+        "destroy a quoted PREFIX* every stored system with that prefix"
         if multi
         else "system name",
     )
@@ -124,7 +125,8 @@ def add_domain(
         constants.OPT_DOMAIN,
         required=required,
         metavar="NAME",
-        help="domain name; a comma list or ALL selects several"
+        help="domain name; a comma list or ALL selects several, and on "
+        "destroy a quoted PREFIX* every stored domain with that prefix"
         if multi
         else "domain name",
     )

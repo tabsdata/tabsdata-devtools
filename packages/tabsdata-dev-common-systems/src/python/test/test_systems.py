@@ -1421,6 +1421,46 @@ def test_a_valid_batch_starts_and_a_missing_target_is_left_to_its_child(
     assert [step[2] for step in small_store] == ["dev1", "fs1", "ghost"]
 
 
+def test_destroy_takes_a_prefix_and_destroys_every_stored_match(small_store, capsys):
+    """`destroy --sys "P*"` is every stored system starting with P -- a run's
+    leftovers in one command -- mixed freely with plain names, each once."""
+    rc, _ = _run_json(capsys, constants.SYS_TOOL, constants.V_DESTROY, "--sys", "d*")
+    assert rc == 0
+    assert [step[2] for step in small_store] == ["dev1"]
+    small_store.clear()
+    rc, _ = _run_json(
+        capsys, constants.SYS_TOOL, constants.V_DESTROY, "--sys", "f*,dev1,fs1"
+    )
+    assert rc == 0
+    assert [step[2] for step in small_store] == ["fs1", "dev1"]
+    small_store.clear()
+    rc, _ = _run_json(capsys, constants.SYS_TOOL, constants.V_DESTROY, "--sys", "*")
+    assert rc == 0
+    assert [step[2] for step in small_store] == ["dev1", "fs1"]
+
+
+def test_a_prefix_matching_nothing_destroys_nothing(small_store, capsys):
+    """A teardown of what is already gone is not a failure."""
+    rc, _ = _run_json(capsys, constants.SYS_TOOL, constants.V_DESTROY, "--sys", "zz*")
+    assert rc == 0 and small_store == []
+
+
+@pytest.mark.parametrize(
+    ("verb", "sel", "why"),
+    [
+        (constants.V_STATUS, "d*", "selects by prefix on destroy only"),
+        (constants.V_DESTROY, "d*v", "allowed only once, at the end"),
+        (constants.V_DESTROY, "d**", "allowed only once, at the end"),
+    ],
+)
+def test_a_star_elsewhere_is_refused_before_anything_runs(
+    small_store, capsys, verb, sel, why
+):
+    rc, events = _run_json(capsys, constants.SYS_TOOL, verb, "--sys", sel)
+    assert rc == 1 and small_store == []
+    assert why in next(e for e in events if e["event"] == "error")["message"]
+
+
 def test_a_manifest_destroy_leaves_out_what_the_store_does_not_hold(
     small_store, capfd, tmp_path
 ):

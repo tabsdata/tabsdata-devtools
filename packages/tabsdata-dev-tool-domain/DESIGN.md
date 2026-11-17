@@ -32,7 +32,8 @@ manifests so a test suite gets the same data on every backend.
   capture by the same sequence `create-model` runs for the model's tables, and reports the CD
   table in its ok event; `release-table --table T [--drop]` undoes it, best-effort, so a test's
   teardown never fails on a half-made registration. Only `db2cdc` captures this way today.
-- **Batches are the normal case.** `--domain NAME|d1,d2|ALL` on any verb, `--sys` on `create`
+- **Batches are the normal case.** `--domain NAME|d1,d2|ALL` on any verb, plus `PREFIX*` on
+  `destroy` (see the system tool's design), `--sys` on `create`
   (one domain per system, named after it), `--manifest FILE` on `create` to replay a YAML
   manifest (`--sync` reconciles the store to it) and on `destroy/status`. A manifest `destroy`
   is a teardown, run whether or not its setup created everything, so an entry the store lacks

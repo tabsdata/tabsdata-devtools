@@ -77,7 +77,13 @@ connection details kept as encrypted descriptors.
   it (xp, one per run), so nothing picks a free one, and two runs drawing one name must not mix.
 - Batch verbs run children through `tdd-exe` in parallel (`TDD_PARALLELISM`), heaviest first,
   and re-emit their events. The selector is `--type` for `create` (one system per type, named
-  after it) and `--sys` for everything else, each a name, a comma list or `ALL`; `--sys-prefix P`
+  after it) and `--sys` for everything else, each a name, a comma list or `ALL`; on `destroy`
+  (both tools) a name may also be `PREFIX*`, every stored target with that prefix, so a run's
+  leftovers (`sm_aks*`) go in one command. A prefix matching nothing destroys nothing and
+  succeeds, as a teardown should. Only destroy, and only a trailing `*`: every other verb has
+  `ALL` or a list, and a `*` elsewhere is refused rather than read as a name no target has.
+  Rejected: full globs (`fnmatch`) -- a prefix is what names here encode, and `?`/`[` in a
+  selector would be one more thing to quote; `--sys-prefix P`
   prepends `P_`, `--manifest FILE` replays a YAML manifest (`--sync` reconciles the store to it),
   `--fail-fast` stops at the first failure, `--report FILE` writes a JSON run record and
   `--brief` prints one line per target (a failure keeps its output). Before
