@@ -155,3 +155,6 @@ in wheels mode, a reinstall to see source changes.
   built from the command's own options; writes are a temporary file and one rename. User state:
   `tdd-install` never writes or removes it. There is no shared config file.
 - Commit only when asked.
+- Porting merged PRs between trunks follows the shared `backport` skill,
+  `../tabsdata-ee/variant/devutils/agents/skills/backport/SKILL.md`; its checks are
+  `cargo make check` with `TDD_DIR` set to a scratch tdd dir (`cargo make dev -- --dir DIR`).
