@@ -5,12 +5,13 @@
 """``tdd ci`` -- GitHub Actions runs.
 
     tdd ci download --action N [--repo ORG/REPO] [--workflow NAME]
-                    [--parallel P] [--dir PATH] [--expand]
+                    [--parallel P] [--dir PATH] [--no-expand]
 
 `download` fetches every unexpired artifact of run #N and extracts it straight
-into PATH (default: the current directory), P at a time; ``--expand`` also
-expands the archives an artifact's zip holds, so a zip holding a tar.gz is
-expanded twice and PATH is left with the tar's contents. A run is known by
+into PATH (default: the current directory), P at a time, and expands the
+archives an artifact's zip holds, so a zip holding a tar.gz is expanded twice
+and PATH is left with the tar's contents (``--no-expand`` leaves the archives
+as the zip held them). A run is known by
 its number -- what the Actions page and a PR's checks show -- but the API
 addresses runs by id, so the number is looked up first among the repository's
 latest runs; two workflows can each have a run #N, and ``--workflow`` picks
@@ -293,11 +294,11 @@ def download(
     workers: int,
     out: render.Renderer,
     *,
-    expand: bool = False,
+    expand: bool = True,
     tick: float | None = None,
 ) -> list[tuple[str, str]]:
     """Each artifact extracted into `dest`, `workers` at a time, the archives
-    it holds expanded too when `expand`. Every one is tried; returns the
+    it holds expanded too unless not `expand`. Every one is tried; returns the
     (name, why) of those that failed."""
     claims = _Claims()
     with Progress(out, tick) as progress:
@@ -342,7 +343,8 @@ class _Claims:
                 raise _Failed(
                     f"{first}{more} already came from artifact "
                     f"{self._owner[first]}; two artifacts cannot put the same file "
-                    f"in one --dir"
+                    f"in one --dir (without --no-expand, each artifact's archives "
+                    f"are expanded apart)"
                 )
             for f in files:
                 self._owner[f] = artifact
@@ -354,7 +356,7 @@ def fetch(
     dest: pathlib.Path,
     progress: Progress,
     *,
-    expand: bool = False,
+    expand: bool = True,
     claims: _Claims | None = None,
 ) -> None:
     """Artifact `a` extracted into `dest`, with the bytes counted on their
@@ -588,7 +590,9 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
     dest = pathlib.Path(args.dir)
     if not live:
         raise ToolError(f"run #{run.number} has no artifacts to download")
-    failed = download(args.repo, live, dest, args.parallel, out, expand=args.expand)
+    failed = download(
+        args.repo, live, dest, args.parallel, out, expand=not args.no_expand
+    )
     got = [a.name for a in live if a.name not in {n for n, _ in failed}]
     if failed:
         names = ", ".join(n for n, _ in failed)
@@ -633,7 +637,7 @@ def configure(p: argparse.ArgumentParser) -> None:
     sub = p.add_subparsers(dest="action_cmd", metavar="SUBCOMMAND")
     dl = sub.add_parser(
         DOWNLOAD,
-        help="download a run's artifacts, each into its own folder",
+        help="download a run's artifacts and expand the archives they hold",
         description=(
             "Download every unexpired artifact of an Actions run and extract it "
             "into PATH, several at a time. The run is found by its number "
@@ -677,11 +681,12 @@ def configure(p: argparse.ArgumentParser) -> None:
         "artifact's files land in PATH itself, not in a folder of its own",
     )
     dl.add_argument(
-        "--expand",
+        "--no-expand",
         action="store_true",
-        help="also expand the archives each artifact's zip holds (.zip, "
-        ".tar.gz/.tgz, .tar, .tar.bz2, .tar.xz, .gz) into PATH and remove them: "
-        "a zip holding a tar.gz is expanded twice, leaving the tar's contents",
+        help="leave the archives each artifact's zip holds as they are; by "
+        "default they (.zip, .tar.gz/.tgz, .tar, .tar.bz2, .tar.xz, .gz) are "
+        "expanded into PATH and removed: a zip holding a tar.gz is expanded "
+        "twice, leaving the tar's contents",
     )
     _common(dl)
 
