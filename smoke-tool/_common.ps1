@@ -431,7 +431,8 @@ function common_instance_running {
 # processes of an instance a previous run left running, and WAIT until every
 # one is gone. Meant for `common_run`.
 function common_instance_stop {
-    $instance, $tddDir, $options = $args
+    $instance, $tddDir = $args[0], $args[1]
+    $options = @($args | Select-Object -Skip 2)
     common_smoke instance-stop --instance $instance --tdd-dir $tddDir '--' @options
 }
 
@@ -445,7 +446,8 @@ function common_instance_gone {
 # common_tdkserver_pods_running NAME SERVICE... -- every SERVICE has a
 # Running, Ready pod in `tdd tdkserver status`. Meant for `common_run_retry`.
 function common_tdkserver_pods_running {
-    $instance, $services = $args
+    $instance = $args[0]
+    $services = @($args | Select-Object -Skip 1)
     $out = (tdd tdkserver status --instance $instance --accept-terms y 2>&1 | Out-String)
     if ($LASTEXITCODE) {
         Write-Output $out

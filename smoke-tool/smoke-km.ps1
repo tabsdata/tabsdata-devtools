@@ -209,7 +209,7 @@ New-Item -ItemType Directory -Force -Path $WORK | Out-Null
 $SERVER = "localhost:$PORT"
 $TABSDATA_SPEC = "tabsdata[$TD_EXTRAS]==$TD_VERSION"
 $TDK_OPTS = @('-y', '--accept-terms', 'y')   # every tdkserver call accepts the terms
-$INDEX_OPTS = if ($UV_INDEX_URI) { @('--index', $UV_INDEX_URI, '--index-strategy', 'unsafe-best-match') } else { @() }
+$INDEX_OPTS = @(if ($UV_INDEX_URI) { '--index', $UV_INDEX_URI, '--index-strategy', 'unsafe-best-match' })
 $SUITE_LIST = [Collections.Generic.List[string]]::new([string[]]@($SUITES -split ',' | Where-Object { $_ }))
 if ($SUITE_LIST.Count -eq 0) { fail_usage '--xp-suites needs at least one selector' }
 $STAGE_NAMES = [Collections.Generic.List[string]]::new([string[]]@('unset-td', 'unset-pypi', 'set-crypto'))
@@ -318,7 +318,7 @@ common_stage create-venv "create and activate the managed venv $VENV ($VENV_TYPE
 # a venv tdd did not activate; --force leaves it, and succeeds when there was
 # nothing to leave.
 common_run tdd venv deactivate --force
-$forceOpt = if ($FORCE) { @('--force') } else { @() }
+$forceOpt = @(if ($FORCE) { '--force' })
 common_run tdd venv create --name $VENV --type $VENV_TYPE --python $PYTHON @forceOpt
 
 common_stage install "uv pip install $TABSDATA_SPEC into $VENV"
@@ -413,14 +413,14 @@ if ($LLM_SYSTEM) {
     common_note "tdd domain info --domain $LLM_DOMAIN --format export --platform windows --prefix LLM | Invoke-Expression   (the key is not shown)"
     (tdd domain info --domain $LLM_DOMAIN --format export --platform windows --prefix LLM 2>$null) -join "`n" | Invoke-Expression
     common_run common_variable_set LLM__API_KEY
-    $LLM_KEY_OPTS = if ($TD_VERSION -match '^(1\.|2\.0\.|2\.1\.|2\.2\.0$)') {
-        @("--$LLM_SYSTEM-key", $env:LLM__API_KEY)
+    $LLM_KEY_OPTS = @(if ($TD_VERSION -match '^(1\.|2\.0\.|2\.1\.|2\.2\.0$)') {
+        "--$LLM_SYSTEM-key", $env:LLM__API_KEY
     } else {
-        @('--config', "$LLM_SYSTEM-key=env:LLM__API_KEY")
-    }
+        '--config', "$LLM_SYSTEM-key=env:LLM__API_KEY"
+    })
 }
 
-$quickIndex = if ($UV_INDEX_URI) { @('--uv-index', $UV_INDEX_URI) } else { @() }
+$quickIndex = @(if ($UV_INDEX_URI) { '--uv-index', $UV_INDEX_URI })
 $storageSays = if ($STORAGE_DOMAIN) { "on $STORAGE_DOMAIN" } else { 'in the instance' }
 $llmSays = if ($LLM_SYSTEM) { ", $LLM_SYSTEM key from $LLM_DOMAIN" } else { ', no LLM key' }
 common_stage quickstart "tdkserver quickstart --instance $INSTANCE (kminus, storage $storageSays$llmSays)"
@@ -461,7 +461,7 @@ common_run_retry 30 5 tdd tdk login --profile $PROFILE_NAME --server $SERVER --u
 
 # One --continue stage per suite: a suite failure is reported, not fatal.
 # The project name is given so it carries sm_<NAME>__; --keep goes through.
-$keepOpt = if ($KEEP) { @('--keep') } else { @() }
+$keepOpt = @(if ($KEEP) { '--keep' })
 foreach ($suite in $SUITE_LIST) {
     $project = "${BASE}__xp_$((Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmss'))_$($suite -replace '[^A-Za-z0-9]', '_')"
     $XP_PROJECTS.Add($project)
