@@ -1,7 +1,7 @@
 [
   {
     "_copyright": "Copyright 2026 Tabsdata Inc.",
-    "_comment": "REVOPS MEDALLION -- the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: fin_cdc streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); revops_s3 reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, helpers in _logic.py)."
+    "_comment": "REVOPS MEDALLION -- the finance model streamed from MySQL by CDC and the revops model's files in S3, joined on the Salesforce account id, built into bronze, silver and gold. DOMAINS: finance (mysqlcdc, model finance, size 10: 351 customers, 3,510 subscriptions, 10,286 subscription events) and revops (s3, model revops, size 1: 351 accounts, 788 opportunities, 30 days of product usage). SOURCES: fin_cdc streams the six finance tables (@stream_publisher, start_from=full: an initial load, then every change; registered first and disabled, so its tables exist for the functions below, and enabled once they are all registered, so its initial load cascades through every layer); revops_s3 reads the newest accounts and opportunities snapshot files and every new usage file (@publisher, triggered). BRONZE: CDC rows as they came, snapshot files diffed into i/u/d, usage as inserts. SILVER: SCD2 for customers, subscriptions and accounts (open versions and closed ones), SCD1 for plans, prices, payment methods, subscription events and opportunities, usage deduplicated per account and day. Functions in functions/ (one file per layer, helpers in _logic.py). GOLD: dimensions (dim_customer: a finance customer joined with its Salesforce account; dim_customer_history and dim_account_history, Type 2; dim_plan with its list price and period length; dim_payment_method), facts (fct_subscription_mrr: status, MRR and ARR per subscription; fct_subscription_events; fct_usage_daily: usage against the seats finance bills, cumulative; fct_pipeline: opportunities with weighted amounts and the account's ARR) and marts (mart_account_360: ARR, pipeline, last week's utilisation, churn risk and expansion signal per account; mart_revenue_by_industry). SNOWFLAKE: every gold table replaced on each new version, the medallion bookkeeping renamed to plain columns (entity_sk, version_sk, valid_from, valid_to)."
   },
   {
     "domain-manifest": {
@@ -17,6 +17,10 @@
           "system": "s3",
           "model": "revops",
           "size": 1
+        },
+        {
+          "name": "${xp:name(snowflake)}",
+          "system": "snowflake"
         }
       ]
     }
@@ -50,6 +54,20 @@
         "name": "silver",
         "type": "transform",
         "group": "silver"
+      },
+      {
+        "name": "gold",
+        "type": "transform",
+        "group": "gold"
+      },
+      {
+        "name": "snowflake_out",
+        "type": "snowflake_bulk_out",
+        "connection_template": "connection-file:connections/snowflake_bulk_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(snowflake)}"
+        }
       }
     ]
   },
@@ -133,6 +151,172 @@
     ]
   },
   {
+    "triggers": [
+      {
+        "collection": "revops_s3",
+        "function": "pub_revops",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "wait-loaded",
+          "script": "scripts/wait_loaded.py",
+          "params": [
+            "${xp:project}",
+            "silver/subscriptions_valid_silver",
+            "silver/events_current",
+            "silver/plans_current",
+            "silver/accounts_valid_silver",
+            "silver/opportunities_current",
+            "silver/usage_silver",
+            "--time-out",
+            "1200",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "_comment": "Gold and Snowflake once both sources have loaded through silver: a function run before then gets no table for the source still loading, and a subscriber handed none fails its transaction.",
+    "functions": [
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_customer"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_customer_history"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_account_history"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_plan"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_dim_payment_method"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_subscription_mrr"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_subscription_events"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_usage_daily"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_fct_pipeline"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_mart_account_360"
+      },
+      {
+        "collection": "gold",
+        "functionpath": "functions/gold.py::tfr_mart_revenue_by_industry"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_customer"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_customer_history"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_account_history"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_plan"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_dim_payment_method"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_subscription_mrr"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_subscription_events"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_usage_daily"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_fct_pipeline"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_mart_account_360"
+      },
+      {
+        "collection": "snowflake_out",
+        "functionpath": "functions/to_snowflake.py::snow_mart_revenue_by_industry"
+      }
+    ]
+  },
+  {
+    "_comment": "A finance change once gold is registered: the finance side of gold runs only on a CDC flush, and the initial load flushed before gold existed.",
+    "actions": [
+      {
+        "tdd": {
+          "name": "touch-finance",
+          "tool": "domain",
+          "command": "modify-data",
+          "options": [
+            "--domain",
+            "${xp:name(finance)}",
+            "--entity",
+            "customers",
+            "--ops",
+            "Update",
+            "--sets",
+            "1"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "wait-finance-gold",
+          "script": "scripts/wait_loaded.py",
+          "params": [
+            "${xp:project}",
+            "gold/dim_plan",
+            "gold/fct_subscription_mrr",
+            "gold/fct_subscription_events",
+            "gold/dim_customer_history",
+            "gold/dim_payment_method",
+            "--time-out",
+            "1200",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "_comment": "Then a revops run with no new file: the revops side of gold (dim_account_history, the usage fact, the marts) rebuilt over the finance side's tables.",
     "triggers": [
       {
         "collection": "revops_s3",
