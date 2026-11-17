@@ -277,6 +277,17 @@ every dialect. Two session hooks: `session_setup()` runs first on every data-pla
 `--trx-mode interleaved|nested` schedule (`trx`, `sql_runner.run_sql_schedule`) -- the dialect's
 lock-wait timeout, and for MySQL READ COMMITTED -- see the domain design doc for why.
 
+**Every engine checks the client its driver loads first** (`engines.create_engine`, the only
+`create_engine` of the package, a test holds it). Every driver is a toolset package and needs
+nothing more, cloud SDKs included (credentials come from the descriptor, never from a CLI login),
+except `pyodbc`: it loads unixODBC and a registered Microsoft ODBC Driver 18, and on macOS that
+driver loads OpenSSL only from `<brew>/opt/openssl/lib`, only 1.0, 1.1 or 3.x -- so the day
+Homebrew points that link at OpenSSL 4, every connection fails with 3 still installed. None of it
+is a binary `bin-reqs.txt` can list, so the check runs before the first connection and its error
+carries the fix (`brew install unixodbc`, the msodbcsql18 install per platform, `ln -sfn
+<brew>/opt/openssl@3 <brew>/opt/openssl`). Rejected: rewording the ODBC error after the fact --
+it arrives as a connect failure in the middle of `domain create`, with no reliable text to match.
+
 **What `modify-data` inserts into airportdb is defective on purpose** -- `airport.iata`
 missing or lower case, `airport.name`, `passenger.firstname` or `.lastname` lower case, a
 passport `C<7 digits>X` -- each defect at a share the run's seed sets (5-60%, its insert

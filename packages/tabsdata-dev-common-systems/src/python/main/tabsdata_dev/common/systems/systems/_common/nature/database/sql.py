@@ -248,7 +248,7 @@ class SqlDatabase(Server):
         return [n for n in names if n.lower() not in self.system_schemas]
 
     def _run_admin(self, admin: Admin, statements: list[str]) -> None:
-        from sqlalchemy import create_engine
+        from tabsdata_dev.common.systems.engines import create_engine
 
         url = self._admin_url(admin)
         engine = create_engine(url)
@@ -274,7 +274,7 @@ class SqlDatabase(Server):
             engine.dispose()
 
     def _query_admin(self, admin: Admin, query: str) -> list[str]:
-        from sqlalchemy import create_engine
+        from tabsdata_dev.common.systems.engines import create_engine
 
         url = self._admin_url(admin)
         engine = create_engine(url)
@@ -420,7 +420,8 @@ class SqlDatabase(Server):
     def keyless_tables(self, uri: str, tables: set[str]) -> set[str]:
         """Those of `tables` with no primary key and no unique index or
         constraint -- the ones an UPDATE or DELETE has to scan whole."""
-        from sqlalchemy import create_engine, inspect
+        from sqlalchemy import inspect
+        from tabsdata_dev.common.systems.engines import create_engine
 
         engine = create_engine(uri)
         schema = self.reflect_schema(uri)
@@ -469,7 +470,8 @@ class SqlDatabase(Server):
         )
 
     def drop_all_tables(self, uri: str) -> None:
-        from sqlalchemy import MetaData, create_engine
+        from sqlalchemy import MetaData
+        from tabsdata_dev.common.systems.engines import create_engine
 
         engine = create_engine(uri)
         try:

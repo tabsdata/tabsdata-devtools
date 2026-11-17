@@ -57,7 +57,7 @@ class SqlWarehouse(SqlDatabase):
         return []
 
     def _exec(self, url: str, statements: list[str]) -> None:
-        from sqlalchemy import create_engine
+        from tabsdata_dev.common.systems.engines import create_engine
 
         engine = create_engine(url)
         try:
@@ -70,7 +70,7 @@ class SqlWarehouse(SqlDatabase):
             engine.dispose()
 
     def _query(self, url: str, sql: str) -> list[str]:
-        from sqlalchemy import create_engine
+        from tabsdata_dev.common.systems.engines import create_engine
 
         engine = create_engine(url)
         try:

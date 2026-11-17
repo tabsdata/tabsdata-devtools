@@ -73,8 +73,8 @@ def run_sql_text(uri: str, sql: str, label: str = "sql") -> None:
     if not uri:
         raise TdxError("SQLALCHEMY_URI is empty")
 
-    from sqlalchemy import create_engine
     from sqlalchemy.exc import SQLAlchemyError
+    from tabsdata_dev.common.systems.engines import create_engine
 
     statements = split_sql_statements(sql)
     engine = create_engine(uri)
@@ -105,8 +105,8 @@ def run_sql_transactions(
     if not uri:
         raise TdxError("SQLALCHEMY_URI is empty")
 
-    from sqlalchemy import create_engine
     from sqlalchemy.exc import SQLAlchemyError
+    from tabsdata_dev.common.systems.engines import create_engine
 
     engine = create_engine(uri)
     applied = 0
@@ -156,9 +156,9 @@ def run_sql_schedule(
     if not uri:
         raise TdxError("SQLALCHEMY_URI is empty")
 
-    from sqlalchemy import create_engine
     from sqlalchemy.exc import SQLAlchemyError
     from sqlalchemy.pool import NullPool
+    from tabsdata_dev.common.systems.engines import create_engine
     from tabsdata_dev.common.systems.trx import Action
 
     # No pool: a connection per open transaction, as many as the schedule

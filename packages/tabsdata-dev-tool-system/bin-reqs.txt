@@ -8,6 +8,11 @@
 # Windows they come from a file exported on macOS, and op is never called.
 # ssh (connect) is checked at the point of use, since it needs a remote host
 # to matter.
+# Cloud systems need no CLI: their SDKs are packages of the toolset and their
+# credentials come from the descriptor. Microsoft SQL Server's ODBC driver
+# (unixODBC + msodbcsql18, and on macOS an OpenSSL 1.x/3.x where it looks) is
+# a library, not a binary, so it cannot be listed here: engines.py checks it
+# before the first connection and names the fix.
 [required]
 docker
 

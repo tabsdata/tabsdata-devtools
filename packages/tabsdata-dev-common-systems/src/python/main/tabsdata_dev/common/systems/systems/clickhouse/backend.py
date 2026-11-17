@@ -86,7 +86,7 @@ class Clickhouse(SingleContainerHosting, SqlDatabase):
         # The clickhousedb dialect can't reflect (its SHOW TABLES isn't a proper
         # executable), so drop the domain's tables directly instead of the base's
         # SQLAlchemy MetaData.reflect.
-        from sqlalchemy import create_engine
+        from tabsdata_dev.common.systems.engines import create_engine
 
         engine = create_engine(uri)
         try:
