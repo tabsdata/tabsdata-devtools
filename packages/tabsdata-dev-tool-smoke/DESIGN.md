@@ -155,6 +155,13 @@ a required option red on the page. `--kube-namespace` and `--uv-index` are not a
 run's own `--name` makes a namespace (`sm-<name>`, lowercased for RFC 1123), and no index means
 whatever uv is already configured with.
 
+The `pycache` stage (`tdd pycache clean`, tabsdata purged from the uv and pip caches) runs only
+with `--py-cache-clean`, on every script. It was on by default, so a republished wheel of the
+same version was never served stale; but the uv cache is the machine's, and runs started
+together purged it under each other's installs: an aks run failed with `Failed to install
+tabsdata_conn_s3 ... failed to read directory ~/.cache/uv/archive-v0/...` while a gke and an eks
+run purged tabsdata. A run that needs a fresh wheel asks for it, and runs alone.
+
 `smoke-km` puts the index back into its own shell after unsetting it (`set-pypi`, only when
 `--uv-index` was given). `tdkserver quickstart --uv-index URL` takes the URL and writes it into
 the instance's `tabsdata.yaml` under `pods.global.envs`, and then the pods get nothing: the
