@@ -465,14 +465,16 @@ def test_env_set_takes_provider_refs_a_literal_default_and_a_crypto_value():
     assert (
         '_tdd_args="$_tdd_args --pypi-twine=${_tdd_vault:-$_TDD_VAULT_CRYPTO}"' in text
     )
-    assert 'tdd-exe _1p fetch "$@"' in text
+    assert "_tdd_vars_apply _1p fetch $(printf '%s' \"$_tdd_args\")" in text
+    assert 'tdd-exe "$@"' in text
     assert "tdd-exe system" not in text
     ps1 = (shell.scripts_dir("powershell") / "env.ps1").read_text()
     assert (
         '$fetchArgs += "--crypto=$v"' in ps1 and '$fetchArgs += "--secrets=$v"' in ps1
     )
     assert '$fetchArgs += "--pypi-twine=$v"' in ps1
-    assert "tdd-exe _1p fetch @FetchArgs" in ps1 and "tdd-exe system" not in ps1
+    assert "_tdd_vars_apply (@('_1p', 'fetch') + $fetchArgs)" in ps1
+    assert "tdd-exe @ExeArgs" in ps1 and "tdd-exe system" not in ps1
     # --value: the key itself, at least MIN_SECRET_LEN characters, crypto only
     assert "_TDD_CRYPTO_MIN=12" in text
     assert '[ "${#_tdd_value}" -lt "$_TDD_CRYPTO_MIN" ]' in text
@@ -1380,3 +1382,53 @@ def test_unset_all_removes_every_selection_but_vars(resource_folder):
             },
         )
         assert done.stdout.split() == ["0", "KEEP_ME"], (shell_bin, done.stdout)
+
+
+def test_env_sets_and_unsets_a_system_and_a_domain_under_their_names(
+    tmp_path,
+    resource_folder,
+):
+    """`env set --sys NAME --domain NAME` applies what `system|domain info
+    --format export --prefix NAME` prints, NAME uppercased -- a quoted value
+    intact -- and `unset` with the same options removes every `NAME__*`
+    variable and nothing else, in every half. A name that cannot start a
+    variable is refused before anything runs."""
+    import os
+    import shutil
+    import subprocess
+
+    for shell_bin in [s for s in ("bash", "zsh", "pwsh") if shutil.which(s)]:
+        run = tmp_path / shell_bin
+        run.mkdir()
+        calls = run / "argv"
+        shutil.copy(resource_folder / "fake_tdd_info.sh", run / "tdd-exe")
+        (run / "tdd-exe").chmod(0o755)
+        done = subprocess.run(
+            _half(resource_folder, shell_bin, "descriptor"),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={
+                **os.environ,
+                "FAKE_TDD_EXE_CALLS": str(calls),
+                "PATH": f"{run}{os.pathsep}{os.environ['PATH']}",
+                "NO_COLOR": "1",
+                "_TDD_COMMON_SH": str(shell.scripts_dir() / COMMON),
+                "_TDD_COMMON_PS1": str(_ps_dir() / PS_COMMON),
+            },
+        )
+        assert calls.read_text().splitlines() == [
+            "system info --sys pg --format export --prefix PG",
+            "domain info --domain my_dom --format export --prefix MY_DOM",
+        ], shell_bin
+        assert done.stdout.splitlines() == [
+            "0",
+            "PG__HOST=127.0.0.1",
+            "PG__PASSWORD=p w",
+            "MY_DOM__HOST=127.0.0.1",
+            "MY_DOM__PASSWORD=p w",
+            "0",
+            "PG_OTHER",
+            "bad 1",
+        ], (shell_bin, done.stdout, done.stderr)

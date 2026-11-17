@@ -32,11 +32,21 @@ crypto key, the 1Password secrets, tabsdata's `TD_*` settings and the Python ind
   blanks the value of `--value`/`--password`/`--secret`/`--token`/`--key` in the failure log's
   `command:` line and in `tdd`'s `resolved:` line. `--py-idx URL` sets `UV_INDEX`/`PIP_EXTRA_INDEX_URL` plus
   `UV_INDEX_STRATEGY=unsafe-best-match`; `--py-default-idx URL` sets `UV_DEFAULT_INDEX`/`PIP_INDEX_URL`.
+- `set --sys NAME` / `--domain NAME` (repeatable) apply `tdd system|domain info --sys|--domain
+  NAME --format export --prefix PREFIX`, PREFIX being NAME uppercased: a descriptor's meta as
+  `<PREFIX>__<KEY>`, the same namespace `--secrets` fills. They run after the 1Password fetch,
+  so `set --crypto --sys pg` has the key the descriptor needs. Both halves ask for the POSIX
+  form (the default `--platform`): PowerShell parses those lines as it does `_1p fetch`'s rather
+  than running `$env:` lines through `Invoke-Expression`. A NAME is refused, before anything
+  runs, unless it is letters, digits and `_` not starting with a digit, and `ALL` (info's
+  batch form) is refused too. `unset --sys|--domain NAME` removes every `<PREFIX>__*` variable
+  without reading the descriptor. Rejected: `info --format unset` -- it needs the crypto key
+  and a descriptor that still exists, and the variables outlive both.
 - `unset --td` clears every `TD_*` variable -- tabsdata's own; none of tdd's are `TD_`.
   `--vars PREFIX` clears by prefix but never `TDD_DIR`, which `tdd` itself needs.
 - **Selections combine**: `set --crypto --secrets --py-idx URL` is one call, and `unset` the
   same, so a shell is furnished or cleared in one line. `unset --all` is every selection that
-  takes no value -- all but `--vars`, which has no PREFIX to default to -- and does not warn
+  takes no value -- all but `--vars`, `--sys` and `--domain`, which have no name to default to -- and does not warn
   that `_TDD_SYSTEMS` is unset: it asked for whatever is there. Nothing reaches disk -- both fetches are
   `--format export` output eval'd here.
 - `unset --py-idx` also clears the legacy `UV_EXTRA_INDEX_URL`, and `--py-default-idx` the legacy
