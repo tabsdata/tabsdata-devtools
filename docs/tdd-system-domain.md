@@ -156,5 +156,6 @@ oracle, snowflake and databricks skip employeescdc. Object stores and Kafka take
   A snapshot table (bronze's `brz_full_snapshot`) is the exception: it takes Mix and gets a new file of its whole
   state. Kafka (`redpanda`, `redpandasasl`) has its own modify-data, which appends a fresh batch for any model but
   bronze, whose next inserts continue its seed.
-- **No key, no store.** A shell without `tdd env set --crypto` cannot read a single descriptor; an old
-  `TD_BACKENDS_CRYPTO_KEY` gets a pointer to the new command.
+- **No key, no store.** In a shell without `tdd env set --crypto`, every `tdd system` / `tdd domain` command but
+  `types`, `1p-template`, `clean-docker`, `fetch-bin`, `config` and help fails at once with ``run `tdd env set --crypto`
+  first``; an old `TD_BACKENDS_CRYPTO_KEY` is named as no longer read.

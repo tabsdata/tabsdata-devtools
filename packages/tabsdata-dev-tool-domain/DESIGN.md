@@ -22,7 +22,7 @@ manifests so a test suite gets the same data on every backend.
   delete-data/delete-model/capture-table/release-table`, plus
   `types/list/info/manifest/upgrade` and the shared `config`. A domain's name is `<user>_<build>`
   unless given, and its system's descriptor must be readable first (`_TDD_CRYPTO_KEY`, which
-  every store-reading verb requires before it runs).
+  every verb but `types` requires before it starts -- see the system tool's design).
 - **A verb exists when some backend exposes it.** The catalog gates each one on a capability
   (`supports_models`, `supports_data`, `supports_changes`, `supports_table_capture`), and a
   verb aimed at a system that does not have it is rejected naming what that system does

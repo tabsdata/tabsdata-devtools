@@ -1353,11 +1353,16 @@ _MANIFEST_VERBS = {
     constants.V_PURGE,
     constants.V_STATUS,
 }
-_STORE_READING_VERBS = {
-    constants.V_LIST,
-    constants.V_INFO,
-    constants.V_MANIFEST,
-    constants.V_UPGRADE,
+#: The verbs that never read or write a descriptor, so they run without the
+#: key: what types exist, a 1Password template, the docker sweep and a type's
+#: binaries. Every other verb needs it, and is refused before it starts --
+#: rather than at its first descriptor, after a batch has spawned a child per
+#: target to fail the same way, or a create has half provisioned.
+_KEYLESS_VERBS = {
+    constants.V_TYPES,
+    constants.V_1P_TEMPLATE,
+    constants.V_CLEAN_DOCKER,
+    constants.V_FETCH_BIN,
 }
 
 
@@ -1497,15 +1502,13 @@ def dispatch(tool: str, argv: list[str]) -> int:
     family = _family(tool)
     verb, rest = argv[0], argv[1:]
     common = _COMMON[family]
-    if verb in common:
-        if verb in _STORE_READING_VERBS and not any(
-            a in constants.HELP_FLAGS for a in rest
-        ):
-            crypto.require_secret()
-        return common[verb](tool, rest)
-    if verb not in _discover(tool):
+    if verb not in common and verb not in _discover(tool):
         raise TdxError(f"{tool}: unknown command '{verb}' (try `tdd {tool} -h`)")
     wants_help = any(a in constants.HELP_FLAGS for a in rest)
+    if not wants_help and verb not in _KEYLESS_VERBS:
+        crypto.require_secret()
+    if verb in common:
+        return common[verb](tool, rest)
     if wants_help:
         _help_parser(tool, verb, rest).parse_args(rest)  # prints help and exits
         return 0
