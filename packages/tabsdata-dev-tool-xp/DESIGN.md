@@ -189,7 +189,8 @@ times the phases, `--dry-run` prints the commands.
   defaults to `ignore`) rather than fail. A `check` step waits for the four tables after the load.
 - The customer360 suites are numbered `01`-`04` in the order they build on each other; with
   `--name acme` their projects are `acme_customer360_01_medallion` ...
-  `acme_customer360_04_medallion_data_quality`. Their sources, destination and domains carry
+  `acme_customer360_03_medallion_sparse_redeploy`, and 04, the full demo, names its own:
+  `acme_customer360` (`{"project": "customer360"}`; without `--name`, `<XP_ID>_customer360`). Their sources, destination and domains carry
   business names: collections `billing` (the MySQL CDC stream, `stream_billing_changes`, its
   tables `billing_<entity>`), `crm_and_usage` (the S3 files, `load_crm_and_usage_files`:
   `crm_accounts`, `crm_opportunities`, `product_usage_daily`) and `analytics_warehouse` (one
