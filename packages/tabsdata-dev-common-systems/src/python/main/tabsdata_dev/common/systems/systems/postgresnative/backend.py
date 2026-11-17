@@ -297,6 +297,16 @@ class PostgresNative(NativeHosting, PostgresDialect):
         self._start(root)
         return "started"
 
+    def stop_system(self, meta: dict[str, str]) -> str:
+        """Stop the server and keep its cluster: `restart` starts it again."""
+        root = self._root(meta)
+        if not (root / DATA).is_dir():
+            raise TdxError(f"{root} holds no {self.label} cluster")
+        if not self._running(root):
+            return "already stopped"
+        self._stop(root)
+        return "stopped"
+
     # ---- domains ----------------------------------------------------------
 
     def provider_meta(self, sys_meta: dict[str, str]) -> dict[str, str]:

@@ -14,6 +14,7 @@
     tdd system status  --sys NAME|list|ALL | --manifest FILE
     tdd system purge   --sys NAME|list|ALL --external-prefix PREFIX [--force]
     tdd system restart --sys NAME|list|ALL | --manifest FILE
+    tdd system stop    --sys NAME|list|ALL | --manifest FILE     # a no-op for a system tdd does not run
     tdd system fetch-bin [--type TYPE|t1,t2|ALL]
     tdd system connect --remote-sys [user@]HOST:PATH --remote-secret-env VAR --sys NAME
                        [--ssh-port N] [--identity KEYFILE] [--force]
@@ -111,6 +112,7 @@ LOGGED_VERBS = {
     constants.V_PURGE,
     constants.V_STATUS,
     constants.V_RESTART,
+    constants.V_STOP,
     constants.V_CREATE_MODEL,
     constants.V_CREATE_DATA,
     constants.V_MODIFY_DATA,
@@ -140,6 +142,7 @@ _SYS_PLANE_VERBS = frozenset(
         constants.V_DESTROY,
         constants.V_STATUS,
         constants.V_RESTART,
+        constants.V_STOP,
         constants.V_FETCH_BIN,
         constants.V_CONNECT,
     }
@@ -165,6 +168,10 @@ _SYS_CATALOG: dict[str, tuple[str, str | None]] = {
     constants.V_STATUS: ("sys_status", None),
     constants.V_PURGE: ("sys_purge", "supports_purge"),
     constants.V_RESTART: ("sys_restart", "supports_restart"),
+    # Ungated, unlike restart: `stop --sys ALL` is how a machine is quietened,
+    # and a store holds cloud and credential systems too. Those have nothing
+    # tdd runs, so for them it is a no-op that says so rather than a failure.
+    constants.V_STOP: ("sys_stop", None),
     constants.V_CONNECT: ("sys_connect", "is_container"),
     # Ungated on purpose: `fetch-bin --type ALL` is the handy way to pull every
     # image at once, so a system with none warns and is skipped rather than
@@ -1367,6 +1374,7 @@ def _verb_from_manifest(tool: str, verb: str, rest: list[str]) -> int:
 _MANIFEST_VERBS = {
     constants.V_DESTROY,
     constants.V_RESTART,
+    constants.V_STOP,
     constants.V_PURGE,
     constants.V_STATUS,
 }

@@ -4,7 +4,7 @@
 
 """Where a system runs, and who starts and stops it: the hosting axis.
 
-A hosting owns the system lifecycle (plan, provision, destroy, status, restart,
+A hosting owns the system lifecycle (plan, provision, destroy, status, restart, stop,
 images, ports) and writes the endpoint into the system meta; the system's
 nature (``_common.nature``) reads only that meta to build its domains.
 

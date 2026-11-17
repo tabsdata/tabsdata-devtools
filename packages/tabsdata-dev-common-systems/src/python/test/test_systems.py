@@ -1524,6 +1524,46 @@ def test_without_the_key_the_keyless_verbs_and_help_still_run(
     assert rc == 0
 
 
+def test_stop_is_a_no_op_for_a_system_tdd_does_not_run(small_store, capsys):
+    """`system stop` exists for every type, so `--sys ALL` covers a store of
+    containers and cloud systems alike: one tdd does not run has nothing to
+    stop, and says so with an ok rather than failing."""
+    assert constants.V_STOP in dispatch._discover(constants.SYS_TOOL)
+    assert constants.V_STOP in dispatch._system_verbs(constants.SYS_TOOL, "dev")
+    for name in ("dev1", "fs1"):
+        rc, events = _run_json(
+            capsys, constants.SYS_TOOL, constants.V_STOP, "--sys", name
+        )
+        assert rc == 0, events
+        assert "nothing to stop" in events[-1]["message"], events
+    # every type tdd runs can be stopped
+    for slug in systems.all_slugs():
+        cls = systems.get_class(slug)
+        if cls.supports_restart:
+            assert callable(getattr(cls, "stop_system", None)), slug
+
+
+def test_stop_stops_a_running_container_and_keeps_it(monkeypatch):
+    """A container is stopped, never removed -- `restart` brings it back --
+    one already down is left alone, and one that is gone is an error."""
+    from tabsdata_dev.common.systems.systems._common.hosting.container import single
+
+    state = ["running"]
+    stopped = []
+    monkeypatch.setattr(single, "container_state", lambda name: state[0])
+    monkeypatch.setattr(single, "docker_stop", lambda name: stopped.append(name))
+    monkeypatch.setattr(single, "docker_rm", lambda *a, **k: stopped.append("rm"))
+    backend = systems.get("postgres")
+    meta = {"DOCKER_CONTAINER_NAME": "tdd_pg"}
+    assert backend.stop_system(meta) == "stopped" and stopped == ["tdd_pg"]
+    state[0] = "exited"
+    assert backend.stop_system(meta) == "already stopped (exited)"
+    assert stopped == ["tdd_pg"]
+    state[0] = None
+    with pytest.raises(TdxError, match="container does not exist: tdd_pg"):
+        backend.stop_system(meta)
+
+
 def test_a_short_key_is_named_as_short(small_store, capsys, monkeypatch):
     monkeypatch.setenv("_TDD_CRYPTO_KEY", "short")
     rc, events = _run_json(capsys, constants.SYS_TOOL, constants.V_LIST)
