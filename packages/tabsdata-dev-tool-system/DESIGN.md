@@ -17,7 +17,7 @@ connection details kept as encrypted descriptors.
 
 ## How it works
 
-- Verbs: `create/destroy/status/purge/restart/fetch-bin/connect`, `types/1p-template/list/info/
+- Verbs: `create/destroy/status/purge/restart/stop/fetch-bin/connect`, `types/1p-template/list/info/
   manifest/upgrade`. Talking to 1Password is not a system verb: `secrets` and `crypto-key` moved
   to `tdd _1p fetch`, which `tdd env set --crypto/--secrets` applies, and `1p-set` to `tdd _1p
   push` (2026-09-28) -- none touches a store or a backend, and each put an `op` call in the
@@ -75,6 +75,15 @@ connection details kept as encrypted descriptors.
   and skipped rather than failing the run; docker is asked for only when a container is in the
   selection. A verb aimed at a system that does not have it is rejected
   naming what that system does support.
+- **`stop` is ungated too, and a no-op where tdd runs nothing.** It stops what `restart` brings
+  back -- `docker stop` for a container, `docker compose stop` for a stack, `pg_ctl stop` for a
+  native server -- and removes nothing: the container, its volume and the cluster stay. A
+  system already down answers `already stopped`. A cloud instance, a service or a credential
+  (`supports_restart` false) gets an ok saying there is nothing to stop, so `stop --sys ALL`
+  quietens a machine whatever else the store holds; a tunnelled system is the far host's, as
+  for `restart`. Rejected: gating it on `supports_restart` like `restart` (a batch over a mixed
+  store would fail on every cloud system), stopping a managed cloud instance (billing and
+  minutes-long state changes behind a verb people run to free a laptop).
 - **`purge` takes `--external-prefix` and has no default**: the containers in a system come from
   more than one naming scheme (`tdd domain`'s `d_<user>_<build>_`, xp's `<XP_SHORT_ID>_`), so
   no prefix is safe to assume; `''` is every container. **A verbatim `domain create

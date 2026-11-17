@@ -316,7 +316,7 @@ everyone else USAGE alone. Saying it outright makes the eight behave alike on an
 bases, and each axis owns its own half of the backend contract, never the same method:
 
 - **Hosting** (`_common/hosting/`) -- where it runs, and who starts and stops it -- owns the
-  system lifecycle: plan, provision, destroy, status, restart, images, ports. `container/`:
+  system lifecycle: plan, provision, destroy, status, restart, stop, images, ports. `container/`:
   `SingleContainerHosting` (one `docker run`: host port and password, image pull for the host's
   architecture, `linux/arm64` or `linux/amd64`, readiness wait) and `ContainerStackHosting` (a
   docker-compose stack), both on `ContainerHosting`, which also gets a system's images onto the
@@ -330,7 +330,8 @@ bases, and each axis owns its own half of the backend contract, never the same m
   machine from binaries it downloads (`download`) -- the container's lifecycle, port slot and
   `--sys-hostname`, with a directory per system where a container has its name (below). Three
   capability flags say what a hosting can do, so no verb asks "is it a container" for
-  something a native server does too: `supports_restart` gates `restart`, `fetches_binaries`
+  something a native server does too: `supports_restart` gates `restart` (and says whether
+  `stop` has anything to stop), `fetches_binaries`
   `fetch-bin` (`fetch_bin`: a container's images, a native system's archives),
   `advertises_host` `--sys-hostname`; `is_container` is left gating `connect`, which tunnels
   to a container's descriptor.

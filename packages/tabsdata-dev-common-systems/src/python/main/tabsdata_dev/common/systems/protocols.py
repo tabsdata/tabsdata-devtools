@@ -41,7 +41,8 @@ class Backend(Protocol):
     # capability flags — the dispatcher gates verb availability on these.
     is_container: bool
     # restart: a system tdd runs (a container, a native process) and can start
-    # again after the machine or docker restarted.
+    # again after the machine or docker restarted. The same flag says `stop`
+    # has something to stop; for every other system that verb is a no-op.
     supports_restart: bool
     # fetch-bin: the system has binaries to get onto this machine ahead of a
     # create -- a container's images, a native system's archives.
@@ -109,6 +110,7 @@ class Backend(Protocol):
     def destroy_system(self, meta: dict[str, str]) -> None: ...
     def system_status(self, meta: dict[str, str]) -> tuple[bool, str]: ...
     def restart_system(self, meta: dict[str, str]) -> str: ...
+    def stop_system(self, meta: dict[str, str]) -> str: ...
 
     # domain lifecycle
     def new_domain_password(self) -> str: ...

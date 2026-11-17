@@ -68,3 +68,8 @@ class AttachedHosting:
 
     def restart_system(self, meta: dict[str, str]) -> str:
         raise TdxError(f"{self.slug} is not a container (nothing to restart)")
+
+    def stop_system(self, meta: dict[str, str]) -> str:
+        # Never reached through `tdd system stop`, which is a no-op for a
+        # system tdd does not run; a direct caller gets restart's answer.
+        raise TdxError(f"{self.slug} is not a container (nothing to stop)")

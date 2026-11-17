@@ -204,3 +204,15 @@ class SingleContainerHosting(ContainerHosting):
             raise TdxError(f"container does not exist: {cname}")
         docker_restart(cname)
         return "restarted"
+
+    def stop_system(self, meta: dict[str, str]) -> str:
+        """Stop the container and keep it, its volume included: `restart`
+        brings it back as it was."""
+        cname = meta["DOCKER_CONTAINER_NAME"]
+        state = container_state(cname)
+        if state is None:
+            raise TdxError(f"container does not exist: {cname}")
+        if state != "running":
+            return f"already stopped ({state})"
+        docker_stop(cname)
+        return "stopped"

@@ -110,3 +110,8 @@ class ContainerStackHosting(ContainerHosting):
     def restart_system(self, meta: dict[str, str]) -> str:
         docker_compose(meta["PROJECT"], self.compose_file, "restart")
         return "restarted"
+
+    def stop_system(self, meta: dict[str, str]) -> str:
+        # `stop`, not `down`: the containers and their volumes stay for restart.
+        docker_compose(meta["PROJECT"], self.compose_file, "stop")
+        return "stopped"

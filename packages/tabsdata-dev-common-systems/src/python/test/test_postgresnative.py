@@ -576,6 +576,11 @@ def test_restart_starts_a_stopped_server_and_restarts_a_running_one(
     running[0] = True
     steps.clear()
     assert b.restart_system(meta) == "restarted" and steps == ["stop", "start"]
+    # stop shuts a running server down and leaves a stopped one alone
+    steps.clear()
+    assert b.stop_system(meta) == "stopped" and steps == ["stop"]
+    running[0] = False
+    assert b.stop_system(meta) == "already stopped" and steps == ["stop"]
 
 
 def test_libpq_variables_never_reach_the_servers_programs(monkeypatch):
