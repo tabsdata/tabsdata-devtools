@@ -163,6 +163,13 @@ times the phases, `--dry-run` prints the commands.
     the next usage day) and a detached trigger of the S3 publisher. A final monitor fails the
     run on any transaction that failed meanwhile. `--skip-tags live` loads and stops; a
     `--suite ALL` run takes the suite, so it wants `--skip-tags live` too.
+- `revops/demo2` is `revops/medallion` with one transformer per table: a function holds
+  several tables only when they meet in it (a join; an SCD2's valid and expired sides, one
+  fold). The finance bronze is six functions (`bronze_split.py`) and silver a change-detect and
+  a cleanse per entity (`silver_split.py`), 28 functions before gold where medallion has 13;
+  the rest is medallion's own files, already one per table. The same tables, stages and live
+  changes, for 5 hours instead of 24 (300 MySQL minutes, 30 S3 drops), so the two compare a
+  cascade of a few wide workers with one of many narrow ones.
 - No `bin-reqs`: xp reaches tdk and tdkserver only through `tdd tdk`/`tdd tdkserver`,
   and those launchers declare the binaries themselves -- the requirement belongs to the
   command that runs the program. Pointers under `<tdd_dir>/data/xp`; a scratch dir per run
