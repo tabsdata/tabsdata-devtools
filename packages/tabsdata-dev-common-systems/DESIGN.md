@@ -238,9 +238,9 @@ handle carries them, so every produce encodes by them (`redpanda/wire.py`).
 - **`--schema-changes` is refused on such a topic**: an Avro or Protobuf message is its schema's,
   and no row can add, drop or retype a field of it.
 
-## adminaws, adminazure, admingcp: a cloud account's administrator
+## adminaws, adminazure, admingcp, adminsnowflake: a cloud account's administrator
 
-Three credential-only systems (`CloudAdmin`, `nature/credential/cloud_admin.py`), one per cloud,
+Four credential-only systems (`CloudAdmin`, `nature/credential/cloud_admin.py`), one per cloud,
 each holding who the admin is, in which account, and the secret that signs in as them:
 
 | Type | Fields (secret in bold) |
@@ -248,6 +248,7 @@ each holding who the admin is, in which account, and the secret that signs in as
 | `adminaws` | `account_id`, `admin_user`, `access_key_name`, **`access_key`**, **`secret_key`**, `expires_on` |
 | `adminazure` | `admin_user`, `app_registration_name`, `secret_name`, `tenant_id`, `client_id`, **`secret_value`**, `expires_on` |
 | `admingcp` | `project_id`, `service_account_name`, `organization_id`, `admin_user`, **`secret_json`**, `expires_on` |
+| `adminsnowflake` | `account` (`ORG-ACCOUNT`, to connect), `account_locator` (for reference), `admin_user` (the PAT's user), `pat_name`, **`pat`**, `role` (the PAT's restriction), `warehouse`, `expires_on` |
 
 - **Created like any credential system**, from `<TYPE>__<KEY>` (`ADMINAWS__ACCESS_KEY`, ...): `tdd env
   set --secrets --vault @admin` sweeps the vault holding their items, which are `tdd
@@ -261,14 +262,15 @@ each holding who the admin is, in which account, and the secret that signs in as
   other type's slot moves.
 - **`expires_on` is the secret's expiry, kept apart from 1Password's own `expires`** field, which
   every credential item carries and `secrets_1p` never reads back. It is the one optional field
-  (`CredentialAccount.optional_creds`): an access key does not expire.
+  (`CredentialAccount.optional_creds`): an access key does not expire. `adminsnowflake` turns that
+  round: a PAT always expires, so `expires_on` is required and `warehouse` is the optional one.
 - **`admingcp` checks its key at create, offline**: JSON, a service account's, whose
   `client_email` is `ADMIN_USER`. A key pasted into the wrong item fails here, not at the first
   gcloud call. The others are checked for presence only, as every credential system is; `tdd
   admin <cloud> --status` is the check against the cloud.
-- **`tdd admin aws|az|gcloud` runs the cloud's CLI with the descriptor** (default: the system named
+- **`tdd admin aws|az|gcloud|snow` runs the cloud's CLI with the descriptor** (default: the system named
   after the type), read through `tdd system info`; a test here holds its defaults in step with
-  these three types.
+  these types.
 
 ## The two backend bases
 

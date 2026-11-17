@@ -16,10 +16,10 @@ starts from these two.
   mssqlserver, oracle, db2, starrocks, clickhouse, the three `*cdc` variants, mongodb, redpanda, redpandasasl, druid,
   and the local twins of the object stores: s3local, served by RustFS, azurebloblocal, served by Azurite, and
   gcslocal, served by cloudburrow, built here from a pinned commit plus our patch).
-  18 are remote: managed Postgres (aws, gcp, az), warehouses (snowflake, databricks, bigquery), object stores (s3, gcs,
+  19 are remote: managed Postgres (aws, gcp, az), warehouses (snowflake, databricks, bigquery), object stores (s3, gcs,
   azureblob, plus a local `fs`), credential-only services (anthropic, openai, typesafe, salesforce, dev) and the cloud
-  admin accounts (adminaws, adminazure, admingcp: an account's administrator credentials, created from `tdd env set
-  --secrets --vault @admin` and run with by `tdd admin aws|az|gcloud`; they hold no domains and take no port
+  admin accounts (adminaws, adminazure, admingcp, adminsnowflake: an account's administrator credentials, created from `tdd env set
+  --secrets --vault @admin` and run with by `tdd admin aws|az|gcloud|snow`; they hold no domains and take no port
   slot; setup in the [admin tool's README](../packages/tabsdata-dev-tool-admin/README.md)).
 - **Domain**: an isolated container inside one system: a database, schema, folder, prefix, topic or dataset, whichever
   that system calls it. A domain has its own owner and credentials, one model and its data. Its name inside the system
@@ -147,7 +147,7 @@ only · **-** = not supported. Systems with identical support share a column.
 commands: modify-data appends a fresh batch of the model's rows (no `--ops`; bronze's next inserts instead),
 create takes `--registry` and `--message-format`, create-model `--up-to-partitions`, create-data `--entity` and
 `--schema-changes`. ⁴ a datasource fills on ingestion, so there is no create-data. ⁵ size 1
-only. Not listed: mongodb, bigquery, anthropic, openai, typesafe, dev, adminaws, adminazure and admingcp take no models.
+only. Not listed: mongodb, bigquery, anthropic, openai, typesafe, dev and the four admin types take no models.
 
 SQL systems take a model when they have DDL for it, which is why clickhouse and starrocks stop at world and mssqlserver,
 oracle, snowflake and databricks skip employeescdc, and why no SQL system takes revops, a model made for files. Object

@@ -2,10 +2,11 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-# bin-reqs.txt -- the cloud CLIs `tdd admin` runs. Optional, each checked where it
+# bin-reqs.txt -- the cloud CLIs `tdd admin` runs (snow: the Snowflake CLI). Optional, each checked where it
 # is used: a machine needs only the CLI of the clouds it administers.
 
 [optional]
 aws
 az
 gcloud
+snow

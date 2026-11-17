@@ -4,10 +4,10 @@
 
 """``tdd admin`` -- a cloud's CLI, run as a cloud admin system's administrator.
 
-    tdd admin aws|az|gcloud [--sys NAME] [--status] [ARGS...]
+    tdd admin aws|az|gcloud|snow [--sys NAME] [--status] [ARGS...]
 
 The credentials are system NAME's descriptor (default: adminaws, adminazure,
-admingcp, the system `tdd system create --type <type>` makes), read through
+admingcp, adminsnowflake, the system `tdd system create --type <type>` makes), read through
 `tdd system info` -- so the crypto key, as for every descriptor, and nothing
 else of the environment. A system of another type, or a field the CLI needs
 left blank, fails the run. The CLI runs with them and with nothing of the
@@ -20,6 +20,9 @@ user's own: no profile, login or configuration in `~` is read or written.
 - gcp: the key in a scratch file named by CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE
   and GOOGLE_APPLICATION_CREDENTIALS, a scratch CLOUDSDK_CONFIG, the project
   as the default one.
+- snow: a scratch SNOWFLAKE_HOME whose config.toml names one connection, filled
+  from SNOWFLAKE_CONNECTIONS_ADMIN_* (the PAT as its password), so no secret is
+  written; any SNOWFLAKE_* of the user's dropped.
 
 Everything written goes to a scratch folder removed on the way out, Ctrl-C and
 SIGTERM included (see :mod:`.scratch`). ``--status`` runs no command of the
@@ -32,20 +35,21 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime
 import json
 import os
 import pathlib
 import shutil
 import sys
 
-from tabsdata_dev.common.core import cli, launcher, proc, render
+from tabsdata_dev.common.core import cli, launcher, proc, render, resources
 from tabsdata_dev.common.core.errors import ToolError
 from tabsdata_dev.tool.admin import scratch
 
 NAME = "admin"
 DESCRIPTION = (
-    "run the aws, az or gcloud CLI as the administrator of a cloud admin system "
-    "(adminaws, adminazure, admingcp)"
+    "run the aws, az, gcloud or snow CLI as the administrator of a cloud admin "
+    "system (adminaws, adminazure, admingcp, adminsnowflake)"
 )
 NOT_ON_WINDOWS = f"tdd {NAME} is not supported on Windows"
 #: The vault the admin systems' items live in, by its alias (1p:dev_admin_cloud):
@@ -53,7 +57,10 @@ NOT_ON_WINDOWS = f"tdd {NAME} is not supported on Windows"
 ADMIN_VAULT = "@admin"
 #: The variables a sweep of that vault leaves in a shell (`<TYPE>__<FIELD>`,
 #: what the admin systems' create reads): the CLI is never handed them.
-SWEPT_PREFIXES = ("ADMINAWS__", "ADMINAZURE__", "ADMINGCP__")
+SWEPT_PREFIXES = ("ADMINAWS__", "ADMINAZURE__", "ADMINGCP__", "ADMINSNOWFLAKE__")
+PACKAGE = "tabsdata_dev.tool.admin"
+#: How near a secret's EXPIRES_ON `--status` starts warning.
+EXPIRY_WARN_DAYS = 14
 SYSTEM_TOOL = "system"
 DEFAULT_REGION = "us-east-1"
 
@@ -73,6 +80,13 @@ CLOUDS = {
         Cloud("aws", "aws", "adminaws", ("ACCESS_KEY", "SECRET_KEY"), ()),
         Cloud("az", "az", "adminazure", ("TENANT_ID", "CLIENT_ID", "SECRET_VALUE"), ()),
         Cloud("gcloud", "gcloud", "admingcp", ("SECRET_JSON",), ("ORGANIZATION_ID",)),
+        Cloud(
+            "snow",
+            "snow",
+            "adminsnowflake",
+            ("ACCOUNT", "ADMIN_USER", "PAT", "ROLE"),
+            (),
+        ),
     )
 }
 
@@ -302,6 +316,133 @@ def gcp_status(
     return message, fields
 
 
+# ----------------------------------------------------------------------- snow
+
+#: The connection snow-config.toml names; its values come from the environment.
+SNOW_CONNECTION = "ADMIN"
+SNOW_KEYS = (
+    ("ACCOUNT", "ACCOUNT"),
+    ("ADMIN_USER", "USER"),
+    ("PAT", "PASSWORD"),
+    ("ROLE", "ROLE"),
+    ("WAREHOUSE", "WAREHOUSE"),
+)
+SNOW_QUERY = (
+    "select current_organization_name() as org, current_account_name() as name, "
+    "current_account() as locator, current_user() as usr, current_role() as role"
+)
+
+
+def snow_env(
+    values: dict[str, str], environ: dict[str, str], home: pathlib.Path
+) -> dict[str, str]:
+    """A scratch SNOWFLAKE_HOME holding the shipped config.toml -- one default
+    connection, no value -- and the values as SNOWFLAKE_CONNECTIONS_ADMIN_<KEY>:
+    the CLI reads a connection's parameters from those, so the PAT is never
+    written. The PAT is the password, as the snowflake system's is."""
+    snow_home = home / "snowflake"
+    snow_home.mkdir(mode=0o700)
+    config = resources.text(PACKAGE, "snow-config.toml")
+    scratch.write_secret(snow_home / "config.toml", config)  # snow wants it 0600
+    env = {k: v for k, v in base_env(environ).items() if not k.startswith("SNOWFLAKE_")}
+    env["SNOWFLAKE_HOME"] = str(snow_home)
+    for field, key in SNOW_KEYS:
+        if values.get(field):
+            env[f"SNOWFLAKE_CONNECTIONS_{SNOW_CONNECTION}_{key}"] = values[field]
+    return env
+
+
+#: Lines snow adds to every failure that say nothing about it.
+SNOW_NOISE = (
+    "To send feedback",
+    "New version of Snowflake CLI",
+    "An unexpected exception occurred",
+)
+
+
+def snow_error(text: str) -> str:
+    """The line of snow's output that is the error, without its boilerplate."""
+    lines = [
+        line.strip(" |\u2502")
+        for line in text.splitlines()
+        if line.strip(" |\u2502") and not any(n in line for n in SNOW_NOISE)
+    ]
+    return lines[-1] if lines else "no message"
+
+
+def _rows(text: str) -> list[dict]:
+    """`snow sql --format json`'s rows: a list of them, or for several
+    statements a list of lists."""
+    data = json.loads(text)
+    while isinstance(data, list) and data and isinstance(data[0], list):
+        data = data[-1]
+    return [{str(k).upper(): v for k, v in row.items()} for row in data or []]
+
+
+def _same(a: str, b: str) -> bool:
+    """Snowflake names compare uppercased, `_` and `-` alike (an account name's
+    `_` is a `-` in its URL form)."""
+    return a.upper().replace("_", "-") == b.upper().replace("_", "-")
+
+
+def snow_status(
+    exe: str, values: dict[str, str], env: dict[str, str]
+) -> tuple[str, dict]:
+    done = scratch.run(
+        [exe, "sql", "-q", SNOW_QUERY, "--format", "json"], env, capture_output=True
+    )
+    if done.returncode != 0:
+        # snow says nothing at all on a failure in any machine format, so the
+        # message is asked for again, the way a person would see it.
+        again = scratch.run([exe, "sql", "-q", "select 1"], env, capture_output=True)
+        raise ToolError(
+            f"snow sql failed (status {done.returncode}): "
+            f"{snow_error((again.stdout or '') + (again.stderr or ''))}"
+        )
+    rows = _rows(done.stdout)
+    if not rows:
+        raise ToolError("snow sql returned no row")
+    row = {k: str(v or "") for k, v in rows[0].items()}
+    identifier = f"{row['ORG']}-{row['NAME']}"
+    checks = [
+        ("account", identifier, values.get("ACCOUNT")),
+        ("account locator", row["LOCATOR"], values.get("ACCOUNT_LOCATOR")),
+        ("user", row["USR"], values.get("ADMIN_USER")),
+        ("role", row["ROLE"], values.get("ROLE")),
+    ]
+    for what, got, want in checks:
+        # ACCOUNT may be written as the locator form (xy12345.region): only an
+        # ORG-ACCOUNT one is compared with the identifier.
+        if what == "account" and want and "-" not in want and "_" not in want:
+            continue
+        if want and not _same(got, want):
+            raise ToolError(
+                f"the credentials reach {what} {got!r}, not the item's {want!r}"
+            )
+    message = f"snow: account {identifier} ({row['LOCATOR']}) as {row['USR']}, role {row['ROLE']}"
+    return message, {
+        "account": identifier,
+        "account_locator": row["LOCATOR"],
+        "user": row["USR"],
+        "role": row["ROLE"],
+    }
+
+
+def expiry(
+    values: dict[str, str], today: datetime.date | None = None
+) -> tuple[str, int] | None:
+    """(EXPIRES_ON, days left) when the system has a date; None otherwise.
+    A date that does not parse is no date: reported, never an error."""
+    raw = (values.get("EXPIRES_ON") or "").strip()
+    if not raw:
+        return None
+    try:
+        day = datetime.date.fromisoformat(raw[:10])
+    except ValueError:
+        return raw, 0
+    return raw, (day - (today or datetime.date.today())).days
+
+
 # ----------------------------------------------------------------------- run
 
 
@@ -371,13 +512,28 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
             elif cloud.word == "az":
                 env = az_env(environ, home)
                 az_login(exe, values, env)
+            elif cloud.word == "snow":
+                env = snow_env(values, environ, home)
             else:
                 env = gcp_env(values, environ, home)
             if status:
-                check = {"aws": aws_status, "az": az_status, "gcloud": gcp_status}[
-                    cloud.word
-                ]
+                check = {
+                    "aws": aws_status,
+                    "az": az_status,
+                    "gcloud": gcp_status,
+                    "snow": snow_status,
+                }[cloud.word]
                 message, fields = check(exe, values, env)
+                due = expiry(values)
+                if due:
+                    fields["expires_on"], fields["days_left"] = due
+                    if due[1] < 0:
+                        out.warn(f"the secret expired on {due[0]}: renew it")
+                    elif due[1] <= EXPIRY_WARN_DAYS:
+                        out.warn(
+                            f"the secret expires on {due[0]}, in {due[1]} day(s): renew it"
+                        )
+                    message += f"; expires {due[0]}"
                 return out.ok(message, cloud=cloud.word, system=system, **fields)
             done = scratch.run([exe, *rest], env)
     except KeyboardInterrupt:
@@ -396,7 +552,7 @@ def configure(p: argparse.ArgumentParser) -> None:
         "Every argument after the cloud word is the CLI's, but a leading --sys NAME "
         "or --status (`--` ends those). The credentials are system NAME's "
         "descriptor, which needs the crypto key; NAME defaults to adminaws, "
-        "adminazure or admingcp. Not supported on Windows.\n\n"
+        "adminazure, admingcp or adminsnowflake. Not supported on Windows.\n\n"
         "examples: tdd admin aws --status\n"
         "          tdd admin aws s3 ls\n"
         "          tdd admin gcloud --sys admingcp_prod projects list"
@@ -406,19 +562,20 @@ def configure(p: argparse.ArgumentParser) -> None:
         default=None,
         metavar="NAME",
         help="the cloud admin system whose credentials to use (default: the one "
-        "named after the cloud's type: adminaws, adminazure, admingcp)",
+        "named after the cloud's type: adminaws, adminazure, admingcp, adminsnowflake)",
     )
     p.add_argument(
         "--status",
         action="store_true",
         help="run no command: check the credentials reach the cloud and are the "
         "item's -- account and user (aws), tenant and client (az), organization, "
-        "project and service account (gcp)",
+        "project and service account (gcloud), account, user and role (snow); and "
+        "how near the secret's expiry is",
     )
     p.add_argument(
         "cloud",
         choices=tuple(CLOUDS),
-        help="the CLI to run: aws, az (Azure) or gcloud (GCP)",
+        help="the CLI to run: aws, az (Azure), gcloud (GCP) or snow (Snowflake)",
     )
     p.add_argument(
         "args",

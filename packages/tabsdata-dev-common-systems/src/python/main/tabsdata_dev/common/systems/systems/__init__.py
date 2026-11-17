@@ -64,6 +64,7 @@ _SLUGS: dict[str, tuple[str, str]] = {
     "adminaws": ("adminaws", "AdminAws"),
     "adminazure": ("adminazure", "AdminAzure"),
     "admingcp": ("admingcp", "AdminGcp"),
+    "adminsnowflake": ("adminsnowflake", "AdminSnowflake"),
 }
 
 
@@ -74,7 +75,7 @@ def all_slugs() -> list[str]:
 # Types that take no host-port slot: nothing of theirs listens, and they hold
 # no domains. Named here rather than read from the classes, so assigning slots
 # imports no backend.
-NO_SLOT = frozenset({"adminaws", "adminazure", "admingcp"})
+NO_SLOT = frozenset({"adminaws", "adminazure", "admingcp", "adminsnowflake"})
 
 
 def slot_order() -> list[str]:

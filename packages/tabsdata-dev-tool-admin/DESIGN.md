@@ -4,9 +4,10 @@ Copyright 2026 Tabsdata Inc.
 
 # admin
 
-`tdd admin aws|az|gcloud [--sys NAME] [--status] [ARGS...]`: the cloud's CLI (`aws`, `az`, `gcloud`)
+`tdd admin aws|az|gcloud|snow [--sys NAME] [--status] [ARGS...]`: the cloud's CLI (`aws`, `az`,
+`gcloud`, and `snow`, the Snowflake CLI), each subcommand named after the CLI it runs,
 run as the administrator a cloud admin system's descriptor holds -- `adminaws`, `adminazure`,
-`admingcp`, or another system of those types. `--status` runs no command: it checks the credentials reach the
+`admingcp`, `adminsnowflake`, or another system of those types. `--status` runs no command: it checks the credentials reach the
 cloud and are whose the item says. How to make the accounts and the items: the
 [README](README.md).
 
@@ -14,7 +15,7 @@ cloud and are whose the item says. How to make the accounts and the items: the
 
 - Toolset `launchers`: common-core only; depends on `deps-launchers`, `common-core`. Entry point
   `admin = tabsdata_dev.tool.admin:main`; `scratch.py` holds the scratch folder and the child.
-- `bin-reqs`: `aws`, `az`, `gcloud`, all optional -- a machine needs only the CLI of the clouds
+- `bin-reqs`: `aws`, `az`, `gcloud`, `snow`, all optional -- a machine needs only the CLI of the clouds
   it administers; the one a run uses is checked where it is used. No state: everything written
   lives in a scratch folder for the length of the run.
 - Not supported on Windows (refused up front): the signal handling and the lock are Unix's, and
@@ -47,6 +48,13 @@ cloud and are whose the item says. How to make the accounts and the items: the
     with no `gcloud auth` step) and `GOOGLE_APPLICATION_CREDENTIALS` (client libraries), a scratch
     `CLOUDSDK_CONFIG`, the item's project as the default one; an account, a configuration or an
     impersonation in the environment dropped.
+  - snow: a scratch `SNOWFLAKE_HOME` holding the shipped `snow-config.toml`, which names one
+    connection, `admin`, the default, and holds no value; the account, user, PAT (the password,
+    as the `snowflake` system uses it), role and warehouse are `SNOWFLAKE_CONNECTIONS_ADMIN_<KEY>`
+    in the child's environment, which the CLI reads a connection's parameters from -- so the PAT
+    is never written. Every `SNOWFLAKE_*` of the user's is dropped first. Rejected: writing the
+    values into the config file (a secret on disk, and a template in code) and injecting `-x`
+    and options into the user's arguments (not every subcommand takes them).
 - **The scratch folder does not outlive the run.** `tempfile.mkdtemp` (0700) in the system temp
   folder, removed in a `finally`: the command ending or failing, Ctrl-C (which reaches the CLI
   too: it is given a moment to stop, then terminated, then killed) and SIGTERM/SIGHUP, which are
@@ -59,7 +67,10 @@ cloud and are whose the item says. How to make the accounts and the items: the
   aws `sts get-caller-identity`, compared with `ACCOUNT_ID` and `ADMIN_USER` (`:user/<name>`); az
   the login, then `account show`, compared with `TENANT_ID` and `CLIENT_ID`; gcp the key's
   `client_email` against `ADMIN_USER` (offline, first), then `organizations describe
-  ORGANIZATION_ID` and `projects describe PROJECT_ID`. One ok event names the account and the
+  ORGANIZATION_ID` and `projects describe PROJECT_ID`; snow one query naming the organization,
+  account, locator, user and role, compared with `ACCOUNT` (when written `ORG-ACCOUNT`, `_` and
+  `-` alike), `ACCOUNT_LOCATOR`, `ADMIN_USER` and `ROLE`. A system with an `EXPIRES_ON` gets it
+  and the days left in the ok event, and a warning from 14 days before (or after) it. One ok event names the account and the
   identity; a mismatch is an error naming what the credentials reached.
 - **The CLI's arguments are its own.** Everything after the cloud word goes to it, `--help`
   included, but a leading `--sys NAME` or `--status`; `--` ends those. Its output is its own, on
