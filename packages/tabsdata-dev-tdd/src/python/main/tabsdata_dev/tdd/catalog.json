@@ -1,5 +1,5 @@
 {
-  "fingerprint": "35af37774790e5aa",
+  "fingerprint": "13f8154e3a5189ee",
   "interpreter": "3.12.13",
   "members": {
     "launchers": [
@@ -9,6 +9,7 @@
       "tabsdata-dev-tool-admin",
       "tabsdata-dev-tool-apidoc",
       "tabsdata-dev-tool-ci",
+      "tabsdata-dev-tool-ide",
       "tabsdata-dev-tool-jq",
       "tabsdata-dev-tool-km",
       "tabsdata-dev-tool-mexe",
@@ -253,6 +254,18 @@
       "required": [],
       "summary": "domain, running in the salesforce toolset (the org's data plane)",
       "toolset": "salesforce"
+    },
+    "ide": {
+      "commons": [
+        "tabsdata-dev-common-core"
+      ],
+      "hidden": false,
+      "launcher": false,
+      "optional": [],
+      "package": "tabsdata-dev-tool-ide",
+      "required": [],
+      "summary": "configure a JetBrains IDE project: the python packages' source roots and the active venv as its interpreter",
+      "toolset": "launchers"
     },
     "jq": {
       "commons": [
