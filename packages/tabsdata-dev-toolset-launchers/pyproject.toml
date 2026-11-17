@@ -15,6 +15,7 @@ dependencies = [
     "tabsdata-dev-tool-admin",
     "tabsdata-dev-tool-apidoc",
     "tabsdata-dev-tool-ci",
+    "tabsdata-dev-tool-ide",
     "tabsdata-dev-tool-jq",
     "tabsdata-dev-tool-km",
     "tabsdata-dev-tool-mexe",
@@ -31,6 +32,7 @@ tabsdata-dev-tool-1p = { path = "../tabsdata-dev-tool-1p", editable = true }
 tabsdata-dev-tool-admin = { path = "../tabsdata-dev-tool-admin", editable = true }
 tabsdata-dev-tool-apidoc = { path = "../tabsdata-dev-tool-apidoc", editable = true }
 tabsdata-dev-tool-ci = { path = "../tabsdata-dev-tool-ci", editable = true }
+tabsdata-dev-tool-ide = { path = "../tabsdata-dev-tool-ide", editable = true }
 tabsdata-dev-tool-jq = { path = "../tabsdata-dev-tool-jq", editable = true }
 tabsdata-dev-tool-km = { path = "../tabsdata-dev-tool-km", editable = true }
 tabsdata-dev-tool-mexe = { path = "../tabsdata-dev-tool-mexe", editable = true }

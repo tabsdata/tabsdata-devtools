@@ -270,6 +270,20 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tabsdata-dev-tool-ide"
+source = { editable = "../tabsdata-dev-tool-ide" }
+dependencies = [
+    { name = "tabsdata-dev-common-core" },
+    { name = "tabsdata-dev-deps-launchers" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tabsdata-dev-common-core", editable = "../tabsdata-dev-common-core" },
+    { name = "tabsdata-dev-deps-launchers", editable = "../tabsdata-dev-deps-launchers" },
+]
+
+[[package]]
 name = "tabsdata-dev-tool-jq"
 source = { editable = "../tabsdata-dev-tool-jq" }
 dependencies = [
@@ -391,6 +405,7 @@ dependencies = [
     { name = "tabsdata-dev-tool-admin" },
     { name = "tabsdata-dev-tool-apidoc" },
     { name = "tabsdata-dev-tool-ci" },
+    { name = "tabsdata-dev-tool-ide" },
     { name = "tabsdata-dev-tool-jq" },
     { name = "tabsdata-dev-tool-km" },
     { name = "tabsdata-dev-tool-mexe" },
@@ -408,6 +423,7 @@ requires-dist = [
     { name = "tabsdata-dev-tool-admin", editable = "../tabsdata-dev-tool-admin" },
     { name = "tabsdata-dev-tool-apidoc", editable = "../tabsdata-dev-tool-apidoc" },
     { name = "tabsdata-dev-tool-ci", editable = "../tabsdata-dev-tool-ci" },
+    { name = "tabsdata-dev-tool-ide", editable = "../tabsdata-dev-tool-ide" },
     { name = "tabsdata-dev-tool-jq", editable = "../tabsdata-dev-tool-jq" },
     { name = "tabsdata-dev-tool-km", editable = "../tabsdata-dev-tool-km" },
     { name = "tabsdata-dev-tool-mexe", editable = "../tabsdata-dev-tool-mexe" },
