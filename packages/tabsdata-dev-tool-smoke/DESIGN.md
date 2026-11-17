@@ -167,7 +167,7 @@ run purged tabsdata. A run that needs a fresh wheel asks for it, and runs alone.
 the instance's `tabsdata.yaml` under `pods.global.envs`, and then the pods get nothing: the
 pymanager pod reports `UV_INDEX = <unset>` and resolves against PyPI alone, so a version that
 exists only on that index fails to install and quickstart dies in `ins-pymanager` with "no
-version of tabsdata[all]==X". Seen on 2.0.0, 2.0.1 and 2.1.0; `UV_INDEX_STRATEGY` beside it does
+version of tabsdata==X". Seen on 2.0.0, 2.0.1 and 2.1.0; `UV_INDEX_STRATEGY` beside it does
 arrive, so it is that one placeholder rather than the mechanism. kminus runs its pods as local
 processes, so they inherit the script's environment and `tdd env set --py-idx` reaches them --
 the same pair tdkserver meant to set. The cluster scripts do not do this and must not: their pods
