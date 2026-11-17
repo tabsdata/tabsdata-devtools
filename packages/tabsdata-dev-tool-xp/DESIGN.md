@@ -25,8 +25,15 @@ times the phases, `--dry-run` prints the commands.
   the repo root instead, probing for `suites/` to tell the layouts apart. Same arrangement as
   the smoke scripts and the shell package's assets.
 - tabsdata-xp's `connectors` dir is split here into `container-connectors` (docker/local
-  systems) and `cloud-connectors` (lanes needing a cloud store or warehouse: az, bigquery,
-  databricks, gcs, s3, snowflake). The bigquery, databricks and snowflake lanes also drive
+  systems) and `cloud-connectors` (lanes needing a cloud store or warehouse: awsglue, az,
+  bigquery, databricks, gcs, s3, snowflake). The awsglue lane writes Iceberg tables into its
+  domain's Glue database -- append, replace, a function returning None, two tables from one
+  function, a column added by `schema_evolution="update"` -- and, the connector only
+  writing and tabsdata having no Glue source, `scripts/verify_awsglue.py` reads them back
+  with pyiceberg over the domain descriptor's `CATALOG_DEFINITION` after each of three
+  phases: the triggers, a second `caps_rows` (appended tables hold the rows twice, the
+  replaced one once), `caps_evo_v2`. Its trigger steps pass `--wait`: the connector came
+  with tdk 2.4, whose `fn trigger` in a machine run waits only when told to. The bigquery, databricks and snowflake lanes also drive
   `if_table_exists="merge"` through twelve CDC batches, `functions/_merge_plan.py` -- changes,
   an initial load over stale rows, a truncate, a load then a truncate mid-batch, a load of
   an empty table, and on targets of their own a load and a bare truncate as the first write;
@@ -113,7 +120,7 @@ times the phases, `--dry-run` prints the commands.
   check imports `dataquality/trends/scripts/verify_dq_trends.py` across the tree rather than
   carrying a copy. `schema-evolution` (written by its `gen_suites.py`) holds every table
   destination -- postgres, mysql, mssql, oracle, db2, clickhouse, starrocks, databricks,
-  snowflake, bigquery, one lane each -- to the `schema_evolution` policy: the cases of
+  snowflake, bigquery, awsglue, one lane each -- to the `schema_evolution` policy: the cases of
   tabsdata-os' shared schema policy itests (strict refuses a new column or a wider type,
   yet takes a wider integer whose values fit a 32-bit column, update adds and widens, a column the batch lacks is NULL, a merge keeps it), in
   `functions/_evo_plan.py`, standard library only, so the publishers, the generated

@@ -22,8 +22,9 @@ not a refusal.
 The connection is the domain's own, from ``tdd domain info --format json`` --
 the event stream's ``ok`` event carries the descriptor. A SQL system is reached
 through SQLAlchemy over the descriptor's credential-bearing URI, with the driver
-the step's ``reqs`` provide; a warehouse through its own client. Each is imported
-only for the lane asked for.
+the step's ``reqs`` provide; a warehouse through its own client, and AWS Glue
+through the pyiceberg catalog the descriptor defines. Each is imported only for
+the lane asked for.
 """
 
 from __future__ import annotations
@@ -209,7 +210,43 @@ class DatabricksDb(Db):
         self.conn.close()
 
 
-WAREHOUSES = {"bigquery": BigQueryDb, "snowflake": SnowflakeDb, "databricks": DatabricksDb}
+class GlueDb(Db):
+    """The domain's Glue database, through the pyiceberg catalog its descriptor
+    defines (``CATALOG_DEFINITION``: the ``load_catalog`` keywords). It creates
+    nothing: a write makes its Iceberg table, 32-bit columns included."""
+
+    def __init__(self, meta):
+        from pyiceberg.catalog import load_catalog
+
+        definition = json.loads(meta["CATALOG_DEFINITION"])
+        self.catalog = load_catalog(definition.pop("name", "default"), **definition)
+        self.database = meta["GLUE_DATABASE"]
+
+    def read(self, table):
+        held = self.catalog.load_table((self.database, table))
+        columns = [field.name for field in held.schema().fields]
+        rows = held.scan().to_arrow().to_pylist()
+        return columns, [tuple(row[c] for c in columns) for row in rows]
+
+    def drop(self, table):
+        from pyiceberg.exceptions import NoSuchTableError
+
+        try:
+            # purge: the table's files too, or a re-created table would sit on them.
+            self.catalog.purge_table((self.database, table))
+        except NoSuchTableError:
+            pass
+
+    def execute(self, sql):
+        raise NotImplementedError("the awsglue lane runs no SQL: its writes create the tables")
+
+
+WAREHOUSES = {
+    "bigquery": BigQueryDb,
+    "snowflake": SnowflakeDb,
+    "databricks": DatabricksDb,
+    "awsglue": GlueDb,
+}
 
 
 def open_db(lane: str, meta: dict[str, str]) -> Db:

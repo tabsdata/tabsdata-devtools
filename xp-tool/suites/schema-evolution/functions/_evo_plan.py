@@ -272,6 +272,9 @@ DESTINATIONS: dict[str, Destination] = {
     "databricks": Destination(merge=True),
     "snowflake": Destination(merge=True, merge_update_engine="iceberg"),
     "bigquery": Destination(merge=True, merge_update_engine="iceberg"),
+    # Iceberg tables: a created one keeps a 32-bit column 32-bit, and there is no
+    # merge.
+    "awsglue": Destination(),
 }
 
 

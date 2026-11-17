@@ -1,0 +1,37 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# Connection template for: awsglue-out (dest)
+# Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').
+# A '$secret:' value is resolved on the client when the source/destination is created or updated with this connection.
+kind: connectionDef
+apiVersion: '1.0'
+type: tabsdatak.conn.awsglue:AwsGlueDestConn
+spec:
+
+  # one region for the Glue Data Catalog and the bucket
+  region: '$secret:D0__REGION'
+  credentials:
+    kind: awsAccessSecretKeyCredentials
+    apiVersion: '1.0'
+    type: tabsdatak.conn.common.types:AwsAccessSecretKey
+    spec:
+      access_key_id: '$secret:D0__ACCESS_KEY'
+      secret_access_key: '$secret:D0__SECRET_KEY'
+  bucket: '$secret:D0__BUCKET'
+
+  # The domain's own prefix (xp adds the leading slash), not the system's root:
+  # a table the destination creates is at <base_path>/<database>/<table>, so it
+  # lands under the prefix destroying the domain clears.
+  base_path: '$secret:D0__BASE_PATH'
+  # the domain's Glue database: the default for a table named without one
+  database: '$secret:D0__GLUE_DATABASE'
+  # The account that owns the catalog. Optional on the connection (the caller's
+  # own account), and on the system too: drop this line for an awsglue system
+  # created without a catalog id, a blank value is refused.
+  catalog_id: '$secret:D0__CATALOG_ID'
+  # entity_whitelist  (optional, default: none) -- a list
+  # entity_whitelist: []
+  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
+  # conn_cfg: {}
