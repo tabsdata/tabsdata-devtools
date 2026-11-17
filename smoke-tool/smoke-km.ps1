@@ -73,7 +73,9 @@ options:
                       definition in that dir, ALL for every suite dir --
                       see `tdd xp list-suites`
                       (default: test,tableframe_api,dataquality,grok,
-                      container-connectors,cdc,kafka,cloud-connectors)
+                      container-connectors,cdc,kafka,cloud-connectors; before
+                      tabsdata 2.4.0, which has no AWS Glue connector, the
+                      cloud-connectors suites but awsglue, one stage each)
   --llm-domain SYSTEM
                       create a domain on that system (sm_NAME__<system>; the system
                       must be in the tdd store), read its API key and hand it to
@@ -130,7 +132,10 @@ $TD_VERSION = ''            # required
 $TD_EXTRAS = 'all'
 $PORT = '10000'             # --port: the instance's base port, one per script
 $UV_INDEX_URI = ''          # --uv-index as given, resolved below; never uv's own UV_INDEX
-$SUITES = 'test,tableframe_api,dataquality,grok,container-connectors,cdc,kafka,cloud-connectors'
+# cloud-connectors follows --td-version (common_cloud_connectors): the dir from
+# 2.4.0, its suites before awsglue for an older one. @default until that is known.
+$SUITES = '@default'
+$SUITES_HEAD = 'test,tableframe_api,dataquality,grok,container-connectors,cdc,kafka'
 $FORCE = $false
 $KEEP = $false
 $PY_CACHE_CLEAN = $false
@@ -218,6 +223,7 @@ $SERVER = "localhost:$PORT"
 $TABSDATA_SPEC = "tabsdata[$TD_EXTRAS]==$TD_VERSION"
 $TDK_OPTS = @('-y', '--accept-terms', 'y')   # every tdkserver call accepts the terms
 $INDEX_OPTS = @(if ($UV_INDEX_URI) { '--index', $UV_INDEX_URI, '--index-strategy', 'unsafe-best-match' })
+if ($SUITES -eq '@default') { $SUITES = "$SUITES_HEAD,$(common_cloud_connectors $TD_VERSION)" }
 $SUITE_LIST = [Collections.Generic.List[string]]::new([string[]]@($SUITES -split ',' | Where-Object { $_ }))
 if ($SUITE_LIST.Count -eq 0) { fail_usage '--xp-suites needs at least one selector' }
 $STAGE_NAMES = [Collections.Generic.List[string]]::new([string[]]@('unset-td', 'unset-pypi', 'set-crypto'))

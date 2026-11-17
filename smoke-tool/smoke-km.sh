@@ -72,7 +72,9 @@ options:
                       definition in that dir, ALL for every suite dir --
                       see `tdd xp list-suites`
                       (default: test,tableframe_api,dataquality,grok,
-                      container-connectors,cdc,kafka,cloud-connectors)
+                      container-connectors,cdc,kafka,cloud-connectors; before
+                      tabsdata 2.4.0, which has no AWS Glue connector, the
+                      cloud-connectors suites but awsglue, one stage each)
   --llm-domain SYSTEM
                       create a domain on that system (sm_NAME__<system>; the system
                       must be in the tdd store), read its API key and hand it to
@@ -125,7 +127,10 @@ PORT="10000"             # --port: the instance's base port. One per script
                          # (km 10000, eks 11000, aks 12000, gke 13000): the ports a run holds on
                          # this machine are the one thing two runs can collide on.
 UV_INDEX_URI=""
-SUITES="test,tableframe_api,dataquality,grok,container-connectors,cdc,kafka,cloud-connectors"
+# cloud-connectors follows --td-version (common_cloud_connectors): the dir from
+# 2.4.0, its suites before awsglue for an older one. @default until that is known.
+SUITES="@default"
+SUITES_HEAD="test,tableframe_api,dataquality,grok,container-connectors,cdc,kafka"
 FORCE=""                 # 1 with --force; empty otherwise
 KEEP=""                  # 1 with --keep; empty otherwise (so ${KEEP:+--keep} works)
 PY_CACHE_CLEAN=""        # 1 with --py-cache-clean; empty otherwise
@@ -198,6 +203,7 @@ if [ -n "$STORAGE_SYSTEM" ]; then
         1.* | 2.0.* | 2.1.* | 2.2.*) echo "smoke-km: --td-storage $TD_STORAGE needs tabsdata 2.3.0 or newer; $TD_VERSION keeps its storage in the instance (--td-storage fs)" >&2; exit 1 ;;
     esac
 fi
+[ "$SUITES" != "@default" ] || SUITES="$SUITES_HEAD,$(common_cloud_connectors "$TD_VERSION")"
 BASE="sm_$NAME"
 PROFILE="${PROFILE:-$BASE}"   # the tdk connection is this run's own, like every name it makes
 NAMES_PREFIX="$BASE"     # what the failure summary tells the reader to look for

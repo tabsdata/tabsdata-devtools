@@ -41,6 +41,8 @@
 #                                         replace a `${{kind:name}}` placeholder in config files
 #   common_fill_pem FILE... -- PLACEHOLDER VALUE
 #                                         the same for a multi-line PEM: a YAML block scalar
+#   common_cloud_connectors TD_VERSION   the cloud-connectors selectors of a default suite list: the
+#                                         dir, or its suites by name before the AWS Glue connector
 #   common_xp_expand_all                 --xp-suites ALL -> every suite dir, in SUITE_LIST and
 #                                         STAGE_NAMES; once tdd is loaded, before the first stage
 #                                         `tdkserver status` must agree with the expected state
@@ -768,6 +770,19 @@ common_fill_pem() {
     while [ $# -gt 0 ] && [ "$1" != "--" ]; do files[${#files[@]}]="$1"; shift; done
     shift
     _TDD_SMOKE_VALUE="$2" common_run tdd _smoke fill-pem --placeholder "$1" "${files[@]}"
+}
+
+# common_cloud_connectors TD_VERSION -- print the cloud-connectors selectors a
+# script's DEFAULT suites take for that tabsdata. The dir holds an awsglue suite,
+# and the AWS Glue connector came with 2.4.0: an older tabsdata cannot register
+# that suite's functions, so it gets the suites the dir held before it, by name --
+# a closed list, a suite added since being for a newer tabsdata too. One stage
+# each then, where the dir is one. A --xp-suites the user gives is run as given.
+common_cloud_connectors() {
+    case "$1" in
+        1.* | 2.0.* | 2.1.* | 2.2.* | 2.3.*) printf '%s' "cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake" ;;
+        *) printf '%s' "cloud-connectors" ;;
+    esac
 }
 
 # common_xp_expand_all -- `--xp-suites ALL` becomes the suite dirs `tdd xp

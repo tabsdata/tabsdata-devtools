@@ -105,7 +105,9 @@ options:
                       grok/s3_world_csv,cloud-connectors -- cloud-connectors covers
                       cloud-connectors/gcs; container-connectors and the fs-backed
                       grok suites stay out: docker systems and local paths are
-                      unreachable from function pods running in GKE)
+                      unreachable from function pods running in GKE; before
+                      tabsdata 2.4.0, which has no AWS Glue connector, the
+                      cloud-connectors suites but awsglue, one stage each)
   --storage-domain SYSTEM
                       the system the instance's storage comes from (default:
                       gcs). The config filling knows this cloud's option
@@ -178,7 +180,10 @@ FORWARD_PORT="13000"     # --kube-port-forward: the local port the forward liste
 UV_INDEX_URI=""
 # grok only through its s3 sub-suites: the fs-backed ones stage files on a local
 # path the GKE function pods cannot see. S3 itself they reach over the internet.
-SUITES="test,tableframe_api,dataquality,grok/s3_examples,grok/s3_world_csv,cloud-connectors"
+# cloud-connectors follows --td-version (common_cloud_connectors): the dir from
+# 2.4.0, its suites before awsglue for an older one. @default until that is known.
+SUITES="@default"
+SUITES_HEAD="test,tableframe_api,dataquality,grok/s3_examples,grok/s3_world_csv"
 FORCE=""                 # 1 with --force; empty otherwise
 KEEP=""                  # 1 with --keep; empty otherwise (so ${KEEP:+--keep} works)
 PY_CACHE_CLEAN=""        # 1 with --py-cache-clean; empty otherwise
@@ -268,6 +273,7 @@ fi
 # not required: the run's own name makes a good namespace, and RFC 1123 only
 # needs it lowercased
 NAMESPACE="${NAMESPACE:-sm-$(printf '%s' "$NAME" | tr 'A-Z' 'a-z')}"
+[ "$SUITES" != "@default" ] || SUITES="$SUITES_HEAD,$(common_cloud_connectors "$TD_VERSION")"
 BASE="sm_$NAME"
 PROFILE="${PROFILE:-$BASE}"   # the tdk connection is this run's own, like every name it makes
 NAMES_PREFIX="$BASE"     # what the failure summary tells the reader to look for
