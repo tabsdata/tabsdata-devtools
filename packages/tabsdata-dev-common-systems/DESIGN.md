@@ -272,6 +272,37 @@ each holding who the admin is, in which account, and the secret that signs in as
   after the type), read through `tdd system info`; a test here holds its defaults in step with
   these types.
 
+## awsglue: an S3 destination with a Glue catalog
+
+`awsglue` is where a subscriber uploads parquet files and registers them as tables, the target
+of tabsdata 1.x's `S3Destination(catalog=AWSGlue(...))`. It is `S3Store` (the bucket, under
+`SYS_PATH`) plus a Glue client on the same credentials and region. AWS-side setup:
+the system tool's [README](../tabsdata-dev-tool-system/README.md).
+
+- **A domain is a Glue database with the same name, located at its prefix.** The database is
+  the domain's name lower-cased, with anything outside `[a-z0-9_]` turned into `_`: Glue
+  lower-cases names, and Athena reads nothing else. It is recorded as `GLUE_DATABASE`, and its
+  `LocationUri` is the domain's `URI`, recorded again as `TABLE_LOCATION`, so a table created
+  without a location lands in the domain's prefix. An existing database is refused unless
+  `--force`, which drops it first, as an occupied prefix is.
+- **Destroy drops the tables first.** Glue's `DeleteDatabase` removes tables asynchronously,
+  and a database recreated at once would find them still there, so `BatchDeleteTable` (100 per
+  call) runs before it, then the prefix is cleared. A database already gone is no error.
+- **The descriptors carry the 1.x catalog definition.** `CATALOG_DEFINITION` (JSON) holds the
+  `pyiceberg.catalog.load_catalog(**d)` keywords 1.x's `AWSGlue` took: `type: glue`, Glue's
+  `client.region`/`client.access-key-id`/`client.secret-access-key`, their `s3.*` twins, and
+  `glue.id` when `CATALOG_ID` names another account's catalog. Blank keys are left out, so
+  pyiceberg falls back to boto3's chain as tdd does. A domain forwards it unchanged, because the
+  database is a table identifier's namespace (`<GLUE_DATABASE>.<table>`), not a catalog setting.
+- **Purge never leaves the system's root.** A region's catalog is account-wide, so
+  `list_domain_entities` names only the databases whose `LocationUri` is under the system's
+  `LOCATION` (and the prefixes there). Even `--external-prefix ''` cannot drop another
+  team's database.
+- **No models.** It is a destination: the product fills it, so the model and data verbs are
+  gated off. Rejected: staging the models' files as `s3` does and registering them, which would
+  make the domain a source nobody asked for. Rejected: pyiceberg in `deps-systems`, since every
+  lifecycle call is plain Glue through boto3, already pinned.
+
 ## The two backend bases
 
 All eight postgres types hand a new domain's owner the `public` schema of its own database
