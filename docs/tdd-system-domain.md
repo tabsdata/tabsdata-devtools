@@ -94,7 +94,8 @@ domain you want, since it carries its own credentials; `tdd system info --sys NA
 | `export`   | One `export KEY='value'` line per connection key, shell-quoted | `eval "$(tdd domain info --domain pg1 --format export)"` |
 | `unset`    | One `unset KEY` line per key                                   | Clearing what `export` set                               |
 
-`--prefix P` names the keys `P__KEY` (`PG1__HOST`). `--domain ALL` or a comma list prints several, each prefixed with
+`--prefix P` names the keys `P__KEY` (`PG1__HOST`). `--key K` (repeatable) prints only that key, and fails if the
+descriptor has none. `--domain ALL` or a comma list prints several, each prefixed with
 its own name.
 
 ## Models and data

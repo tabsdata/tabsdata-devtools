@@ -280,15 +280,32 @@ def info_render(
     fmt: str,
     prefix: str | None = None,
     platform: str = secrets.DEFAULT_PLATFORM,
+    keys: list[str] | None = None,
 ) -> str:
     """Render a descriptor for ``info``. ``json`` dumps the whole model;
     ``export`` / ``unset`` emit shell lines for each ``meta`` key, optionally
     prefixed as ``<PREFIX>__<KEY>`` and POSIX-quoted, so ``eval "$(... --format
     export)"`` reproduces each value byte for byte; ``1p`` emits the 1Password item that would
     hold this system's credentials -- there ``prefix`` is the item title, since
-    the title is what becomes the variables' prefix when they are read back."""
+    the title is what becomes the variables' prefix when they are read back.
+    ``keys`` limits the shell forms to those ``meta`` keys, in the order asked
+    for; one the descriptor lacks is an error rather than a line left out, since
+    the caller named it to get its value."""
+    if keys and fmt not in ("export", "unset"):
+        raise TdxError(
+            f"{constants.OPT_KEY} selects shell lines: --format export|unset"
+        )
     if fmt == "json":
         return info.model_dump_json(indent=2)
+    meta = info.meta
+    if keys:
+        missing = [k for k in keys if k not in meta]
+        if missing:
+            raise TdxError(
+                f"{info.role} '{info.name}' ({info.system}) has no "
+                f"{', '.join(missing)} (it has: {', '.join(sorted(meta)) or 'nothing'})"
+            )
+        meta = {k: meta[k] for k in keys}
 
     def key(k: str) -> str:
         return f"{prefix}__{k}" if prefix else k
@@ -297,9 +314,9 @@ def info_render(
         # Quoted for the shell that evaluates them -- POSIX quoting for sh,
         # single quotes for PowerShell: neither expands a $ or a backtick, and
         # both carry a multiline value (a PEM in meta) through intact.
-        return secrets.export_lines({key(k): v for k, v in info.meta.items()}, platform)
+        return secrets.export_lines({key(k): v for k, v in meta.items()}, platform)
     if fmt == "unset":
-        return "\n".join(f"unset {key(k)}" for k in info.meta)
+        return "\n".join(f"unset {key(k)}" for k in meta)
     if fmt == constants.FMT_1P:
         # Imported here: `onepassword` resolves the backend, and the systems
         # package reaches back into this module.

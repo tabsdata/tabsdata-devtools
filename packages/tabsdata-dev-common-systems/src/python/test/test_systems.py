@@ -804,6 +804,32 @@ def test_info_renders_a_descriptor_as_a_1password_item_holding_its_values():
     assert json.loads(descriptor.info_render(info, constants.FMT_1P, "S3Dev"))["title"]
 
 
+def test_info_key_renders_only_the_keys_asked_for():
+    """`info --key KEY` limits the shell forms to those keys, under the prefix
+    -- how `tdd env set --anthropic` gets one variable out of a descriptor --
+    and a key the descriptor lacks, or a format with no lines, is an error."""
+    from tabsdata_dev.common.systems import descriptor
+    from tabsdata_dev.common.systems.errors import TdxError
+
+    info = descriptor.SystemInfo(
+        system="anthropic",
+        name="claude",
+        started="now",
+        meta={"API_KEY": "sk-1", "OTHER": "x"},
+    )
+    render = descriptor.info_render
+    assert render(info, "export", "ANTHROPIC", keys=["API_KEY"]) == (
+        "export ANTHROPIC__API_KEY=sk-1"
+    )
+    assert render(info, "unset", "ANTHROPIC", keys=["API_KEY"]) == (
+        "unset ANTHROPIC__API_KEY"
+    )
+    with pytest.raises(TdxError, match="system 'claude' .anthropic. has no TOKEN"):
+        render(info, "export", keys=["TOKEN"])
+    with pytest.raises(TdxError, match="--key selects shell lines"):
+        render(info, "json", keys=["API_KEY"])
+
+
 def test_info_exports_for_the_shell_of_each_platform(tmp_path, resource_folder):
     """`--format export` sets the descriptor's values in the session that
     evaluates it: sh lines for macOS and Linux, exactly as they always were,

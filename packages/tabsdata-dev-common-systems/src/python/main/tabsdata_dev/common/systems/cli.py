@@ -426,3 +426,18 @@ def add_prefix(parser: argparse.ArgumentParser) -> None:
         help="emit keys as <PREFIX>__<KEY>, or title a 1p item (one backend; a "
         "batch render uses each backend's own name)",
     )
+
+
+def add_key(parser: argparse.ArgumentParser) -> None:
+    """``--key``: the meta keys an ``export``/``unset`` render is limited to --
+    how ``tdd env set --anthropic`` takes one value out of a descriptor rather
+    than every variable it holds."""
+    parser.add_argument(
+        constants.OPT_KEY,
+        action="append",
+        default=None,
+        metavar="KEY",
+        dest="keys",
+        help="render only this key of the descriptor (repeatable; --format "
+        "export|unset; a key the descriptor lacks is an error)",
+    )

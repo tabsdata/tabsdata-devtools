@@ -7,7 +7,7 @@
     tdd system types                          # system types, toolsets, images
     tdd system list [--sys-dir DIR]           # systems in the store
     tdd system manifest [--out FILE]          # YAML manifest of the store
-    tdd system info --sys NAME|list|ALL | --manifest FILE [--format export|unset|1p] [--prefix P]
+    tdd system info --sys NAME|list|ALL | --manifest FILE [--format export|unset|1p] [--prefix P] [--key K]
     tdd system create  --type TYPE [--sys NAME] [--sys-prefix P] [--ports P,..] [--sys-hostname HOST]
     tdd system create  --type ALL|t1,t2 [--sys-prefix P]         # one per type
     tdd system destroy --sys NAME|s1,s2|ALL | --manifest FILE [--force] [--dry-run]
@@ -721,6 +721,7 @@ def _render_infos(
     prefix: str | None,
     is_batch: bool,
     platform: str,
+    keys: list[str] | None = None,
 ) -> int:
     if is_batch and prefix:
         raise TdxError(
@@ -732,7 +733,7 @@ def _render_infos(
     infos = [_load_desc(path_fn(name, dir_opt), role, name) for name in names]
     chunks = [
         descriptor.info_render(
-            info, fmt, name.upper() if is_batch else prefix, platform
+            info, fmt, name.upper() if is_batch else prefix, platform, keys
         )
         for name, info in zip(names, infos)
     ]
@@ -758,6 +759,7 @@ def _parser_sys_info(tool: str) -> ArgumentParser:
     cli.add_sys_dir(p)
     _add_info_manifest(p)
     cli.add_prefix(p)
+    cli.add_key(p)
     cli.add_platform(p)
     cli.add_format_verbose(p, constants.RENDER_FORMATS)
     return p
@@ -768,7 +770,14 @@ def _cmn_sys_info(tool: str, rest: list[str]) -> int:
     a = p.parse_args(rest)
     names, is_batch = _info_targets(tool, a.sys, a.manifest, a.sys_dir)
     return _render_infos(
-        tool, names, a.sys_dir, _shape(a.format), a.prefix, is_batch, a.platform
+        tool,
+        names,
+        a.sys_dir,
+        _shape(a.format),
+        a.prefix,
+        is_batch,
+        a.platform,
+        a.keys,
     )
 
 
@@ -853,6 +862,7 @@ def _parser_dom_info(tool: str) -> ArgumentParser:
     cli.add_domain_dir(p)
     _add_info_manifest(p)
     cli.add_prefix(p)
+    cli.add_key(p)
     cli.add_platform(p)
     cli.add_format_verbose(p, constants.RENDER_FORMATS)
     return p
@@ -863,7 +873,14 @@ def _cmn_dom_info(tool: str, rest: list[str]) -> int:
     a = p.parse_args(rest)
     names, is_batch = _info_targets(tool, a.domain, a.manifest, a.domain_dir)
     return _render_infos(
-        tool, names, a.domain_dir, _shape(a.format), a.prefix, is_batch, a.platform
+        tool,
+        names,
+        a.domain_dir,
+        _shape(a.format),
+        a.prefix,
+        is_batch,
+        a.platform,
+        a.keys,
     )
 
 

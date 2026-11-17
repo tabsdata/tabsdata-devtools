@@ -18,6 +18,9 @@
 #     vars       <PREFIX>*                         (unset only)
 #     sys/domain <NAME>__<KEY>...                  a system's or domain's descriptor, via `tdd system|domain
 #                                                  info --format export --prefix NAME`, NAME uppercased
+#     anthropic/openai  ANTHROPIC__API_KEY, OPENAI__API_KEY  the API key of an anthropic / openai system (named
+#                                                  after its type unless given), via `tdd system info
+#                                                  --format export --prefix TYPE --key API_KEY`
 #     py-idx     UV_INDEX, PIP_EXTRA_INDEX_URL     the extra Python package index, with UV_INDEX_STRATEGY=
 #                                                  unsafe-best-match so uv considers it (+ legacy UV_EXTRA_INDEX_URL on unset)
 #     py-default-idx  UV_DEFAULT_INDEX, PIP_INDEX_URL  the default index (+ legacy UV_INDEX_URL on unset)
@@ -50,6 +53,12 @@ _TDD_VARS_SYSTEMS="_TDD_SYSTEMS"
 # nothing else. They come from the crypto key's vault and item, under the
 # fields PYPI_TWINE_USERNAME/_PASSWORD (`_1p fetch` owns that mapping).
 _TDD_VARS_PYPI_TWINE="TWINE_USERNAME TWINE_PASSWORD"
+# What --anthropic and --openai set: one variable each, whatever the system is
+# called -- the name a reader of the key looks for is the provider's, and it is
+# the <TYPE>__<KEY> a `tdd system create --type anthropic` reads too.
+_TDD_VARS_AI_KEY="API_KEY"
+_TDD_VARS_ANTHROPIC="ANTHROPIC__$_TDD_VARS_AI_KEY"
+_TDD_VARS_OPENAI="OPENAI__$_TDD_VARS_AI_KEY"
 _TDD_VARS_PY_EXTRA="UV_INDEX PIP_EXTRA_INDEX_URL"
 _TDD_VARS_PY_EXTRA_LEGACY="UV_EXTRA_INDEX_URL"
 # An extra index only matters if uv may pick a package from it over the
@@ -94,7 +103,7 @@ tddfn_env() {
             _tdd_rc=1
             ;;
     esac
-    unset _tdd_sub _tdd_all _tdd_sys _tdd_domain _TDD_VARS_PREFIX _tdd_crypto _tdd_secrets _tdd_pypi_twine _tdd_td _tdd_prefixes _tdd_py_extra _tdd_py_default _tdd_vault _tdd_item _tdd_field _tdd_value _tdd_reveal _tdd_rest _TDD_INDEX_RESOLVED \
+    unset _tdd_sub _tdd_all _tdd_sys _tdd_domain _tdd_anthropic _tdd_openai _TDD_VARS_PREFIX _tdd_crypto _tdd_secrets _tdd_pypi_twine _tdd_td _tdd_prefixes _tdd_py_extra _tdd_py_default _tdd_vault _tdd_item _tdd_field _tdd_value _tdd_reveal _tdd_rest _TDD_INDEX_RESOLVED \
         _tdd_force _tdd_kept _tdd_args _tdd_lines _tdd_err _tdd_names _tdd_n _tdd_json _tdd_v _tdd_p _tdd_rows _tdd_set_names _tdd_unset_names _tdd_row _tdd_val _tdd_shown
     return "$_tdd_rc"
 }
@@ -120,7 +129,7 @@ HELP
 
 _tdd_vars_help_set() {
     _tdd_help_text <<'HELP'
-usage: tdd env set (--crypto | --secrets | --pypi-twine | --sys NAME | --domain NAME | --py-idx URL | --py-default-idx URL)...
+usage: tdd env set (--crypto | --secrets | --pypi-twine | --sys NAME | --domain NAME | --anthropic [SYS] | --openai [SYS] | --py-idx URL | --py-default-idx URL)...
                    [--vault 1p:VAULT] [--item ITEM] [--field FIELD] [--value VALUE] [--force]
 
 Export the selected variables in THIS shell; several selections combine in one call. The
@@ -134,6 +143,8 @@ options:
   --pypi-twine  the PyPI upload credentials, for twine: the fields PYPI_TWINE_USERNAME and PYPI_TWINE_PASSWORD of item DevSecrets (the crypto key's item and vault) exported as TWINE_USERNAME and TWINE_PASSWORD, the names `twine upload` reads. Fetched every time, set or not
   --sys NAME  system NAME's descriptor as <NAME>__<KEY> variables, NAME uppercased: what `tdd system info --sys NAME --format export --prefix NAME` prints (repeatable; needs _TDD_CRYPTO_KEY, which --crypto in the same call sets first)
   --domain NAME  domain NAME's descriptor the same way, from `tdd domain info --domain NAME` (repeatable)
+  --anthropic [SYS]  ANTHROPIC__API_KEY, the API key of system SYS (default: anthropic, the type's own name), from `tdd system info --sys SYS --format export --prefix ANTHROPIC --key API_KEY`. The variable is named after the provider whatever SYS is called. When _TDD_CRYPTO_KEY is not set it is fetched first, as --crypto would
+  --openai [SYS]  OPENAI__API_KEY the same way, from system SYS (default: openai)
   --py-idx URL  the extra Python package index: UV_INDEX and PIP_EXTRA_INDEX_URL, plus UV_INDEX_STRATEGY=unsafe-best-match so uv considers it. URL is a URL, or @dev for the development index (https://d3mm0r95u5i3hf.cloudfront.net/simple/), @dev:NAME for namespace NAME on it (https://d3mm0r95u5i3hf.cloudfront.net/NAME/, what tdd pypi push --at NAME publishes), @local[::PORT][:NAME] for tdd pypi serve on this machine (http://localhost:PORT/NAME/, PORT 8000 and NAME simple unless given) or @prod for the published one (https://pypi.tabsdata.com/simple/)
   --py-default-idx URL  the default Python package index: UV_DEFAULT_INDEX and PIP_INDEX_URL. Takes @dev, @dev:NAME, @local[::PORT][:NAME] and @prod too
   --vault 1p:VAULT  the vault to read from, as a provider ref (1p is the only provider today), or an alias: @dev (1p:dev_xp) or @admin (1p:dev_admin_cloud, the cloud admin systems' items). Defaults: --crypto and --pypi-twine 1p:Employee, --secrets 1p:dev_xp
@@ -146,12 +157,12 @@ HELP
 
 _tdd_vars_help_unset() {
     _tdd_help_text <<'HELP'
-usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --sys NAME | --domain NAME | --py-idx | --py-default-idx)...
+usage: tdd env unset (--all | --crypto | --secrets | --pypi-twine | --td | --vars PREFIX | --sys NAME | --domain NAME | --anthropic | --openai | --py-idx | --py-default-idx)...
 
 Remove the selected variables from THIS shell; several selections combine in one call.
 
 options:
-  --all  every selection below that takes no value -- not --vars, --sys or --domain: --crypto --secrets --pypi-twine --td --py-idx --py-default-idx
+  --all  every selection below that takes no value -- not --vars, --sys or --domain: --crypto --secrets --pypi-twine --td --anthropic --openai --py-idx --py-default-idx
   --crypto  _TDD_CRYPTO_KEY
   --secrets  every secret _TDD_SYSTEMS names, and the list itself
   --pypi-twine  TWINE_USERNAME and TWINE_PASSWORD
@@ -159,6 +170,8 @@ options:
   --vars PREFIX  every variable starting with PREFIX (repeatable). TDD_DIR, the tdd dir itself, is never unset
   --sys NAME  every <NAME>__<KEY> variable, NAME uppercased: what `set --sys NAME` exported, without reading the descriptor, which may be gone (repeatable)
   --domain NAME  the same for a domain (repeatable)
+  --anthropic  ANTHROPIC__API_KEY
+  --openai  OPENAI__API_KEY
   --py-idx  UV_INDEX and PIP_EXTRA_INDEX_URL, and the legacy UV_EXTRA_INDEX_URL with them
   --py-default-idx  UV_DEFAULT_INDEX and PIP_INDEX_URL, and the legacy UV_INDEX_URL with them
 HELP
@@ -181,7 +194,8 @@ usage: tdd env show [--group {all,td,pypi,secrets}] [--reveal]
 
 Every variable these commands handle, NAME=value when set and -NAME when not, in three sorted
 groups: TD (every variable starting with TD, plus _TDD_CRYPTO_KEY, and _TDD_SYSTEMS while it
-is set), PyPi (the index variables and TWINE_USERNAME/TWINE_PASSWORD) and Secrets. A value
+is set), PyPi (the index variables and TWINE_USERNAME/TWINE_PASSWORD) and Secrets (what
+_TDD_SYSTEMS names, plus ANTHROPIC__API_KEY and OPENAI__API_KEY while set). A value
 whose name says PASSWORD, SECRET, TOKEN, KEY, PASS, _PAT, _PEM or PEM_ is masked in every
 group -- a certificate is both a credential and unreadable in a listing.
 
@@ -235,11 +249,35 @@ _tdd_vars_prefix() {
     _TDD_VARS_PREFIX="$(printf '%s' "$2" | tr 'abcdefghijklmnopqrstuvwxyz' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')"
 }
 
+# `--anthropic [SYS]` / `--openai [SYS]`: the value is optional, so only an
+# argument that is not an option is one -- `--anthropic --crypto` names no
+# system. Sets _TDD_OPTVAL (the default, $1, when none is given) and
+# _TDD_CONSUMED. $1 the default, the rest the remaining arguments.
+_tdd_vars_optsys() {
+    case "$2" in
+        *=*) _TDD_OPTVAL="${2#*=}"; _TDD_CONSUMED=1 ;;
+        *)
+            case "${3:-}" in
+                "" | -*) _TDD_OPTVAL="$1"; _TDD_CONSUMED=1 ;;
+                *) _TDD_OPTVAL="$3"; _TDD_CONSUMED=2 ;;
+            esac ;;
+    esac
+}
+
+# `tdd system info --sys NAME --format export --prefix TYPE --key API_KEY`,
+# applied: one variable, <TYPE>__API_KEY. OPTION NAME TYPE-uppercased.
+_tdd_vars_apply_ai() {
+    _tdd_info "tdd system info --sys $2 --format export --prefix $3 --key $_TDD_VARS_AI_KEY"
+    _tdd_vars_apply system info --sys "$2" --format export --prefix "$3" --key "$_TDD_VARS_AI_KEY"
+}
+
 # Every --sys and --domain NAME checked before anything runs -- after the
 # options are read, so an error honours --format json however late it came.
 _tdd_vars_check_names() {
     for _tdd_v in $(printf '%s' "$_tdd_sys"); do _tdd_vars_prefix --sys "$_tdd_v" || return 1; done
     for _tdd_v in $(printf '%s' "$_tdd_domain"); do _tdd_vars_prefix --domain "$_tdd_v" || return 1; done
+    [ -z "${_tdd_anthropic:-}" ] || _tdd_vars_prefix --anthropic "$_tdd_anthropic" || return 1
+    [ -z "${_tdd_openai:-}" ] || _tdd_vars_prefix --openai "$_tdd_openai" || return 1
 }
 
 # `tdd system|domain info --sys|--domain NAME --format export --prefix PREFIX`,
@@ -253,6 +291,8 @@ _tdd_vars_apply_descriptor() {
 _tdd_vars_set() {
     _tdd_sys=""
     _tdd_domain=""
+    _tdd_anthropic=""
+    _tdd_openai=""
     _tdd_crypto=0
     _tdd_secrets=0
     _tdd_pypi_twine=0
@@ -275,6 +315,14 @@ _tdd_vars_set() {
             --domain | --domain=*)
                 _tdd_optval "$@" || { _tdd_error "--domain needs a NAME"; return 1; }
                 _tdd_domain="$_tdd_domain $_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
+            --anthropic | --anthropic=*)
+                _tdd_vars_optsys anthropic "$@"
+                [ -n "$_TDD_OPTVAL" ] || { _tdd_error "--anthropic= needs a system name"; return 1; }
+                _tdd_anthropic="$_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
+            --openai | --openai=*)
+                _tdd_vars_optsys openai "$@"
+                [ -n "$_TDD_OPTVAL" ] || { _tdd_error "--openai= needs a system name"; return 1; }
+                _tdd_openai="$_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
             --force | -f) _tdd_force=1; shift ;;
             --vault | --vault=*)
                 _tdd_optval "$@" || { _tdd_error "--vault needs a value"; return 1; }
@@ -320,8 +368,8 @@ _tdd_vars_set() {
         _tdd_error "--value is the crypto key itself; pass --crypto to say so"
         return 1
     fi
-    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ -z "$_tdd_sys$_tdd_domain" ] && [ -z "$_tdd_py_extra" ] && [ -z "$_tdd_py_default" ]; then
-        _tdd_error "nothing selected: --crypto, --secrets, --pypi-twine, --sys NAME, --domain NAME, --py-idx URL and/or --py-default-idx URL (see --help)"
+    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ -z "$_tdd_sys$_tdd_domain$_tdd_anthropic$_tdd_openai" ] && [ -z "$_tdd_py_extra" ] && [ -z "$_tdd_py_default" ]; then
+        _tdd_error "nothing selected: --crypto, --secrets, --pypi-twine, --sys NAME, --domain NAME, --anthropic [SYS], --openai [SYS], --py-idx URL and/or --py-default-idx URL (see --help)"
         return 1
     fi
     if [ -n "$_tdd_vault" ]; then
@@ -344,6 +392,14 @@ _tdd_vars_set() {
             return 1
         fi
     fi
+    if [ -n "$_tdd_anthropic$_tdd_openai" ] && [ "$_tdd_crypto" = 0 ] && [ -z "${_TDD_CRYPTO_KEY:-}" ]; then
+        # The key sits in an encrypted descriptor, so asking for it is asking
+        # for the crypto key too: fetched as --crypto would, --vault, --item and
+        # --field included, rather than failing on a missing variable the
+        # command itself knows how to set.
+        _tdd_info "$_TDD_VARS_CRYPTO is not set; fetching it first, as --crypto would"
+        _tdd_crypto=1
+    fi
     _tdd_kept=""
     if [ "$_tdd_crypto" = 1 ] && [ -n "$_tdd_value" ]; then
         # Given, not fetched: no trip to 1Password, so nothing to keep or force.
@@ -356,7 +412,7 @@ _tdd_vars_set() {
         # in every shell); --force refetches.
         _tdd_kept="$_TDD_VARS_CRYPTO"
         # The ok says it when the key was the only selection; otherwise say it here.
-        if [ "$_tdd_secrets" = 1 ] || [ "$_tdd_pypi_twine" = 1 ] || [ -n "$_tdd_sys$_tdd_domain" ] || [ -n "$_tdd_py_extra" ] || [ -n "$_tdd_py_default" ]; then
+        if [ "$_tdd_secrets" = 1 ] || [ "$_tdd_pypi_twine" = 1 ] || [ -n "$_tdd_sys$_tdd_domain$_tdd_anthropic$_tdd_openai" ] || [ -n "$_tdd_py_extra" ] || [ -n "$_tdd_py_default" ]; then
             _tdd_info "$_TDD_VARS_CRYPTO is already set; not fetched (use --force to refetch)"
         fi
         _tdd_crypto=0
@@ -385,6 +441,12 @@ _tdd_vars_set() {
     for _tdd_v in $(printf '%s' "$_tdd_domain"); do
         _tdd_vars_apply_descriptor domain --domain "$_tdd_v" || return 1
     done
+    if [ -n "$_tdd_anthropic" ]; then
+        _tdd_vars_apply_ai --anthropic "$_tdd_anthropic" ANTHROPIC || return 1
+    fi
+    if [ -n "$_tdd_openai" ]; then
+        _tdd_vars_apply_ai --openai "$_tdd_openai" OPENAI || return 1
+    fi
     if [ -n "$_tdd_py_extra" ]; then
         for _tdd_v in $(printf '%s' "$_TDD_VARS_PY_EXTRA"); do
             export "$_tdd_v=$_tdd_py_extra"
@@ -413,6 +475,8 @@ _tdd_vars_unset() {
     _tdd_all=0
     _tdd_sys=""
     _tdd_domain=""
+    _tdd_anthropic=""
+    _tdd_openai=""
     _tdd_crypto=0
     _tdd_secrets=0
     _tdd_pypi_twine=0
@@ -424,6 +488,7 @@ _tdd_vars_unset() {
         case "$1" in
             --all)
                 _tdd_all=1 _tdd_crypto=1 _tdd_secrets=1 _tdd_pypi_twine=1 _tdd_td=1 _tdd_py_extra=1 _tdd_py_default=1
+                _tdd_anthropic=1 _tdd_openai=1
                 shift ;;
             --crypto) _tdd_crypto=1; shift ;;
             --secrets) _tdd_secrets=1; shift ;;
@@ -438,6 +503,14 @@ _tdd_vars_unset() {
             --vars | --vars=*)
                 _tdd_optval "$@" || { _tdd_error "--vars needs a PREFIX"; return 1; }
                 _tdd_prefixes="$_tdd_prefixes $_TDD_OPTVAL"; shift "$_TDD_CONSUMED" ;;
+            # The SYS a `set` line carries is accepted and ignored: the variable
+            # is named after the provider, so there is nothing for it to say.
+            --anthropic | --anthropic=*)
+                _tdd_vars_optsys anthropic "$@"
+                _tdd_anthropic=1; shift "$_TDD_CONSUMED" ;;
+            --openai | --openai=*)
+                _tdd_vars_optsys openai "$@"
+                _tdd_openai=1; shift "$_TDD_CONSUMED" ;;
             --py-idx | --py-idx=*) _tdd_py_extra=1; shift ;;
             --py-default-idx | --py-default-idx=*) _tdd_py_default=1; shift ;;
             *)
@@ -450,9 +523,10 @@ _tdd_vars_unset() {
         return 0
     fi
     _tdd_cmd_check || return 1
-    _tdd_vars_check_names || return 1
-    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ "$_tdd_td" = 0 ] && [ -z "$_tdd_prefixes$_tdd_sys$_tdd_domain" ] && [ "$_tdd_py_extra" = 0 ] && [ "$_tdd_py_default" = 0 ]; then
-        _tdd_error "nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --sys NAME, --domain NAME, --py-idx and/or --py-default-idx (see --help)"
+    for _tdd_v in $(printf '%s' "$_tdd_sys"); do _tdd_vars_prefix --sys "$_tdd_v" || return 1; done
+    for _tdd_v in $(printf '%s' "$_tdd_domain"); do _tdd_vars_prefix --domain "$_tdd_v" || return 1; done
+    if [ "$_tdd_crypto" = 0 ] && [ "$_tdd_secrets" = 0 ] && [ "$_tdd_pypi_twine" = 0 ] && [ "$_tdd_td" = 0 ] && [ -z "$_tdd_prefixes$_tdd_sys$_tdd_domain$_tdd_anthropic$_tdd_openai" ] && [ "$_tdd_py_extra" = 0 ] && [ "$_tdd_py_default" = 0 ]; then
+        _tdd_error "nothing selected: --all, --crypto, --secrets, --pypi-twine, --td, --vars PREFIX, --sys NAME, --domain NAME, --anthropic, --openai, --py-idx and/or --py-default-idx (see --help)"
         return 1
     fi
     _tdd_unset_names=""
@@ -479,6 +553,8 @@ _tdd_vars_unset() {
         _tdd_vars_prefix --sys "$_tdd_v"
         _tdd_unset_names="$_tdd_unset_names $(_tdd_vars_names "^${_TDD_VARS_PREFIX}__" | tr '\n' ' ')"
     done
+    [ -n "$_tdd_anthropic" ] && _tdd_unset_names="$_tdd_unset_names $_TDD_VARS_ANTHROPIC"
+    [ -n "$_tdd_openai" ] && _tdd_unset_names="$_tdd_unset_names $_TDD_VARS_OPENAI"
     [ "$_tdd_py_extra" = 1 ] && _tdd_unset_names="$_tdd_unset_names $_TDD_VARS_PY_EXTRA $_TDD_VARS_PY_EXTRA_LEGACY $_TDD_VARS_PY_STRATEGY"
     [ "$_tdd_py_default" = 1 ] && _tdd_unset_names="$_tdd_unset_names $_TDD_VARS_PY_DEFAULT $_TDD_VARS_PY_DEFAULT_LEGACY"
     # Only what is actually set counts as unset; dedupe (--vars TD and --td overlap).
@@ -648,6 +724,9 @@ _tdd_vars_show() {
         for _tdd_p in $(printf '%s' "${_TDD_SYSTEMS:-}"); do
             _tdd_names="$_tdd_names $(_tdd_vars_names "^${_tdd_p}__" | tr '\n' ' ')"
         done
+        # What --anthropic and --openai set, while set: no prefix list names
+        # them, and a row per provider nobody asked for would be noise.
+        _tdd_names="$_tdd_names ${ANTHROPIC__API_KEY+$_TDD_VARS_ANTHROPIC} ${OPENAI__API_KEY+$_TDD_VARS_OPENAI}"
         # shellcheck disable=SC2046
         _tdd_vars_show_group Secrets secrets $(printf '%s' "$_tdd_names")
     fi
