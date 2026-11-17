@@ -51,6 +51,10 @@ A stage may carry ``_``-prefixed annotations (``_comment``, ``_copyright``), and
 an object holding only those is a comment. An object holding ``seq`` (a name or a
 list of names) is no stage: it puts the suite's lane in those sequence groups,
 beside the groups of the exclusive systems its domains are on (see ``seq``).
+An object holding ``project`` (a name) is no stage either: it names the suite's
+project, which a run then calls ``<NAME>_<project>`` (``--name``, else the
+XP_ID) instead of ``<NAME>_<suite dir>_<suite file>`` -- a demo's project read as
+what it is, ``acme_customer360``, not as the file it came from.
 Kinds may repeat, in any order the dependencies allow (a collection after the
 domains it names, a function after its collection). The older form -- one
 object with a list per kind -- is refused with what to convert it to.
@@ -852,6 +856,45 @@ def seq_of(doc, definition: pathlib.Path) -> list[str]:
     return groups
 
 
+PROJECT = "project"
+#: A suite's project name: the tail of a project name, so the same alphabet.
+_PROJECT_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+
+
+def project_of(doc, definition: pathlib.Path) -> str | None:
+    """The project name the suite declares (``{"project": "customer360"}``),
+    if it declares one."""
+    found: str | None = None
+    for i, element in enumerate(doc if isinstance(doc, list) else [], 1):
+        if not isinstance(element, dict) or PROJECT not in element:
+            continue
+        value = element[PROJECT]
+        if not isinstance(value, str) or not _PROJECT_RE.fullmatch(value):
+            state.die(
+                f"suite {definition}: stage {i}: project takes a name -- a letter, then "
+                'up to 63 letters, digits or underscores (e.g. {"project": "customer360"})'
+            )
+        if found is not None and value != found:
+            state.die(
+                f"suite {definition}: stage {i}: project names {value!r}, but {found!r} was named first"
+            )
+        found = value
+    return found
+
+
+def declared_project(definition: pathlib.Path) -> str | None:
+    """`project_of` a suite file, read as it is now; None for a suite dir or a
+    file that is not a suite (`build_instance` says why when it is read)."""
+    path = pathlib.Path(definition)
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return project_of(doc, path)
+
+
 def stages_of(doc, definition: pathlib.Path) -> list[dict]:
     """The suite's stages, in order, as ``{"kind": K, K: [...]}``."""
     if isinstance(doc, dict):
@@ -872,7 +915,7 @@ def stages_of(doc, definition: pathlib.Path) -> list[dict]:
         # `_`-prefixed keys annotate (`_comment`, `_copyright`); an object
         # holding only those is a comment.
         keys = [k for k in element if not k.startswith("_")]
-        if not keys or keys == [SEQ]:
+        if not keys or set(keys) <= {SEQ, PROJECT}:
             continue
         if len(keys) != 1 or keys[0] not in (*STAGE_KINDS, *RETIRED_KINDS):
             state.die(

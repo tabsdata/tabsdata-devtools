@@ -343,6 +343,12 @@ times the phases, `--dry-run` prints the commands.
   run of one name gets databases of its own, and its project is refused as one it does not
   hold. Not the pointer's name either (bench's `--name` is that): a pointer named N would be
   reused by the next run of N, of whatever suite.
+- **A suite may name its project**: an entry `{"project": "customer360"}` -- no stage, as `seq`
+  is none -- makes the default project `<NAME>_customer360`, NAME the run's `--name` or else its
+  XP_ID, instead of `<NAME>_<suite dir>_<suite file>`. For a demo whose project should read as
+  what it builds, not as the file it came from. Two suites naming the same project collide only
+  under the same NAME, and a project the run does not hold is refused as before. A suite dir's
+  lanes keep `<project>_<lane>`.
 
 ## Suite stages
 
