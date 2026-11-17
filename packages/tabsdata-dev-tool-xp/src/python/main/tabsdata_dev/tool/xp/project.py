@@ -15,6 +15,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import secrets
 import subprocess
 import time
@@ -32,6 +33,18 @@ BUILTIN_GROUPS = {"sources", "destinations", "default"}
 # and codes are spelled out here.
 FAILED_TRX = {"Stalled", "Unexpected"}
 _TRX_CODES = {"L": "Stalled", "U": "Unexpected"}
+#: A ``--name``: the head of a project name, which Tabsdata starts with a letter
+#: and spells in letters, digits and underscores. Short, so the suite's part fits.
+_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
+
+
+def project_name_arg(value: str) -> str:
+    """``--name``, checked as argparse parses it."""
+    if not _NAME_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(
+            f"{value!r}: a letter, then up to 31 letters, digits or underscores"
+        )
+    return value
 
 
 def trx_status(s: str) -> str:
@@ -248,12 +261,16 @@ def _reused(name: str, path: pathlib.Path, group: bool) -> bool:
 
 
 def create_suite_run(
-    suite: str, suites_dir: str | None, name: str | None
+    suite: str,
+    suites_dir: str | None,
+    name: str | None,
+    project_name: str | None = None,
 ) -> tuple[str, pathlib.Path, list[pathlib.Path] | None]:
     """The suite run `name` -- default: a new XP_ID -- for `suite`, made or, if
     it exists, reused. A suite dir is a group: an ID of its own, and one member
     per lane (``<name>_<lane>``), each a run with its own ID -- `ids.new` keeps
-    them a second apart. ``(name, path, lanes)``."""
+    them a second apart. `project_name` (``--name``) is recorded as the head of
+    its default project. ``(name, path, lanes)``."""
     path, files = suites.resolve(suite, suites.suites_dir(suites_dir))
     if name and _reused(name, path, files is not None):
         say(f"suite run '{name}' exists: reusing it, and its XP_ID")
@@ -262,7 +279,7 @@ def create_suite_run(
     name = name or run_ids[0]
     if files is None:
         inst = build_instance(name, path, *run_ids)  # validates the descriptor
-        pointers.write_instance(name, path, run_ids)
+        pointers.write_instance(name, path, run_ids, project_name)
         return name, path, None
     say(f"create-instance group '{name}' from suite dir {path} ({len(files)} lanes)")
     members = []
@@ -275,13 +292,16 @@ def create_suite_run(
         say(
             f"   {member:46} {member_ids[0]} d={len(inst.domains)} c={len(inst.collections)} f={len(inst.functions)} t={len(inst.triggers)}"
         )
-    pointers.write_group_instance(name, members, path, run_ids)
+    pointers.write_group_instance(name, members, path, run_ids, project_name)
     return name, path, files
 
 
 def cmd_create_instance(args) -> tuple[str, dict]:
     name, path, files = create_suite_run(
-        args.suite, getattr(args, "suites_dir", None), getattr(args, "suite_run", None)
+        args.suite,
+        getattr(args, "suites_dir", None),
+        getattr(args, "suite_run", None),
+        getattr(args, "name", None),
     )
     xp_id, short_id = pointers.ids_of(name) or ("", "")
     pointer = str(pointers.instance_file(name))
@@ -343,15 +363,19 @@ def cmd_destroy_instance(args) -> tuple[str, dict]:
 
 
 # -------------------------------------------------------------- project ----
-def default_project(suite_run: str) -> str:
-    """``<XP_ID>_<suite path>``: the project a suite run gets unless
-    ``--project`` names one -- a group's too, its lanes ``<that>_<lane>``."""
+def default_project(suite_run: str, project_name: str | None = None) -> str:
+    """``<NAME>_<suite path>``: the project a suite run gets unless
+    ``--project`` names one -- a group's too, its lanes ``<that>_<lane>``.
+    NAME is `project_name`, else the ``--name`` the run was made with, else its
+    XP_ID. A name is for a project people look at (``demo_revops_medallion``);
+    the domains keep the XP_ID, so two runs of one name never share a database."""
     doc = pointers.doc_of(pointers.instance_file(suite_run))
     ref = doc.get("file") or doc.get("suite")
     xp_id = (pointers.ids_of(suite_run) or ("",))[0]
     if not ref or not xp_id:
         pointers.load_instance(suite_run)  # says why
-    return f"{xp_id}_{suites.token(pathlib.Path(ref))}"
+    head = project_name or pointers.name_of(suite_run) or xp_id
+    return f"{head}_{suites.token(pathlib.Path(ref))}"
 
 
 def claim_project(project: str, suite_run: str, force: bool) -> None:

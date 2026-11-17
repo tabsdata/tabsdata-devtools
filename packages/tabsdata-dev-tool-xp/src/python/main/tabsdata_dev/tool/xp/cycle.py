@@ -220,7 +220,8 @@ def _say_ids(inst) -> None:
 
 def cmd_one_shot(args) -> None:
     """Create the suite run (--suite-run, else its XP_ID) and run its stages in
-    order (`run-suite`) on its project (--project, else <XP_ID>_<suite>), then
+    order (`run-suite`) on its project (--project, else <NAME>_<suite> with
+    --name NAME, else <XP_ID>_<suite>), then
     tear down. A FAILED run stops before teardown, leaving the setup in place
     for debugging. A comma list of selectors, or ALL, runs one such one-shot
     per selector (see `batch`)."""
@@ -228,6 +229,9 @@ def cmd_one_shot(args) -> None:
         return batch.cmd_one_shot(args)
     if getattr(args, "id_slot", None) is not None:
         ids.use_slot(args.id_slot)
+    project_name = getattr(args, "name", None)
+    if project_name and args.project:
+        state.die("--name and --project both name the project: give one")
     # Fail fast, before any pointer or domain: every lane's domains phase needs
     # the key, and it is checked first because it costs nothing.
     domains.require_crypto_key()
@@ -237,9 +241,9 @@ def cmd_one_shot(args) -> None:
     senv = state.run.secret_env
     with reporting(args, "one-shot", None, suite=suites.label(path)):
         name, path, files = project.create_suite_run(
-            args.suite, suites_dir, getattr(args, "suite_run", None)
+            args.suite, suites_dir, getattr(args, "suite_run", None), project_name
         )
-        proj = args.project or project.default_project(name)
+        proj = args.project or project.default_project(name, project_name)
         run_ids = pointers.ids_of(name) or ("", "")
         rep().target = name
         rep().note(

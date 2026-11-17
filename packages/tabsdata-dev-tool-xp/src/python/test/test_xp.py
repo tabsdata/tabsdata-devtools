@@ -181,6 +181,54 @@ def test_suite_selectors_resolve_under_a_suites_dir_or_as_paths(xp_root):
     ] == 4
 
 
+def test_a_named_one_shot_prefixes_its_project_and_keeps_the_xp_id_on_its_domains(
+    xp_root, capsys
+):
+    """`--name demo` is the project people see, `demo_<suite>`; the domains
+    stay the run's own, so a second run of the same name gets other databases."""
+    rc = _run(
+        ["one-shot", "--suite", "demo/one", *_suites_dir(xp_root)]
+        + ["--name", "demo", "--dry-run"]
+    )
+    out, err = capsys.readouterr()
+    assert rc == 0, err
+    lines = [line for line in out.splitlines() if line.startswith("tdd ")]
+    assert "tdd tdk project create --name demo_demo_one" in "\n".join(lines)
+    assert lines[0].startswith(f"tdd domain create --domain {XP_ID}_fs ")
+
+
+def test_a_suite_run_made_with_a_name_keeps_it_for_its_default_project(xp_root):
+    from tabsdata_dev.tool.xp import pointers, project
+
+    one = xp_root / "suites" / "demo" / "one.json"
+    pointers.write_instance("named", one, (XP_ID, XP_SHORT), "demo")
+    pointers.write_instance("plain", one, (XP_ID, XP_SHORT))
+    assert pointers.name_of("named") == "demo" and pointers.name_of("plain") is None
+    assert project.default_project("named") == "demo_demo_one"
+    assert project.default_project("plain") == f"{XP_ID}_demo_one"
+    # a name given now, to a run reused, wins over the one it was made with
+    assert project.default_project("named", "show") == "show_demo_one"
+
+
+@pytest.mark.parametrize("name", ["9demo", "de-mo", "x" * 33, ""])
+def test_a_name_that_cannot_head_a_project_is_refused(xp_root, capsys, name):
+    rc = _run(
+        ["one-shot", "--suite", "demo/one", *_suites_dir(xp_root)]
+        + ["--name", name, "--dry-run"]
+    )
+    assert rc == 1
+    assert "argument --name" in capsys.readouterr().err
+
+
+def test_a_name_and_a_project_together_are_refused(xp_root, capsys):
+    rc = _run(
+        ["one-shot", "--suite", "demo/one", *_suites_dir(xp_root)]
+        + ["--name", "demo", "--project", "p", "--dry-run"]
+    )
+    assert rc == 1
+    assert "--name and --project both name the project" in capsys.readouterr().err
+
+
 def test_pointers_live_under_the_tdd_data_dir(xp_root, tmp_path):
     from tabsdata_dev.tool.xp import pointers, suites
 
@@ -3345,6 +3393,25 @@ def test_one_shot_list_reports_failures_and_fail_fast_starts_no_more(
     assert rc == 1
     assert "not run after the failure: other" in seen.err
     assert "[other] ran" not in seen.out
+
+
+def test_one_shot_list_hands_its_name_to_every_child(
+    xp_root, monkeypatch, capsys, resource_folder
+):
+    """Each child's project is <name>_<its suite>, so one name serves them all."""
+    _fake_one_shots(monkeypatch, resource_folder)
+    _second_suite_dir(xp_root)
+    rc = _run(
+        ["one-shot", "--suite", "demo,other", *_suites_dir(xp_root), "--name", "demo"]
+    )
+    seen = capsys.readouterr()
+    assert rc == 0, seen.err
+    assert "[demo] ran one-shot --suite demo --id-slot 0" in seen.out
+    assert all(
+        "--name demo" in line
+        for line in seen.out.splitlines()
+        if " ran one-shot" in line
+    )
 
 
 def test_one_shot_list_refuses_a_shared_run_and_unknown_selectors_up_front(

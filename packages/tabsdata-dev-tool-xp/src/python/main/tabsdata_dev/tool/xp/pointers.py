@@ -9,7 +9,10 @@ for a definition file ``{"file": "/abs/path.json", "xp_id", "xp_short_id"}``
 member pointer per lane (``i-<R>_<name>``, each a run with IDs of its own)
 plus a GROUP pointer ``{"group": [members], "suite": "/abs/dir", "xp_id",
 "xp_short_id"}``. R defaults to the run's XP_ID, so a suite run is always a
-file holding its XP_ID. ``create-project`` records ``p-<P>`` as
+file holding its XP_ID. A run made with ``--name N`` also holds
+``"name": N``, the prefix of its default project (``<N>_<suite>``, not
+``<XP_ID>_<suite>``), so every later command finds the same project.
+``create-project`` records ``p-<P>`` as
 ``{"instance": "<R>"}`` (or ``{"group": [members]}``), so the later commands
 need only ``--project``.
 """
@@ -42,25 +45,54 @@ def _write(path: pathlib.Path, doc: dict) -> None:
     path.write_text(json.dumps(doc) + "\n", encoding="utf-8")
 
 
-def write_instance(name: str, definition: pathlib.Path, ids_: tuple[str, str]) -> None:
+def _named(doc: dict, project_name: str | None) -> dict:
+    return {**doc, "name": project_name} if project_name else doc
+
+
+def write_instance(
+    name: str,
+    definition: pathlib.Path,
+    ids_: tuple[str, str],
+    project_name: str | None = None,
+) -> None:
     _write(
         instance_file(name),
-        {"file": str(definition.resolve()), "xp_id": ids_[0], "xp_short_id": ids_[1]},
+        _named(
+            {
+                "file": str(definition.resolve()),
+                "xp_id": ids_[0],
+                "xp_short_id": ids_[1],
+            },
+            project_name,
+        ),
     )
 
 
 def write_group_instance(
-    name: str, members: list[str], suite_dir: pathlib.Path, ids_: tuple[str, str]
+    name: str,
+    members: list[str],
+    suite_dir: pathlib.Path,
+    ids_: tuple[str, str],
+    project_name: str | None = None,
 ) -> None:
     _write(
         instance_file(name),
-        {
-            "group": members,
-            "suite": str(suite_dir.resolve()),
-            "xp_id": ids_[0],
-            "xp_short_id": ids_[1],
-        },
+        _named(
+            {
+                "group": members,
+                "suite": str(suite_dir.resolve()),
+                "xp_id": ids_[0],
+                "xp_short_id": ids_[1],
+            },
+            project_name,
+        ),
     )
+
+
+def name_of(name: str) -> str | None:
+    """The ``--name`` a suite run was made with, if any: its projects' prefix."""
+    value = doc_of(instance_file(name)).get("name")
+    return str(value) if value else None
 
 
 def ids_of(name: str) -> tuple[str, str] | None:

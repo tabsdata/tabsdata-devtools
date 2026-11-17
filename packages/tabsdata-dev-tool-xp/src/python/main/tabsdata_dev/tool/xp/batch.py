@@ -65,6 +65,8 @@ def _passthrough(args: argparse.Namespace) -> list[str]:
         ("--tags", getattr(args, "tags", None)),
         ("--skip-tags", getattr(args, "skip_tags", None)),
         ("--profile", getattr(args, "profile", None)),
+        # each selector's project is <NAME>_<its suite>, so one name serves all
+        ("--name", getattr(args, "name", None)),
     ):
         if value:
             words += [flag, value]
