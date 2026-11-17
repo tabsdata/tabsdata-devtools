@@ -655,6 +655,17 @@ function common_resolve_uv_index {
     $url
 }
 
+# common_cloud_connectors TD_VERSION -- the cloud-connectors selectors a script's
+# DEFAULT suites take for that tabsdata: the dir, or before 2.4.0, which has no
+# AWS Glue connector, the suites it held before awsglue (see _common.sh).
+function common_cloud_connectors {
+    param([string]$Version)
+    if ($Version -match '^(1\.|2\.0\.|2\.1\.|2\.2\.|2\.3\.)') {
+        return 'cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake'
+    }
+    'cloud-connectors'
+}
+
 # common_xp_expand_all -- `--xp-suites ALL` becomes the suite dirs `tdd xp
 # list-suites` reports, in SUITE_LIST and STAGE_NAMES (see _common.sh).
 function common_xp_expand_all {
