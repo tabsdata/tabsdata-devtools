@@ -100,6 +100,12 @@ LANES = {
         module="tabsdatak.conn.bigquery", dest="BigQueryDest", system="bigquery",
         conn="bigquery_bulk_out", quote="`", reqs=["google-cloud-bigquery==3.44.0"],
     ),
+    # A bare name is completed from the connection's database, the domain's Glue
+    # database; the check reads the Iceberg tables with the connector's pyiceberg.
+    "awsglue": dict(
+        module="tabsdatak.conn.awsglue", dest="AwsGlueDest", system="awsglue",
+        conn="awsglue_out", reqs=["pyiceberg[glue,pyarrow]==0.12.0"],
+    ),
 }
 
 
