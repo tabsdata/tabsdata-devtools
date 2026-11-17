@@ -51,6 +51,11 @@ def run(ctx: cli.Context) -> int:
         raise TdxError(f"domain '{domain}' already exists (use {constants.OPT_FORCE})")
 
     sysobj = ctx.system
+    if not getattr(sysobj, "supports_domains", True):
+        raise TdxError(
+            f"system '{sys_name}' is {sysobj.label}, which holds no domains: "
+            f"use the system itself"
+        )
     if a.dry_run:
         console.out(f"would create domain '{domain}' in system '{sys_name}'")
         return 0

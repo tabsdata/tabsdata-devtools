@@ -34,6 +34,9 @@ slot after it. A test checks this table against the registry; a new or moved sys
 `tdd system create --ports P,P,...` pins the ports instead; they are used in order, and the slot
 is consulted once they run out. Backends that need no ports never ask.
 
+The cloud admin types (`adminaws`, `adminazure`, `admingcp`) take no slot at all: they hold no
+domains and nothing of theirs listens (`systems.NO_SLOT`).
+
 | system | slot | |
 |---|---|---|
 | `mysql` | 20000-20099 | container |

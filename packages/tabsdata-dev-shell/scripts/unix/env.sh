@@ -136,7 +136,7 @@ options:
   --domain NAME  domain NAME's descriptor the same way, from `tdd domain info --domain NAME` (repeatable)
   --py-idx URL  the extra Python package index: UV_INDEX and PIP_EXTRA_INDEX_URL, plus UV_INDEX_STRATEGY=unsafe-best-match so uv considers it. URL is a URL, or @dev for the development index (https://d3mm0r95u5i3hf.cloudfront.net/simple/), @dev:NAME for namespace NAME on it (https://d3mm0r95u5i3hf.cloudfront.net/NAME/, what tdd pypi push --at NAME publishes), @local[::PORT][:NAME] for tdd pypi serve on this machine (http://localhost:PORT/NAME/, PORT 8000 and NAME simple unless given) or @prod for the published one (https://pypi.tabsdata.com/simple/)
   --py-default-idx URL  the default Python package index: UV_DEFAULT_INDEX and PIP_INDEX_URL. Takes @dev, @dev:NAME, @local[::PORT][:NAME] and @prod too
-  --vault 1p:VAULT  the vault to read from, as a provider ref (1p is the only provider today). Defaults: --crypto and --pypi-twine 1p:Employee, --secrets 1p:dev_xp
+  --vault 1p:VAULT  the vault to read from, as a provider ref (1p is the only provider today), or an alias: @dev (1p:dev_xp) or @admin (1p:dev_admin_cloud, the cloud admin systems' items). Defaults: --crypto and --pypi-twine 1p:Employee, --secrets 1p:dev_xp
   --item ITEM  --crypto: the item in the vault (default: DevSecrets)
   --field FIELD  --crypto: the field of that item (default: TD_BACKENDS_CRYPTO_KEY)
   --value VALUE  --crypto: this value IS the key (at least 12 characters); nothing is read from 1Password and the variable is replaced whether or not it is set. Not with --vault, --item or --field
@@ -326,10 +326,11 @@ _tdd_vars_set() {
     fi
     if [ -n "$_tdd_vault" ]; then
         # One form for both selections: a provider ref, which is what
-        # `_1p fetch` takes for each. 1p is the only provider.
+        # `_1p fetch` takes for each (1p is the only provider), or an alias,
+        # which `_1p` resolves -- it holds what each stands for.
         case "$_tdd_vault" in
-            1p:?*) ;;
-            *) _tdd_error "--vault takes a vault as a provider ref, 1p:NAME (got: $_tdd_vault)"; return 1 ;;
+            1p:?* | @dev | @admin) ;;
+            *) _tdd_error "--vault takes a vault as a provider ref, 1p:NAME, or an alias, @dev or @admin (got: $_tdd_vault)"; return 1 ;;
         esac
     fi
     if [ -n "$_tdd_value" ]; then

@@ -25,6 +25,12 @@ crypto key, the 1Password secrets, tabsdata's `TD_*` settings and the Python ind
   so this half only applies lines. Unlike `--crypto` it is fetched every time: nothing else in
   tdd needs the variables, so there is no "already set" to save a trip for. `unset --pypi-twine`
   removes both; `show` lists them in the PyPi group, the password masked by name.
+- `--vault` takes the aliases `@dev` (`1p:dev_xp`) and `@admin` (`1p:dev_admin_cloud`, the cloud
+  admin systems' items: `set --secrets --vault @admin` feeds their create). `_1p` holds what each
+  stands for and resolves it; this half only accepts the two names and passes them on, so the
+  mapping is in one place (a test holds the names in step). In PowerShell an alias must be
+  quoted -- a bare `@admin` is splatting and arrives empty -- and the error says so. An alias is
+  never a default: `--secrets` alone still reads `1p:dev_xp`.
 - `--vault` is one form for every selection, the provider ref `1p:NAME`, and the defaults are **literals**:
   no `ONE_PASSWORD_*` variable decides which vault a key comes from. `_1p fetch` takes the ref
   as it is, for both.

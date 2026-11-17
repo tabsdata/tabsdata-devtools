@@ -35,6 +35,7 @@ class CredentialAccount:
     env_prefix: str = ""
     cred_keys: tuple[str, ...] = ()  # e.g. ("API_KEY",)
     public_creds: frozenset[str] = frozenset()  # cred_keys that aren't secret
+    optional_creds: frozenset[str] = frozenset()  # cred_keys a create may leave blank
 
     def options(self) -> tuple[options.Option, ...]:
         return tuple(
@@ -44,6 +45,7 @@ class CredentialAccount:
                 options.ENV,
                 f"env ${self.env_prefix}__{key}",
                 secret=key not in self.public_creds,
+                required=key not in self.optional_creds,
             )
             for key in self.cred_keys
         )
@@ -57,7 +59,11 @@ class CredentialAccount:
         return self._creds_present(meta, f"{self.label} account")
 
     def _creds_present(self, meta: dict[str, str], what: str) -> tuple[bool, str]:
-        missing = [k for k in self.cred_keys if not meta.get(k)]
+        missing = [
+            k
+            for k in self.cred_keys
+            if k not in self.optional_creds and not meta.get(k)
+        ]
         if missing:
             return False, f"{what}: missing credentials {', '.join(missing)}"
         return True, f"{what}: credentials present"

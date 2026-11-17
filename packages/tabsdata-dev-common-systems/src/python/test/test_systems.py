@@ -145,7 +145,8 @@ def test_every_system_type_owns_a_disjoint_port_slot_documented_in_docs_ports_md
     )
 
     order = systems.slot_order()
-    assert sorted(order) == systems.all_slugs()
+    # every type but those that take no slot (NO_SLOT: no domains, nothing listens)
+    assert sorted(order) == sorted(set(systems.all_slugs()) - systems.NO_SLOT)
     slots = [system_port_range(s) for s in order]
     assert all(hi - lo + 1 == constants.PORTS_PER_SYSTEM for lo, hi in slots)
     assert slots[0][0] == constants.PORT_BASE and slots[-1][1] < constants.PORTS_CEILING

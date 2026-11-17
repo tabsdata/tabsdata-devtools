@@ -21,6 +21,11 @@ What tdd fetches from and pushes to 1Password:
   file over, loads it into the PowerShell 7 session (`. .\secrets.ps1`) and deletes it: it holds
   the values in clear. The values are PowerShell single-quoted strings, so nothing in them expands
   and a PEM keeps its lines; `op` is optional everywhere, and a read without it says this.
+- **Vault aliases** (`VAULT_ALIASES`): `@dev` is `1p:dev_xp`, `@admin` is `1p:dev_admin_cloud`, the
+  vault of the cloud admin systems' items. Taken wherever a vault is -- `--crypto`, `--secrets`,
+  `--pypi-twine`, `push --vault` -- and resolved here, first; `tdd env set --vault` passes them on
+  as they are, so the mapping lives in one place. An unknown `@name` is refused, naming the
+  known ones. Aliases are not defaults: `--secrets` alone still reads `1p:dev_xp`.
 - `tdd _1p push --vault 1p:VAULT --entry PATH|-`: file one item in a vault, replacing what is
   filed under its title -- the item `tdd system 1p-template` or `tdd system info --format 1p`
   writes, or a whole `op item get --format=json`.
