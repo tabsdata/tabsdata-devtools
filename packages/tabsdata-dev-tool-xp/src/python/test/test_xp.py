@@ -758,21 +758,45 @@ def test_a_plan_name_fits_tabsdatas_hundred_characters():
     assert a != b, "two truncated plans must not collide"
 
 
+# tdk before 2.4 lists the rows with a status code; 2.4 lists a page of them
+# with the status's name and no code.
+_TRX_LISTINGS = {
+    "codes": (
+        [
+            {"id": "tx-1", "status": "L", "collection": "ch_s3"},
+            {"id": "tx-2", "status": "Published", "collection": "ok"},
+        ],
+        lambda rows: rows,
+    ),
+    "tdk-2.4": (
+        [
+            {"id": "tx-1", "status_name": "Stalled", "collection": "ch_s3"},
+            {"id": "tx-2", "status_name": "Committed", "collection": "ok"},
+        ],
+        lambda rows: {
+            "items": rows,
+            "truncated": False,
+            "next": None,
+            "order": "id asc",
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("listing", list(_TRX_LISTINGS))
 def test_a_failed_transaction_leaves_its_worker_logs_in_the_scratch_dir(
-    xp_root, monkeypatch, capsys
+    xp_root, monkeypatch, capsys, listing
 ):
     """The instance is torn down right after a failed run, so the monitor saves
     every worker's log while the server still has them -- one fetch per worker,
     never `trx logs`, which prompts when several ran. A fetch that fails is
-    named, and the failed transactions stay the error."""
+    named, and the failed transactions stay the error -- whichever shape tdk
+    lists them in."""
     import subprocess
 
     from tabsdata_dev.tool.xp import shell
 
-    trx = [
-        {"id": "tx-1", "status": "L", "collection": "ch_s3"},
-        {"id": "tx-2", "status": "Published", "collection": "ok"},
-    ]
+    trx, page = _TRX_LISTINGS[listing]
     workers = {"tx-1": [{"id": "w-a", "status": "Failed"}, {"id": "w-b"}]}
     calls = []
 
@@ -781,9 +805,9 @@ def test_a_failed_transaction_leaves_its_worker_logs_in_the_scratch_dir(
         calls.append(args)
         out, rc = "", 0
         if args[:2] == ["trx", "list"] and "--monitor" not in args:
-            out = json.dumps(trx)
+            out = json.dumps(page(trx))
         elif args[:2] == ["worker", "list"]:
-            out = json.dumps(workers[args[args.index("--trx") + 1]])
+            out = json.dumps(page(workers[args[args.index("--trx") + 1]]))
         elif args[:2] == ["worker", "logs"]:
             wid = args[args.index("--worker") + 1]
             if wid == "w-b":
@@ -944,6 +968,53 @@ def _fake_tdk(monkeypatch, replies):
         shell, "time", types.SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)
     )
     return sent
+
+
+def test_a_tdk_listing_is_every_page_of_its_rows(xp_root, monkeypatch):
+    """tdk 2.4 answers a list command with a page -- items and the cursor of
+    the next -- where earlier tdks answered the rows. xp reads them all, by the
+    cursor, and still takes the older bare list; a page it cannot read makes
+    the listing unreadable rather than short."""
+    import json
+    import subprocess
+
+    from tabsdata_dev.tool.xp import shell
+
+    pages = {
+        None: {
+            "items": [{"name": "a"}, {"name": "b"}],
+            "truncated": True,
+            "next": "c2",
+        },
+        "c2": {"items": [{"name": "c"}], "truncated": False, "next": None},
+    }
+    sent = []
+
+    def fake(argv, check, stdin_text=None, env=None, timeout=None):
+        cursor = argv[argv.index("--cursor") + 1] if "--cursor" in argv else None
+        sent.append(cursor)
+        if cursor not in pages:
+            return subprocess.CompletedProcess(argv, 1, "", "boom: no such cursor")
+        return subprocess.CompletedProcess(argv, 0, json.dumps(pages[cursor]), "")
+
+    monkeypatch.setattr(shell, "run_cmd", fake)
+    assert shell.tdk(["project", "list"]) == [
+        {"name": "a"},
+        {"name": "b"},
+        {"name": "c"},
+    ]
+    assert sent == [None, "c2"]
+    assert shell.project_exists("c") and not shell.project_exists("d")
+    assert shell.tdk_read(["project", "list"]) == (
+        [{"name": "a"}, {"name": "b"}, {"name": "c"}],
+        "",
+    )
+    pages["c2"]["next"] = "gone"
+    assert shell.tdk(["project", "list"]) is None
+    rows, why = shell.tdk_read(["project", "list"])
+    assert rows is None and "boom" in why
+    pages[None] = [{"name": "old"}]  # a tdk before 2.4: the rows themselves
+    assert shell.tdk(["project", "list"]) == [{"name": "old"}]
 
 
 def test_a_tdk_call_that_could_not_connect_is_sent_again(xp_root, monkeypatch):

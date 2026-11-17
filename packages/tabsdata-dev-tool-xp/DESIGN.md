@@ -207,6 +207,15 @@ times the phases, `--dry-run` prints the commands.
   `{"monitor": true}` -- a watch with no end, which is what a hung run looks like -- is refused;
   a suite with no monitor stage does not monitor. `run-triggers` (it was `run-project`) fires the
   triggers and nothing else.
+- **A tdk listing is read whole** (`shell._every_page`). tdk 2.4 answers a list command with a
+  page, `{"items", "truncated", "next", "order"}`, 100 rows by default, where earlier tdks
+  answered the rows; every JSON read unwraps it and follows `--cursor` to the last page, so a
+  caller gets the rows as before and all of them (a failed transaction past the first hundred
+  still fails the run). A page that cannot be read makes the listing unreadable, never short.
+  Found when every 2.4 run failed at once in `project_exists`, iterating the page's keys. 2.4
+  also lists a transaction's or worker's status by name (`status_name`: `Stalled`) and no
+  longer by code (`status`: `L`); `project.trx_state` reads either, or no 2.4 transaction
+  would ever have counted as failed.
 - `--secret-env` names the variable holding the domain crypto key (default `_TDD_CRYPTO_KEY`)
   and maps it into that name for the `tdd domain` children. In a connection template
   `$secret:D<n>__KEY` resolves from the backing domain's descriptor (the environment as a

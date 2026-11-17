@@ -294,13 +294,7 @@ def _await_lane(proj: str) -> tuple[float, int, int]:
     t0 = time.perf_counter()
     r = shell.run_cmd(argv, check=False)
     trx = shell.tdk(["trx", "list", "--proj", proj], check=False) or []
-    failed_n = len(
-        [
-            t
-            for t in trx
-            if project.trx_status(str(t.get("status", ""))) in project.FAILED_TRX
-        ]
-    )
+    failed_n = len([t for t in trx if project.trx_state(t) in project.FAILED_TRX])
     if r.returncode != 0:
         failed_n = max(1, failed_n)  # an unwatched lane is never a success
     return round(time.perf_counter() - t0, 2), len(trx), failed_n
