@@ -141,7 +141,7 @@ options:
   --help, -h          this help
 
 The drivers added to the instance's fn and ag venvs (tdkserver venv update):
-  pymysql==1.2.3  psycopg2-binary==2.9.12  oracledb==3.2.0
+  psycopg2-binary==2.9.12  oracledb==3.2.0
 
 Worker logs: the run gives the apiserver the managed identity td-<namespace>-apiserver
 in the cluster's resource group, its federated credential and a Log Analytics Data
@@ -193,8 +193,7 @@ LOG=""
 PROFILE=""               # --profile: defaults to $BASE once --name is known
 VERBOSE=0
 TDD_DIR_OPT="${TDD_DIR:-$HOME/.tdd}"
-REQUIREMENTS="pymysql==1.2.3
-psycopg2-binary==2.9.12
+REQUIREMENTS="psycopg2-binary==2.9.12
 oracledb==3.2.0"
 
 while [ $# -gt 0 ]; do
