@@ -3,7 +3,9 @@
 #
 
 # Connection template for: salesforce-sosql-in (src)
-# Secret values use the 'secret:' prefix, or '$secret:<ENV_VAR>' to read the value from an environment variable.
+# Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').
+# The salesforce domain (system type 'salesforce') exports USERNAME / PASSWORD / TOKEN / URL
+# (from the SALESFORCE__* env the system is configured with).
 # A '$secret:' value is resolved on the client when the source/destination is created or updated with this connection.
 # NOTE: salesforce-report-in and salesforce-sosql-in share the same connection schema (SalesforceSrcConn);
 #       they differ only in how the source function queries the data, not in the connection.
@@ -16,10 +18,10 @@ spec:
     apiVersion: '1.0'
     type: tabsdatak.conn.salesforce:SalesforceTokenCredentials
     spec:
-      username: '$secret:SALESFORCE__USERNAME'
-      password: '$secret:SALESFORCE__PASSWORD'
-      security_token: '$secret:SALESFORCE__TOKEN'
-  instance_url: '$secret:SALESFORCE__URL'
+      username: '$secret:D0__USERNAME'
+      password: '$secret:D0__PASSWORD'
+      security_token: '$secret:D0__TOKEN'
+  instance_url: '$secret:D0__URL'
   # category  (optional, default: none)
   # category: '<value>'
   # objects  (optional, default: none) -- a list
