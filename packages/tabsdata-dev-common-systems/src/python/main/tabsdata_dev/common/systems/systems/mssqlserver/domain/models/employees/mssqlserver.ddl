@@ -26,8 +26,8 @@ CREATE TABLE dept_emp (
 CREATE INDEX ix_empde_dept ON dept_emp (dept_no);
 
 CREATE TABLE dept_manager (
-    emp_no          INT             NOT NULL REFERENCES employees   (emp_no),
-    dept_no         CHAR(4)         NOT NULL REFERENCES departments (dept_no),
+    emp_no          INT             NOT NULL REFERENCES employees   (emp_no)  ON DELETE CASCADE,
+    dept_no         CHAR(4)         NOT NULL REFERENCES departments (dept_no) ON DELETE CASCADE,
     from_date       DATE            NOT NULL,
     to_date         DATE            NOT NULL,
     PRIMARY KEY (emp_no, dept_no)
@@ -35,7 +35,7 @@ CREATE TABLE dept_manager (
 CREATE INDEX ix_empdm_dept ON dept_manager (dept_no);
 
 CREATE TABLE titles (
-    emp_no          INT             NOT NULL REFERENCES employees (emp_no),
+    emp_no          INT             NOT NULL REFERENCES employees (emp_no) ON DELETE CASCADE,
     title           VARCHAR(50)     NOT NULL,
     from_date       DATE            NOT NULL,
     to_date         DATE,
@@ -43,7 +43,7 @@ CREATE TABLE titles (
 );
 
 CREATE TABLE salaries (
-    emp_no          INT             NOT NULL REFERENCES employees (emp_no),
+    emp_no          INT             NOT NULL REFERENCES employees (emp_no) ON DELETE CASCADE,
     salary          INT             NOT NULL,
     from_date       DATE            NOT NULL,
     to_date         DATE            NOT NULL,
