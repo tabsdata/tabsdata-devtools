@@ -892,15 +892,15 @@ def _wait_sentinel(project: str, s: Sentinel) -> None:
                     unreadable.pop(vid, None)
                     continue
             sql = _key_sql(s.table, column, keys)
-            rows, why = shell.tdk_read(
+            answer, why = shell.tdk_read(
                 ["table", "data", *where, "--version", vid, "--sql", sql, "--len", "1"]
             )
-            if rows is None:
+            if answer is None:
                 unreadable[vid] = why
                 continue
             read.add(vid)
             unreadable.pop(vid, None)
-            if rows:
+            if _data_rows(answer):
                 rep().log(
                     f"sentinel {s.wait_for_key!r} found in {s.table} version {vid}"
                 )
@@ -935,6 +935,16 @@ def _write_probe(project: str, s: Sentinel) -> None:
     shell.domain(args)
     keys.append(key)
     rep().log(f"probe {key!r} written to {s.probe.domain}")
+
+
+def _data_rows(answer: object) -> list:
+    """The rows of a `table data` answer. tdk 2.4 answers an object --
+    ``{"columns", "rows", "row_count", ...}`` -- where earlier tdks answered
+    the rows themselves; the object itself is never empty, so testing it for
+    truth would find every key in the first version read."""
+    if isinstance(answer, dict):
+        return list(answer.get("rows") or [])
+    return list(answer or [])
 
 
 def _key_sql(table: str, column: str, keys: list[str]) -> str:
