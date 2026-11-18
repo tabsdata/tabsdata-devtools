@@ -2247,7 +2247,10 @@ def _fake_sentinel_tdk(
                 {"name": column, "type": "String"},
                 {"name": "ts", "type": "Datetime"},
             ], ""
-        return ([{column: "k"}] if vid in found_in else []), ""
+        # as tdk 2.4 answers `table data`: an object, never empty itself
+        rows = [{column: "k"}] if vid in found_in else []
+        return {"columns": [{"name": column}], "rows": rows,
+                "row_count": len(rows), "truncated": False}, ""
 
     monkeypatch.setattr(shell, "tdk", tdk)
     monkeypatch.setattr(shell, "tdk_read", tdk_read)
@@ -2282,6 +2285,38 @@ def test_a_sentinel_reads_every_version_once_until_one_holds_the_key(
         "WHERE \"sentinel_key\" = 'it''s'"
     )
     assert [c[:2] for c in calls if c[0] == "schema"] == [("schema", "v1")]  # once
+
+
+def test_a_sentinel_is_not_found_in_a_tdk_24_answer_without_rows(
+    xp_root, monkeypatch
+):
+    """tdk 2.4 answers `table data` with an object that is never empty; a
+    version without the key answers ``"rows": []`` and must not open the
+    latch. Before the fix, the after-changes sentinel of a CDC suite passed on
+    the version holding only after-load."""
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.tool.xp import project, state
+    from tabsdata_dev.tool.xp.models import Sentinel
+
+    state.bind(render.Renderer(state.TOOL), argparse_ns())
+    calls = _fake_sentinel_tdk(
+        monkeypatch,
+        [[{"id": "v1"}], [{"id": "v1"}, {"id": "v2"}]],
+        found_in={"v2"},
+    )
+    s = Sentinel(collection="c", table="t", wait_for_key="after-changes", time_out="1m")
+    project.wait_sentinels("p", [s])
+    assert [vid for verb, vid, _ in calls if verb == "data"] == ["v1", "v2"]
+
+
+def test_a_sentinel_still_reads_a_bare_rows_answer():
+    """Earlier tdks answered `table data` with the rows themselves."""
+    from tabsdata_dev.tool.xp import project
+
+    assert project._data_rows([]) == []
+    assert project._data_rows([{"k": 1}]) == [{"k": 1}]
+    assert project._data_rows({"columns": [], "rows": []}) == []
+    assert project._data_rows({"rows": [{"k": 1}]}) == [{"k": 1}]
 
 
 def test_a_sentinel_reads_the_key_column_as_the_database_spells_it(
