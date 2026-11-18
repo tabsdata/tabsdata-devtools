@@ -6,7 +6,8 @@ CREATE TABLE customers (
     customer_id             BIGINT          NOT NULL IDENTITY(1,1) PRIMARY KEY,
     external_id             VARCHAR(36)     NOT NULL UNIQUE
                                             DEFAULT CONVERT(VARCHAR(36), NEWID()),
-    salesforce_account_id   VARCHAR(18)     UNIQUE,
+    -- Unique when set: a filtered index below, as MSSQL UNIQUE allows one NULL.
+    salesforce_account_id   VARCHAR(18),
     name                    VARCHAR(255)    NOT NULL,
     email                   VARCHAR(320),
     phone                   VARCHAR(64),
@@ -17,6 +18,8 @@ CREATE TABLE customers (
     updated_at              DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME()
 );
 CREATE INDEX ix_customers_name ON customers (name);
+CREATE UNIQUE INDEX ux_customers_sf_account ON customers (salesforce_account_id)
+    WHERE salesforce_account_id IS NOT NULL;
 
 CREATE TABLE payment_methods (
     payment_method_id   BIGINT          NOT NULL IDENTITY(1,1) PRIMARY KEY,

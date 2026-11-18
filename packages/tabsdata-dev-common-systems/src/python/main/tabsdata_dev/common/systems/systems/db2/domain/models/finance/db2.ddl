@@ -10,9 +10,10 @@ CREATE TABLE customers (
                                             GENERATED ALWAYS AS IDENTITY (START WITH 1, INCREMENT BY 1)
                                             PRIMARY KEY,
     -- Db2 has no built-in UUID; the data generator doesn't populate
-    -- external_id, so it's nullable here (still UNIQUE, NULLs distinct).
-    external_id             VARCHAR(36)     UNIQUE,
-    salesforce_account_id   VARCHAR(18)     UNIQUE,
+    -- external_id, so it's nullable here. A UNIQUE constraint needs NOT NULL
+    -- on Db2 (SQL0542N): uniqueness is a unique index after the table.
+    external_id             VARCHAR(36),
+    salesforce_account_id   VARCHAR(18),
     name                    VARCHAR(255)    NOT NULL,
     email                   VARCHAR(320),
     phone                   VARCHAR(64),
@@ -24,6 +25,8 @@ CREATE TABLE customers (
     updated_at              TIMESTAMP       NOT NULL DEFAULT CURRENT TIMESTAMP
 );
 CREATE INDEX ix_customers_name ON customers (name);
+CREATE UNIQUE INDEX ux_customers_external_id ON customers (external_id) EXCLUDE NULL KEYS;
+CREATE UNIQUE INDEX ux_customers_sf_account  ON customers (salesforce_account_id) EXCLUDE NULL KEYS;
 
 CREATE TABLE payment_methods (
     payment_method_id   BIGINT          NOT NULL
@@ -84,7 +87,7 @@ CREATE TABLE customer_subscriptions (
     subscription_id         BIGINT          NOT NULL
                                             GENERATED ALWAYS AS IDENTITY (START WITH 1, INCREMENT BY 1)
                                             PRIMARY KEY,
-    external_id             VARCHAR(36)     UNIQUE,    -- nullable on Db2 (no UUID default)
+    external_id             VARCHAR(36),    -- nullable on Db2 (no UUID default); unique index below
     customer_id             BIGINT          NOT NULL REFERENCES customers (customer_id),
     plan_id                 BIGINT          NOT NULL REFERENCES subscription_plans (plan_id),
     price_id                BIGINT          NOT NULL REFERENCES subscription_plan_prices (price_id),
@@ -119,8 +122,8 @@ CREATE TABLE customer_subscriptions (
     updated_at              TIMESTAMP       NOT NULL DEFAULT CURRENT TIMESTAMP,
     version                 INTEGER         NOT NULL DEFAULT 1,
 
-    -- Db2 unique indexes treat NULLs as distinct, so the CASE → NULL trick
-    -- gives partial-uniqueness semantics directly.
+    -- A unique index with EXCLUDE NULL KEYS skips NULLs, so the CASE → NULL
+    -- trick gives partial-uniqueness semantics.
     active_key              VARCHAR(64)     GENERATED ALWAYS AS (
                                 CASE WHEN status IN ('TRIALING','ACTIVE','PAST_DUE','PAUSED')
                                      THEN VARCHAR(customer_id) || '/' || VARCHAR(plan_id)
@@ -131,7 +134,8 @@ CREATE TABLE customer_subscriptions (
     CHECK (trial_end IS NULL OR trial_start IS NULL OR trial_end >= trial_start),
     CHECK (ended_at IS NULL OR ended_at >= started_at)
 );
-CREATE UNIQUE INDEX ux_cust_sub_active        ON customer_subscriptions (active_key);
+CREATE UNIQUE INDEX ux_cust_sub_active        ON customer_subscriptions (active_key) EXCLUDE NULL KEYS;
+CREATE UNIQUE INDEX ux_cust_sub_external_id   ON customer_subscriptions (external_id) EXCLUDE NULL KEYS;
 CREATE INDEX        ix_cust_sub_customer     ON customer_subscriptions (customer_id);
 CREATE INDEX        ix_cust_sub_status       ON customer_subscriptions (status);
 CREATE INDEX        ix_cust_sub_next_billing ON customer_subscriptions (status, next_billing_at);
