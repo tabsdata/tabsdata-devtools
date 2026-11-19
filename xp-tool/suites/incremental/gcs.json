@@ -1,0 +1,512 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "The file sources' `incremental` setting (default True) over two runs, on GCSSrc. It says what a run that takes no file hands the function for a path: True, one empty frame with the columns of the last run that had data, or nothing when no run has had data yet; False, nothing, ever. Eight publishers in functions/incremental_gcs.py, <scenario>_<mode>: scenario nn (no file, then no file), nf (no file, then a file), fn (a file, then no new file), ff (a file, then a new file); mode inc (incremental=True) and rep (False). All read parquet/accounts_*.parquet of a gcs domain holding the employeescdc model and NO data, from one initial_last_modified, so a run takes only files newer than the ones its publisher read. The actions stage is the timeline: trigger nn and nf on the empty prefix, nn again, stage a file (`tdd domain create-data`, the seed), trigger nf, fn and ff, fn again, stage a second one (`tdd domain modify-data --entity accounts --ops Insert --sets 7`), trigger ff -- every publisher exactly twice, each trigger waited for. Each publisher writes <name>_data (the frames concatenated, None when there is none) and <name>_seen (one row a run: the frames it was handed and their columns); scripts/verify_incremental.py reads both from Tabsdata and fails unless every run was handed, and left in its table, what the setting documents. Run: `tdd xp one-shot --suite incremental/gcs`."
+  },
+  {
+    "domains": [
+      {
+        "name": "${xp:name(files)}",
+        "command": "create",
+        "options": [
+          "--sys",
+          "gcs"
+        ]
+      },
+      {
+        "name": "${xp:name(files)}",
+        "command": "create-model",
+        "options": [
+          "--model",
+          "employeescdc"
+        ]
+      }
+    ]
+  },
+  {
+    "collections": [
+      {
+        "name": "inc_files",
+        "type": "gcs_file_in",
+        "group": "sources",
+        "connection_template": "connection-file:connections/gcs_file_in.yaml",
+        "domains": {
+          "D0": "${xp:name(files)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::nn_inc"
+      },
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::nn_rep"
+      },
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::nf_inc"
+      },
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::nf_rep"
+      },
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::fn_inc"
+      },
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::fn_rep"
+      },
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::ff_inc"
+      },
+      {
+        "collection": "inc_files",
+        "functionpath": "functions/incremental_gcs.py::ff_rep"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "parallel": {
+          "name": "empty-1",
+          "lanes": 0,
+          "actions": [
+            {
+              "tdd": {
+                "name": "empty-1-nn_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nn_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "empty-1-nn_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nn_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "empty-1-nf_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nf_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "empty-1-nf_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nf_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "parallel": {
+          "name": "empty-2",
+          "lanes": 0,
+          "actions": [
+            {
+              "tdd": {
+                "name": "empty-2-nn_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nn_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "empty-2-nn_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nn_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "stage-1",
+          "tool": "domain",
+          "command": "create-data",
+          "options": [
+            "--domain",
+            "${xp:name(files)}",
+            "--size",
+            "1",
+            "--emit-ops",
+            "${xp:dir}/ops.jsonl"
+          ]
+        }
+      },
+      {
+        "parallel": {
+          "name": "file-1",
+          "lanes": 0,
+          "actions": [
+            {
+              "tdd": {
+                "name": "file-1-nf_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nf_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "file-1-nf_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "nf_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "file-1-fn_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "fn_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "file-1-fn_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "fn_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "file-1-ff_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "ff_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "file-1-ff_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "ff_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "parallel": {
+          "name": "quiet",
+          "lanes": 0,
+          "actions": [
+            {
+              "tdd": {
+                "name": "quiet-fn_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "fn_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "quiet-fn_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "fn_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "stage-2",
+          "tool": "domain",
+          "command": "modify-data",
+          "options": [
+            "--domain",
+            "${xp:name(files)}",
+            "--entity",
+            "accounts",
+            "--ops",
+            "Insert",
+            "--sets",
+            "7",
+            "--emit-ops",
+            "${xp:dir}/ops.jsonl"
+          ]
+        }
+      },
+      {
+        "parallel": {
+          "name": "file-2",
+          "lanes": 0,
+          "actions": [
+            {
+              "tdd": {
+                "name": "file-2-ff_inc",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "ff_inc",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "tdd": {
+                "name": "file-2-ff_rep",
+                "tool": "tdk",
+                "command": "fn",
+                "options": [
+                  "trigger",
+                  "--proj",
+                  "${xp:project}",
+                  "--coll",
+                  "inc_files",
+                  "--name",
+                  "ff_rep",
+                  "--wait",
+                  "--timeout",
+                  "900",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "check-incremental",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_incremental.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "inc_files",
+            "--ops",
+            "${xp:dir}/ops.jsonl",
+            "--entity",
+            "accounts",
+            "--key",
+            "account_id",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]

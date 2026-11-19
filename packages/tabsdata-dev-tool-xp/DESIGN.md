@@ -149,7 +149,31 @@ times the phases, `--dry-run` prints the commands.
   the slow transformer's ended. The server keeps no commit time -- a transaction's
   `ended_on` is its last run's -- so that order, with the transaction Committed, is what
   can be observed. Rejected: looking for the subscriber's worker while the slow transformer
-  still runs (a check racing the run it checks). `--suite <type>/<name>|<type>` selects under them or under `--suites-dir DIR`; `export-suites --dir DIR` copies them out.
+  still runs (a check racing the run it checks). `incremental` holds the file sources'
+  `incremental` setting to what it documents, a lane per connector (`localfile`, `s3`, `az`,
+  `gcs`, on the `fs`, `s3`, `azureblob` and `gcs` systems; a directory of its own, so no
+  connector run takes it, and `--suite incremental` runs the four side by side). The lanes
+  differ only in the source class, the system and the connection template. The setting says what a run that takes
+  no file hands the function for a path: `True`, one empty frame with the columns of the last
+  run that had data, or nothing when none had; `False`, nothing, ever. Eight publishers,
+  `<scenario>_<mode>` -- no file then none (`nn`), none then a file (`nf`), a file then no new
+  one (`fn`), a file then a new one (`ff`); `inc` (`True`) and `rep` (`False`) -- read
+  `parquet/accounts_*.parquet` of a domain holding the `employeescdc` model and no data, all
+  from one `initial_last_modified`, so "no file" is an empty folder on a first run and nothing
+  new on a second. The actions stage is the timeline, every trigger waited for and every
+  publisher triggered exactly twice: `nn` and `nf`, `nn` again, `create-data` (the first
+  file), `nf`, `fn` and `ff`, `fn` again, `modify-data --entity accounts --ops Insert` (the
+  second), `ff`. Each publisher writes `<name>_seen` (one row a run: the frames it was handed
+  and their columns -- `functions/_incremental.py`, shared by the four) and
+  `<name>_data` (the frames concatenated, `None` for none), and
+  `scripts/verify_incremental.py` reads both, a version a run: a run with a file holds exactly
+  the rows the `--emit-ops` trail says that file has; a quiet `inc` run after data is a new
+  version with no rows and the earlier schema; a quiet `rep` run changed no data and still
+  reads as the earlier version; a quiet run before any data holds none, whatever the setting.
+  `employeescdc` because `world`, which the other localfile suites read, takes no
+  `modify-data`, and a domain needs `create-data` before it takes one: the seed is the first
+  file. Staged by the domain's data plane rather than by a file written into the folder, so
+  every lane stages the same way. `--suite <type>/<name>|<type>` selects under them or under `--suites-dir DIR`; `export-suites --dir DIR` copies them out.
 - `customer360/01_medallion` is a medallion over two sources that join: the `finance` model streamed
   from MySQL by CDC (`mysqlcdc`, size 10) and the `revops` model's files in S3, keyed on the
   Salesforce account id. A directory of its own, so no connector or demo run takes it. One
