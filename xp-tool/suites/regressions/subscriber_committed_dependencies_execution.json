@@ -1,0 +1,105 @@
+[
+  {
+    "_comment": "REGRESSION suite for OS-5796: a subscriber starts only on committed data. commit_pub (DataGenSrc) feeds two transformers of ONE collection, so one transaction: commit_fast ends at once, commit_slow sleeps 120s (SLOW_SECS in functions/subscriber_committed_dependencies_execution.py). commit_sub (TrashDest), in a collection of its own, reads only commit_fast's table -- Done two minutes before its transaction can commit. Before the fix the subscriber ran then; with it, it waits for the commit. After the monitor, scripts/verify_subscriber_committed_dependencies_execution.py reads the workers' times (`tdk worker list`) and fails unless the scenario happened (one Done worker each, the transformers in one transaction that is Committed, the fast one ended 60s or more before the slow one) and the subscriber's worker started after the slow transformer's ended. No external system: the `dev` domain only. A server without the fix FAILS this suite, which is the point."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "commit_src",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "commit_ops",
+        "type": "transform",
+        "group": "ops"
+      },
+      {
+        "name": "commit_sink",
+        "type": "trash_out",
+        "connection_template": "connection-file:connections/trash_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "commit_src",
+        "functionpath": "functions/subscriber_committed_dependencies_execution.py::commit_pub"
+      },
+      {
+        "collection": "commit_ops",
+        "functionpath": "functions/subscriber_committed_dependencies_execution.py::commit_fast"
+      },
+      {
+        "collection": "commit_ops",
+        "functionpath": "functions/subscriber_committed_dependencies_execution.py::commit_slow"
+      },
+      {
+        "collection": "commit_sink",
+        "functionpath": "functions/subscriber_committed_dependencies_execution.py::commit_sub"
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "commit_src",
+        "function": "commit_pub",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "15m"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "check-subscriber-waited",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_subscriber_committed_dependencies_execution.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--ops",
+            "commit_ops",
+            "--sink",
+            "commit_sink",
+            "--fast",
+            "commit_fast",
+            "--slow",
+            "commit_slow",
+            "--sub",
+            "commit_sub",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]
