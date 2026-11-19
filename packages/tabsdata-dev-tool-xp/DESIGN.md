@@ -136,7 +136,20 @@ times the phases, `--dry-run` prints the commands.
   tables first, and creates StarRocks' (it cannot create its target). No monitor stage:
   the refused writes fail their transactions on purpose. BigQuery's and Snowflake's append
   cases run under both engines, side by side. A directory of its own for now, outside the
-  connector type dirs the smoke runs take. `--suite <type>/<name>|<type>` selects under them or under `--suites-dir DIR`; `export-suites --dir DIR` copies them out.
+  connector type dirs the smoke runs take. `regressions` holds a suite per server bug that only
+  a run shows, each failing on a server without the fix.
+  `regressions/subscriber_committed_dependencies_execution` (OS-5796, a subscriber starts only on committed
+  data): a `DataGenSrc` publisher feeds two transformers of one collection, so one
+  transaction -- one ends at once, the other sleeps 120s -- and a `TrashDest` subscriber in a
+  collection of its own reads only the fast one's table, Done two minutes before its
+  transaction can commit. `scripts/verify_subscriber_committed_dependencies_execution.py` reads the workers' times
+  (`tdk worker list`) after the monitor: the scenario happened (one Done worker each, the
+  transformers in one Committed transaction, their ends 60s or more apart, or a subscriber
+  that did not wait would look like one that did) and the subscriber's worker started after
+  the slow transformer's ended. The server keeps no commit time -- a transaction's
+  `ended_on` is its last run's -- so that order, with the transaction Committed, is what
+  can be observed. Rejected: looking for the subscriber's worker while the slow transformer
+  still runs (a check racing the run it checks). `--suite <type>/<name>|<type>` selects under them or under `--suites-dir DIR`; `export-suites --dir DIR` copies them out.
 - `customer360/01_medallion` is a medallion over two sources that join: the `finance` model streamed
   from MySQL by CDC (`mysqlcdc`, size 10) and the `revops` model's files in S3, keyed on the
   Salesforce account id. A directory of its own, so no connector or demo run takes it. One
