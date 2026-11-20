@@ -592,6 +592,10 @@ def register_functions(inst, project: str, functions: list) -> None:
             shell.tdk(cmd, want_json=False)
 
 
+#: The longest a gated trigger waits for its plan, in seconds.
+GATED_TIMEOUT = "1800"
+
+
 def fire_triggers(inst, project: str, triggers: list) -> None:
     ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     rep().plan(len(triggers))
@@ -611,8 +615,9 @@ def fire_triggers(inst, project: str, triggers: list) -> None:
                 "--plan-name",
                 plan,
             ]
-            if t.detached:
-                cmd.append("--detach")
+            # Gated says so: tdk waits by default only in an attended shell, and
+            # for 60 seconds at most.
+            cmd += ["--detach"] if t.detached else ["--wait", "--timeout", GATED_TIMEOUT]
             shell.tdk(cmd, want_json=False)
             step["note"] = f"plan={plan}" + ("" if t.detached else ", gated")
 

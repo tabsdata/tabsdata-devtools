@@ -183,8 +183,10 @@ def _trigger(lane: str, publisher: str, phase: int) -> dict:
         "tags": [f"phase{phase}"],
         "tool": "tdk",
         "command": "fn",
+        # --wait: tdk waits by default only in an attended shell.
         "options": ["trigger", "--proj", "${xp:project}", "--coll", INPUT,
-                    "--name", publisher, "--profile", "${td:profile}"],
+                    "--name", publisher, "--wait", "--timeout", "900",
+                    "--profile", "${td:profile}"],
     }}
 
 

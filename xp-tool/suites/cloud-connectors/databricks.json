@@ -275,6 +275,9 @@
             "caps_input",
             "--name",
             "caps_merge_b1",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -316,6 +319,9 @@
             "caps_input",
             "--name",
             "caps_merge_b2",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -357,6 +363,9 @@
             "caps_input",
             "--name",
             "caps_merge_b3",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -398,6 +407,9 @@
             "caps_input",
             "--name",
             "caps_merge_b4",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -439,6 +451,9 @@
             "caps_input",
             "--name",
             "caps_merge_b5",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -480,6 +495,9 @@
             "caps_input",
             "--name",
             "caps_merge_b6",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -521,6 +539,9 @@
             "caps_input",
             "--name",
             "caps_merge_b7",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -562,6 +583,9 @@
             "caps_input",
             "--name",
             "caps_merge_b8",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -603,6 +627,9 @@
             "caps_input",
             "--name",
             "caps_merge_load1",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -644,6 +671,9 @@
             "caps_input",
             "--name",
             "caps_merge_load2",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -685,6 +715,9 @@
             "caps_input",
             "--name",
             "caps_merge_trunc1",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -726,6 +759,9 @@
             "caps_input",
             "--name",
             "caps_merge_trunc2",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]

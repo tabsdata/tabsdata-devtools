@@ -36,8 +36,13 @@ from tdd import note, tdd  # on the path: xp runs a python step with it
 #: `--profile NAME` for every tdk call, or nothing.
 PROFILE: list[str] = []
 
-#: `tdk worker list` / `tdk trx list` statuses (`status`).
-WORKER_DONE, TRX_COMMITTED = "D", "C"
+#: `tdk worker list` / `tdk trx list` statuses: the code (`status`) and its name
+#: (`status_name`). tdk 2.5 lists the name only.
+WORKER_DONE, TRX_COMMITTED = ("D", "Done"), ("C", "Committed")
+
+
+def has_status(row: dict, status: tuple[str, str]) -> bool:
+    return row.get("status") == status[0] or row.get("status_name") == status[1]
 
 
 def rows(*args: str) -> list[dict]:
@@ -74,7 +79,7 @@ def the_worker(proj: str, coll: str, fn: str, problems: list[str]) -> dict | Non
         problems.append(f"{coll}/{fn}: expected one worker, found {len(found)} ({ran})")
         return None
     worker = found[0]
-    if worker.get("status") != WORKER_DONE:
+    if not has_status(worker, WORKER_DONE):
         problems.append(f"{coll}/{fn}: worker {worker.get('id')} is {state(worker)}, not Done")
         return None
     start, end = millis(worker.get("started_on")), millis(worker.get("ended_on"))
@@ -111,7 +116,7 @@ def check(args) -> tuple[list[str], str]:
            if t.get("id") == slow["trx"]]
     if not trx:
         problems.append(f"transaction {slow['trx']} of {args.ops} is not listed")
-    elif trx[0].get("status") != TRX_COMMITTED:
+    elif not has_status(trx[0], TRX_COMMITTED):
         problems.append(f"transaction {slow['trx']} of {args.ops} is {state(trx[0])}, not Committed")
 
     # The verdict.

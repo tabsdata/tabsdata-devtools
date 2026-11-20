@@ -317,6 +317,12 @@ def check_tables(lane: str, db: Db, phase: int) -> list[str]:
 
 #: `tdk worker list` statuses (`status`): a run that ended well, or failed.
 DONE, FAILED = "D", "F"
+#: The same statuses by name: tdk 2.5 lists `status_name` only.
+_NAMES = {DONE: "Done", FAILED: "Failed"}
+
+
+def is_status(worker: dict, status: str) -> bool:
+    return worker.get("status") == status or worker.get("status_name") == _NAMES[status]
 
 
 def workers(proj: str, coll: str, fn: str) -> list[dict]:
@@ -349,7 +355,7 @@ def check_runs(lane: str, proj: str, coll: str) -> list[str]:
         found = workers(proj, coll, fn)
         if not found or not all(w.get("final") for w in found):
             problems.append(f"{fn} ({c.what}): did not run to the end -- {_status(found) or 'no worker'}")
-        elif c.refused and not any(w.get("status") == FAILED for w in found):
+        elif c.refused and not any(is_status(w, FAILED) for w in found):
             problems.append(f"{fn} ({c.what}): was not refused -- {_status(found)}")
         elif c.refused:
             logs = worker_logs(found)
@@ -380,8 +386,9 @@ def trigger(lane: str, publisher: str, proj: str, source: str, coll: str) -> int
     publisher feeds must have run to the end, and only one whose write may fail
     may have failed. Whether a refused one failed for the right reason is phase
     2's check."""
+    # --wait: tdk waits by default only in an attended shell.
     tdd("tdk", "fn", "trigger", "--proj", proj, "--coll", source, "--name", publisher,
-        *PROFILE, check=False)
+        "--wait", "--timeout", "900", *PROFILE, check=False)
     fed = [(c, plan.subscriber(c, 2)) for c, _ in plan.tables(lane)
            if c.write and c.write.publisher == publisher]
     problems, failed = [], 0
@@ -389,7 +396,7 @@ def trigger(lane: str, publisher: str, proj: str, source: str, coll: str) -> int
         found = workers(proj, coll, fn)
         if not found or not all(w.get("final") for w in found):
             problems.append(f"{fn}: did not run to the end -- {_status(found) or 'no worker'}")
-        elif any(w.get("status") == FAILED for w in found):
+        elif any(is_status(w, FAILED) for w in found):
             failed += 1
             if not plan.may_fail(c):
                 problems.append(f"{fn} ({c.what}): failed -- {_status(found)}")

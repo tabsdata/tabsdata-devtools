@@ -72,6 +72,9 @@
                         "sf_leads",
                         "--name",
                         "leads_report",
+                        "--wait",
+                        "--timeout",
+                        "900",
                         "--profile",
                         "${td:profile}"
                       ]
