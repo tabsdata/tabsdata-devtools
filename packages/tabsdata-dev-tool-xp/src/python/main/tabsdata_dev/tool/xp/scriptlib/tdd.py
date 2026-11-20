@@ -3,9 +3,9 @@
 #
 """`tdd`, for an xp check script: every tdd tool, one function away.
 
-    from tdd import tdd
+    from tdd import listing, note, tdd
 
-    versions = json.loads(tdd("tdk", "table", "versions", "--proj", proj, ..., "--format", "json"))
+    versions = listing("table", "versions", "--proj", proj, ...)   # every row, paged
     tdd("pqt", "csv", "t.parquet", out=Path("t.csv"))
     note("1000000 rows, 3201 rows/s")   # the step's note in xp's progress line
 
@@ -18,12 +18,13 @@ so it works in any of them.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-__all__ = ["TddError", "note", "tdd"]
+__all__ = ["TddError", "listing", "note", "tdd"]
 
 #: xp reads a stdout line so marked as the step's note (xp's actions.NOTE_MARK).
 NOTE_MARK = "xp-note:"
@@ -72,6 +73,39 @@ def tdd(*args: str, out: Path | None = None, check: bool = True) -> str:
     if out is not None:
         Path(out).write_text(done.stdout, encoding="utf-8")
     return done.stdout
+
+
+def listing(*args: str) -> list:
+    """Every row of the tdk listing `tdk ARGS...`, in tdk's order.
+
+    It asks for them all (``--max-result 0``, JSON). In an attended shell tdk
+    prints the whole list. Under an agent (``CLAUDECODE``, ``TDK_AGENT``) it
+    prints a page, ``{"items": [...], "truncated": bool, "next": cursor}``, cut
+    to the agent's document size whatever ``--max-result`` says -- a table's
+    hundreds of versions come back as the first hundred or so -- and ``next``
+    continues it; this follows it to the end. A cut page with no cursor to go
+    on, or one that brings nothing, raises TddError rather than pass a part
+    for the whole."""
+    rows: list = []
+    cursor: str | None = None
+    while True:
+        command = ("tdk", *args, "--max-result", "0", "--format", "json")
+        if cursor:
+            command += ("--cursor", cursor)
+        page = json.loads(tdd(*command) or "[]") or []
+        if isinstance(page, list):
+            return rows + page
+        items = page.get("items") or []
+        rows += items
+        cursor = page.get("next")
+        if not cursor and not page.get("truncated"):
+            return rows
+        if not cursor or not items:
+            raise TddError(
+                command,
+                0,
+                f"tdk cut the listing at {len(rows)} row(s) and gave no way on",
+            )
 
 
 def note(text: str) -> None:

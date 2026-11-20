@@ -77,7 +77,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from tdd import TddError, note, tdd  # on the path: xp runs a python step with it
+from tdd import TddError, listing, note, tdd  # on the path: xp runs a python step with it
 
 _STREAMING = "ST"  # tdk's worker_type of a stream publisher's worker
 _TS = r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z?"
@@ -127,10 +127,7 @@ def _at(stamp: str) -> float:
 def worker_logs(proj: str, coll: str) -> list[str]:
     """The logs of COLLECTION's streaming workers, oldest first -- one, unless
     the worker was started again."""
-    workers = json.loads(tdd("tdk", "worker", "list", "--proj", proj, "--format", "json"))
-    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
-    if isinstance(workers, dict):
-        workers = workers.get("items") or []
+    workers = listing("worker", "list", "--proj", proj)
     ours = sorted(
         (w for w in workers or [] if w.get("collection") == coll and w.get("worker_type") == _STREAMING),
         key=lambda w: w.get("started_on") or 0,

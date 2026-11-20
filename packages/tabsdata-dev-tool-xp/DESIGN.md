@@ -595,7 +595,11 @@ digits, `_`, `-`; unique across the suite) and may have `tags`:
   <its base executable>`, uv's build of the repo's PYTHON, by path: with a venv active in the
   shell, a version alone lets `uv run` take that venv's interpreter), with `scriptlib/`'s `tdd` module on its PYTHONPATH -- `from
   tdd import tdd`, every tool one call away -- whatever the reqs make, since it is the standard
-  library only. It replaced `tdd _xp-execute` and its one-off venvs: uv caches the environment a
+  library only. Its `listing()` is every row of a tdk listing: under an agent tdk cuts a listing
+  to its document size (24 KiB) whatever `--max-result` says -- `datagen_scale_samples` saw 32 of
+  a table's 100 data versions -- and gives the cursor that continues it, which `listing()`
+  follows; a cut it cannot get past fails, never passing a part for the whole. Every check
+  script lists through it. It replaced `tdd _xp-execute` and its one-off venvs: uv caches the environment a
   set of reqs makes, and PEP 723 inline metadata works too. A step gets `XP_WORK_DIR`,
   `XP_PROJECT`, `XP_ID`, `XP_SHORT_ID`, `XP_SUITE_RUN`, `XP_SUITE_DIR` and `tdd-exe` first on its
   PATH, and `_TDD_XP_VENV`, the `VIRTUAL_ENV` xp started under: `uv run --with` points

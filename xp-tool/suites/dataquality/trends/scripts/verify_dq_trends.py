@@ -73,7 +73,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import os
 import re
 import sys
@@ -83,7 +82,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from tdd import TddError, note, tdd  # on the path: xp runs a python step with it
+from tdd import TddError, listing, note, tdd  # on the path: xp runs a python step with it
 
 RUN, WEEK, MONTH, FOLDED = "run", "week", "month", "folded"
 COUNTS = ("runs", "passed", "failed", "nulls", "nans")
@@ -108,13 +107,7 @@ def seconds(text: str) -> float:
 
 def all_versions(proj: str, coll: str, table: str) -> list[dict]:
     """`table`'s versions, oldest first, as tdk lists them."""
-    found = json.loads(
-        tdd("tdk", "table", "versions", "--proj", proj, "--coll", coll, "--name", table,
-            "--max-result", "0", "--format", "json", *PROFILE)
-    )
-    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
-    if isinstance(found, dict):
-        found = found.get("items") or []
+    found = listing("table", "versions", "--proj", proj, "--coll", coll, "--name", table, *PROFILE)
     return sorted(found, key=lambda v: instant(v.get("created_at")))
 
 

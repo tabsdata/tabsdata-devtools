@@ -59,7 +59,7 @@ from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from tdd import TddError, note, tdd  # on the path: xp runs a python step with it
+from tdd import TddError, listing, note, tdd  # on the path: xp runs a python step with it
 
 POLL_SECONDS = 10
 #: `--profile NAME` for every tdk call, or nothing: tdk takes it on each command,
@@ -123,18 +123,13 @@ class Table:
 
     def refresh(self) -> None:
         try:
-            versions = json.loads(
-                tdd("tdk", "table", "versions", "--proj", self.proj, "--coll", self.coll,
-                    "--name", self.name, "--max-result", "0", "--format", "json", *PROFILE)
-            )
+            versions = listing("table", "versions", "--proj", self.proj, "--coll", self.coll,
+                               "--name", self.name, *PROFILE)
         except (TddError, json.JSONDecodeError) as exc:
             # A table no flush has written to yet may not answer; said if it lasts.
             self.error = str(exc).splitlines()[0]
             return
         self.error = ""
-        # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
-        if isinstance(versions, dict):
-            versions = versions.get("items") or []
         changed = sorted(
             (v for v in versions if v.get("data_changed") and v["id"] not in self.read),
             key=lambda v: v.get("created_at") or 0,

@@ -100,7 +100,7 @@ import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from tdd import TddError, tdd  # on the path: xp runs a python step with it
+from tdd import TddError, listing, tdd  # on the path: xp runs a python step with it
 
 LOAD_TX = "initial-load"
 LOGGED, UNLOGGED = "logged", "unlogged"
@@ -126,13 +126,7 @@ PROFILE: list[str] = []
 
 def get_table_versions(proj: str, coll: str, table: str) -> list[str]:
     """The ids of `table`'s versions that changed data, oldest first."""
-    versions = json.loads(
-        tdd("tdk", "table", "versions", "--proj", proj, "--coll", coll, "--name", table,
-            "--max-result", "0", "--format", "json", *PROFILE)
-    )
-    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
-    if isinstance(versions, dict):
-        versions = versions.get("items") or []
+    versions = listing("table", "versions", "--proj", proj, "--coll", coll, "--name", table, *PROFILE)
     changed = sorted((v for v in versions if v.get("data_changed")), key=lambda v: v.get("created_at") or 0)
     return [v["id"] for v in changed]
 

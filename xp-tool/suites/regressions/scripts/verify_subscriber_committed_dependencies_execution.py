@@ -27,11 +27,10 @@ one that did not wait starts ``--min-gap`` seconds or more before.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from datetime import datetime
 
-from tdd import note, tdd  # on the path: xp runs a python step with it
+from tdd import listing, note  # on the path: xp runs a python step with it
 
 #: `--profile NAME` for every tdk call, or nothing.
 PROFILE: list[str] = []
@@ -46,12 +45,8 @@ def has_status(row: dict, status: tuple[str, str]) -> bool:
 
 
 def rows(*args: str) -> list[dict]:
-    """A tdk listing's rows: the bare array, or a page's `items` (the scenario is
-    a handful of rows, never a second page)."""
-    data = json.loads(tdd("tdk", *args, "--format", "json", *PROFILE) or "[]") or []
-    if isinstance(data, dict):
-        data = data.get("items") or []
-    return data
+    """Every row of a tdk listing."""
+    return listing(*args, *PROFILE)
 
 
 def millis(value) -> int | None:

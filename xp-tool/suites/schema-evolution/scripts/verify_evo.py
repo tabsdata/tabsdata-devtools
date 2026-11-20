@@ -36,7 +36,7 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
-from tdd import TddError, note, tdd  # on the path: xp runs a python step with it
+from tdd import TddError, listing, note, tdd  # on the path: xp runs a python step with it
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "functions"))
 import _evo_plan as plan  # noqa: E402 -- standard library only
@@ -328,11 +328,7 @@ def is_status(worker: dict, status: str) -> bool:
 def workers(proj: str, coll: str, fn: str) -> list[dict]:
     """The function's workers, as `tdk worker list --format json` lists them: one
     dict each, with its `id`, `status` (DONE, FAILED, ...) and `final`."""
-    out = tdd("tdk", "worker", "list", "--proj", proj, "--coll", coll, "--fn", fn,
-              "--format", "json", *PROFILE)
-    found = json.loads(out or "[]") or []
-    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
-    return found.get("items") or [] if isinstance(found, dict) else found
+    return listing("worker", "list", "--proj", proj, "--coll", coll, "--fn", fn, *PROFILE)
 
 
 def worker_logs(found: list[dict]) -> list[str]:

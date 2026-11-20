@@ -3262,6 +3262,84 @@ def test_the_tdd_module_runs_tdd_exe_and_says_how_it_failed(
     ] == ["tdd.py"]
 
 
+def _step_tdd_module(monkeypatch, pages: list[str]):
+    """xp's step `tdd` module, its `tdd()` answering with `pages` in turn; the
+    commands it was asked for land in the list returned beside it."""
+    import importlib.util
+
+    from tabsdata_dev.tool.xp import actions
+
+    spec = importlib.util.spec_from_file_location(
+        "xp_step_tdd", actions.tdd_module_dir() / "tdd.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    asked: list[tuple[str, ...]] = []
+    answers = iter(pages)
+
+    def fake(*args: str, **_):
+        asked.append(args)
+        return next(answers)
+
+    monkeypatch.setattr(module, "tdd", fake)
+    return module, asked
+
+
+def test_listing_takes_an_attended_tdk_list_as_it_is(monkeypatch):
+    module, asked = _step_tdd_module(monkeypatch, ['[{"id": 1}, {"id": 2}]'])
+    assert module.listing("table", "versions", "--name", "t") == [{"id": 1}, {"id": 2}]
+    assert asked == [
+        (
+            "tdk",
+            "table",
+            "versions",
+            "--name",
+            "t",
+            "--max-result",
+            "0",
+            "--format",
+            "json",
+        )
+    ]
+
+
+def test_listing_follows_an_agent_pages_cursor_to_the_end(monkeypatch):
+    """Under an agent tdk cuts a listing to its document size and gives the
+    cursor that continues it: every row comes back, in order."""
+    module, asked = _step_tdd_module(
+        monkeypatch,
+        [
+            '{"items": [{"id": 1}, {"id": 2}], "truncated": true, "next": "c1"}',
+            '{"items": [{"id": 3}], "truncated": true, "next": "c2"}',
+            '{"items": [{"id": 4}], "truncated": false, "next": null}',
+        ],
+    )
+    assert [r["id"] for r in module.listing("worker", "list")] == [1, 2, 3, 4]
+    assert [a[a.index("--cursor") + 1] if "--cursor" in a else None for a in asked] == [
+        None,
+        "c1",
+        "c2",
+    ]
+    assert all(
+        a[:3] == ("tdk", "worker", "list") and "--max-result" in a for a in asked
+    )
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        '{"items": [{"id": 1}], "truncated": true, "next": null}',
+        '{"items": [], "truncated": true, "next": "c1"}',
+    ],
+)
+def test_listing_refuses_a_cut_it_cannot_get_past(monkeypatch, page):
+    """A part is never passed for the whole: a cut page with no cursor, or a
+    cursor that brings nothing, fails."""
+    module, _ = _step_tdd_module(monkeypatch, [page, page])
+    with pytest.raises(module.TddError, match="cut the listing"):
+        module.listing("trx", "list")
+
+
 @pytest.mark.parametrize(
     "xp_venv, expected",
     [
@@ -3319,7 +3397,9 @@ def test_the_tdd_module_is_standard_library_only():
         if isinstance(node, (ast.Import, ast.ImportFrom))
         for alias in node.names
     }
-    assert imported <= {"__future__", "os", "subprocess", "sys", "pathlib"}, imported
+    assert imported <= {"__future__", "json", "os", "subprocess", "sys", "pathlib"}, (
+        imported
+    )
 
 
 @pytest.mark.parametrize(
