@@ -103,6 +103,9 @@
                         "dq_scales",
                         "--name",
                         "scales_tick",
+                        "--wait",
+                        "--timeout",
+                        "900",
                         "--profile",
                         "${td:profile}"
                       ]

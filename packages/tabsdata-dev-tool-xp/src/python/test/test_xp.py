@@ -469,6 +469,13 @@ def test_dry_run_one_shot_prints_the_tdd_commands_and_touches_no_server(
     assert "tdd tdk fn trigger --proj p --coll src --name pub --plan-name" in "\n".join(
         lines
     ) and "--detach" in "\n".join(lines)
+    # A gated trigger waits even where tdk would not by default (an unattended
+    # shell), and longer than tdk's own 60 seconds.
+    assert any(
+        "fn trigger --proj p --coll ops --name tfr " in line
+        and "--wait --timeout 1800" in line
+        for line in lines
+    )
     assert "tdd tdk trx list --proj p --monitor" in lines
     assert any(line.startswith("tdd tdk collection delete --proj p") for line in lines)
     assert any(

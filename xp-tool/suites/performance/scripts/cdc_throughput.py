@@ -27,23 +27,31 @@ latency the thresholds choose, not the stream's speed):
   waiting out its age limit. It needs three files; a run of two says none.
 
 Both come off the stream worker's log (``tdk worker list --proj $XP_PROJECT``
-for COLLECTION's streaming worker, then ``tdk worker logs``), where the stream
-pipeline logs every poll that found records (an initial load logs one for each
-table it scans) and the ledger every file it writes -- always, their loggers
+for COLLECTION's streaming worker, then ``tdk worker logs --file``: the whole
+log as text; printed, tdk under an agent gives a JSON tail of it), where the
+stream pipeline logs every poll that found records (an initial load logs one
+for each table it scans) and every file it stages -- always, their loggers
 pinned to DEBUG:
 
     <ts> DEBUG tabsdatak.conn.common._stream._poll: Polled <rows> record(s)
          from the source in <secs> s
-    <ts> DEBUG tabsdatak.conn.common._stream._ledger: Wrote <rows> row(s) and
-         <bytes> byte(s) of <table> to <file>
+    <ts> DEBUG tabsdatak.server._tdrunner.function._handlers.batch: Staged
+         <rows> row(s) of table <position> as <file>
+    <ts> DEBUG tabsdatak.conn.common._stream._ledger: Staged <rows> row(s) and
+         <bytes> byte(s) of <table> as <file>
 
-(an older tabsdata worded the latter ``Buffer flush: writen <table> → <file>
-(<rows> rows & <bytes> bytes)``, which is read too, and logged no poll line:
-its read figure is reported as missing).
+The batch line is there for every file; the ledger line, for the same file,
+only from a plugin that stages through the ledger, and it adds the bytes and
+the table's name. A file staged with no rows -- a table without data in a
+batch, which every batch now stages -- is left out, or it would stretch the
+rates. The wordings of older tabsdata are read too (``_ledger: Wrote <rows>
+row(s) and <bytes> byte(s) of <table> to <file>``, and before it ``Buffer
+flush: writen <table> → <file> (<rows> rows & <bytes> bytes)``, which logged no
+poll line: its read figure is reported as missing).
 
-The end-to-end clock starts when the worker invokes the source plugin's
-``run()`` -- the line the streamer logs before it connects -- and stops at the
-last file written. Both times are the worker's own, so another machine's clock
+The end-to-end clock starts when the worker runs the source plugin -- the line
+it logs before it connects (``Running <plugin> for <function> on``; earlier,
+``Invoking <plugin>.run()``) -- and stops at the last file written. Both times are the worker's own, so another machine's clock
 does not enter. The rows are every file's, so an initial load's count carries
 its LOAD control row, one a table. The read figure sums the poll lines: polls
 that found nothing are not logged, so idle waiting does not dilute it.
@@ -73,9 +81,23 @@ from tdd import TddError, note, tdd  # on the path: xp runs a python step with i
 
 _STREAMING = "ST"  # tdk's worker_type of a stream publisher's worker
 _TS = r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z?"
-_STARTED = re.compile(_TS + r" \w+ \S+run_streamer\S*: Invoking \S+\.run\(\)")
-# The ledger's line for a file it wrote, as tabsdata words it now and as it
-# did: a script reading the old wording alone counted nothing and said PARTIAL.
+_STARTED = re.compile(
+    _TS + r" \w+ \S+(?:run_streamer\S*: Invoking \S+\.run\(\)"
+    r"|stream_source_plugin\.runner: Running \S+ for \S+ on )"
+)
+# Every staged file, by its position; the ledger's line for the same file adds
+# its bytes and table name. File names start again in every batch.
+_BATCH = re.compile(r"\S+_handlers\.batch: Opened batch (?P<batch>\S+)")
+_STAGED = re.compile(
+    _TS + r" \w+ \S+_handlers\.batch: Staged (?P<rows>\d+) row\(s\) of table "
+    r"(?P<table>\S+) as (?P<file>\S+)"
+)
+_STAGED_LEDGER = re.compile(
+    _TS + r" \w+ \S+_ledger: Staged (?P<rows>\d+) row\(s\) and (?P<bytes>\d+) "
+    r"byte\(s\) of (?P<table>\S+) as (?P<file>\S+)"
+)
+# The ledger's line for a file it wrote, as older tabsdata worded it: a script
+# reading one wording alone counts nothing and says PARTIAL.
 _WRITTEN = re.compile(
     _TS + r" \w+ \S+_ledger: Wrote (?P<rows>\d+) row\(s\) and (?P<bytes>\d+) "
     r"byte\(s\) of (?P<table>\S+) to (?P<file>\S+)"
@@ -113,24 +135,45 @@ def worker_logs(proj: str, coll: str) -> list[str]:
         (w for w in workers or [] if w.get("collection") == coll and w.get("worker_type") == _STREAMING),
         key=lambda w: w.get("started_on") or 0,
     )
-    return [tdd("tdk", "worker", "logs", "--worker", str(w["id"])) for w in ours]
+    work = Path(os.environ.get("XP_WORK_DIR", "."))
+    logs = []
+    for w in ours:
+        # --file writes the whole log as text; printed, tdk under an agent
+        # gives a JSON tail of it.
+        path = work / f"worker-{w['id']}.log"
+        tdd("tdk", "worker", "logs", "--worker", str(w["id"]), "--file", str(path))
+        logs.append(path.read_text(encoding="utf-8", errors="replace"))
+    return logs
 
 
 def parse(logs: list[str]) -> tuple[float | None, list[dict], list[dict]]:
     """When ``run()`` was first invoked, every file written and every poll that
     found records, in order."""
-    started, files, polls = None, [], []
+    started, polls = None, []
+    staged: dict[tuple[str | None, str], dict] = {}
     for log in logs:
+        batch = None
         for line in log.splitlines():
             if m := _STARTED.search(line):
                 started = _at(m.group(1)) if started is None else started
-            elif m := _WRITTEN.search(line) or _WRITTEN_OLD.search(line):
-                files.append(
-                    {"at": _at(m.group(1)), "table": m["table"], "file": m["file"],
-                     "rows": int(m["rows"]), "bytes": int(m["bytes"])}
+            elif m := _BATCH.search(line):
+                batch = m["batch"]
+            elif m := _STAGED.search(line):
+                staged.setdefault((batch, m["file"]), {"bytes": 0, "table": m["table"]}).update(
+                    at=_at(m.group(1)), file=m["file"], rows=int(m["rows"])
                 )
+            elif m := (
+                _STAGED_LEDGER.search(line)
+                or _WRITTEN.search(line)
+                or _WRITTEN_OLD.search(line)
+            ):
+                entry = staged.setdefault(
+                    (batch, m["file"]), {"at": _at(m.group(1)), "file": m["file"]}
+                )
+                entry.update(table=m["table"], rows=int(m["rows"]), bytes=int(m["bytes"]))
             elif m := _POLLED.search(line):
                 polls.append({"rows": int(m["rows"]), "secs": float(m["secs"])})
+    files = sorted((f for f in staged.values() if f["rows"]), key=lambda f: f["at"])
     return started, files, polls
 
 

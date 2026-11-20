@@ -178,6 +178,9 @@
             "evo_input",
             "--name",
             "evo_base",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -199,6 +202,9 @@
             "evo_input",
             "--name",
             "evo_narrow",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -247,6 +253,9 @@
             "evo_input",
             "--name",
             "evo_added",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -268,6 +277,9 @@
             "evo_input",
             "--name",
             "evo_lacking",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -289,6 +301,9 @@
             "evo_input",
             "--name",
             "evo_fitting",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]
@@ -310,6 +325,9 @@
             "evo_input",
             "--name",
             "evo_wide",
+            "--wait",
+            "--timeout",
+            "900",
             "--profile",
             "${td:profile}"
           ]

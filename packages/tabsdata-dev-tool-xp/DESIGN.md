@@ -61,8 +61,10 @@ times the phases, `--dry-run` prints the commands.
   figures off the worker log, both before the trigger (whose time, and the commit's, is
   latency the thresholds choose): READ, the rows the source yielded over the seconds the
   stream pipeline waited on it (its `Polled` lines), and END TO END, the rows written to
-  the files from the plugin's `run()` to the last file (the ledger's `Wrote` lines), with a
-  steady rate over the files between the first and the last; both are the step's note,
+  the files from the plugin's start to the last file (each staged file's `Staged` line, a
+  file with no rows left out, since every batch now stages its quiet tables too), with a
+  steady rate over the files between the first and the last. It reads the whole log with
+  `tdk worker logs --file`: printed, tdk under an agent gives a JSON tail. Both are the step's note,
   PARTIAL rather than failed when a stream is still short after the time-out. `kafka_json`
   is the Kafka source's, measured by the same script (the stream pipeline and ledger are
   every stream source's): ten million employees rows as
@@ -318,7 +320,10 @@ times the phases, `--dry-run` prints the commands.
 - **The project phase is fanned out except where order is meaning**: project -> groups ->
   collections in parallel -> functions **serial**, because registration order is what the
   dependency graph is built from -> triggers fired in batches gated by `detached` -> the
-  transaction monitor. A monitor that exits non-zero is started again every 5s: it only reads,
+  transaction monitor. A gated trigger passes `--wait --timeout 1800`, and so does every
+  suite step that triggers and then reads what the plan wrote (`--timeout 900` there): tdk
+  waits by default only in an attended shell, so from an agent's (`CLAUDECODE`, `TDK_AGENT`)
+  a bare trigger returns as soon as its plan starts. A monitor that exits non-zero is started again every 5s: it only reads,
   and on a cluster the usual cause is the port-forward dropping for seconds, which used to fail
   every lane watching at that moment while their transactions ran on. The run fails once the
   monitor has kept failing for 120s; a watch that lasted 30s reached the server and restarts
