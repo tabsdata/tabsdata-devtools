@@ -26,16 +26,29 @@ together keep apart by their slot, two base-36 characters (`SLOTS`): a
 one-shot over many suites gives each suite's process its own (`--id-slot`),
 so their IDs differ whatever second each one draws. A process given none is
 slot ``00``.
+
+Slots are handed out within one invocation only, so two invocations started
+in the same second would number theirs alike, and the run that tore down first
+removed the other's pointer. So `new` also reserves every ID it makes: an
+empty file ``<xp store>/ids/<XP_ID>``, created exclusively, which is atomic
+between processes on every OS. An ID another process already holds is passed
+over for the next second. A reservation is kept for a day, longer than any
+second could come round again.
 """
 
 from __future__ import annotations
 
 import getpass
 import os
+import pathlib
 import re
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+
+from tabsdata_dev.common.core import datadir
+
+from . import state
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -108,17 +121,61 @@ def use_slot(slot: int) -> None:
     _slot = slot
 
 
+#: How long a reservation is kept: a second never comes round again.
+RESERVATION_DAYS = 1
+_STAMP = re.compile(r"_(\d{8}T\d{6})$")
+
+
+def reservations() -> pathlib.Path:
+    """Where `new` reserves the IDs it makes, in the xp store."""
+    return datadir.data_dir(state.TOOL) / "ids"
+
+
+def reserve(xp_id: str) -> bool:
+    """Hold `xp_id` for this process: False when another holds it already."""
+    folder = reservations()
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        os.close(os.open(folder / xp_id, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return False
+    return True
+
+
+def prune(now: int) -> None:
+    """Drop the reservations older than `RESERVATION_DAYS`, by the second in
+    their name (a file's times differ by filesystem); one that will not go
+    (held open, a scanner) is left for the next run."""
+    cutoff = datetime.fromtimestamp(now, tz=UTC) - timedelta(days=RESERVATION_DAYS)
+    try:
+        entries = list(reservations().iterdir())
+    except FileNotFoundError:
+        return
+    for entry in entries:
+        m = _STAMP.search(entry.name)
+        if m and datetime.strptime(m[1], "%Y%m%dT%H%M%S").replace(tzinfo=UTC) < cutoff:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+
+
 def new() -> tuple[str, str]:
     """A fresh ``(XP_ID, XP_SHORT_ID)``, a second after the last this process
-    made: two runs it starts never share one."""
+    made and one no other process has reserved: no two runs share one."""
     global _last
+    user, build = build_user(), build_number()
     with _lock:
         now = int(clock())
-        while now <= _last:
-            sleep(_last + 1 - clock())
-            now = int(clock())
-        _last = now
-    return make(build_user(), build_number(), now, _slot)
+        prune(now)
+        while True:
+            while now <= _last:
+                sleep(_last + 1 - clock())
+                now = int(clock())
+            _last = now
+            made = make(user, build, now, _slot)
+            if reserve(made[0]):
+                return made
 
 
 # ------------------------------------------------------------ resolving ----

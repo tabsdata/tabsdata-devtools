@@ -408,6 +408,37 @@ def test_processes_in_different_slots_never_share_an_id_in_the_same_second(xp_ro
 
     ids.use_slot(37)
     assert ids.new() == ("xp_tucu_0_s11_20261001T093012", "tuc0011_0e2aec")
+
+
+def test_two_invocations_in_one_second_and_slot_never_share_an_id(xp_root, monkeypatch):
+    # Slots are handed out within one invocation, so two started in the same
+    # second number alike; the reservation in the store keeps their IDs apart.
+    from tabsdata_dev.tool.xp import ids
+
+    first = ids.new()
+    # Another process in the same second: its own memory, the same clock.
+    monkeypatch.setattr(ids, "_last", -1)
+    second = ids.new()
+    assert first[0] == "xp_tucu_0_s00_20261001T093012"
+    assert second[0] == "xp_tucu_0_s00_20261001T093013"
+    assert (ids.reservations() / first[0]).is_file()
+    assert (ids.reservations() / second[0]).is_file()
+
+
+def test_a_reservation_older_than_a_day_is_dropped_and_a_newer_one_kept(xp_root):
+    from datetime import datetime
+
+    from tabsdata_dev.tool.xp import ids
+
+    folder = ids.reservations()
+    folder.mkdir(parents=True)
+    old = folder / "xp_tucu_0_s00_20260929T093012"
+    recent = folder / "xp_tucu_0_s00_20260930T120000"
+    old.touch()
+    recent.touch()
+    ids.prune(int(datetime(2026, 10, 1, 9, 30, 12, tzinfo=UTC).timestamp()))
+    assert not old.exists()
+    assert recent.exists()
     with pytest.raises(ValueError, match="outside"):
         ids.use_slot(-1)
 
@@ -2256,8 +2287,12 @@ def _fake_sentinel_tdk(
             ], ""
         # as tdk 2.4 answers `table data`: an object, never empty itself
         rows = [{column: "k"}] if vid in found_in else []
-        return {"columns": [{"name": column}], "rows": rows,
-                "row_count": len(rows), "truncated": False}, ""
+        return {
+            "columns": [{"name": column}],
+            "rows": rows,
+            "row_count": len(rows),
+            "truncated": False,
+        }, ""
 
     monkeypatch.setattr(shell, "tdk", tdk)
     monkeypatch.setattr(shell, "tdk_read", tdk_read)
@@ -2294,9 +2329,7 @@ def test_a_sentinel_reads_every_version_once_until_one_holds_the_key(
     assert [c[:2] for c in calls if c[0] == "schema"] == [("schema", "v1")]  # once
 
 
-def test_a_sentinel_is_not_found_in_a_tdk_24_answer_without_rows(
-    xp_root, monkeypatch
-):
+def test_a_sentinel_is_not_found_in_a_tdk_24_answer_without_rows(xp_root, monkeypatch):
     """tdk 2.4 answers `table data` with an object that is never empty; a
     version without the key answers ``"rows": []`` and must not open the
     latch. Before the fix, the after-changes sentinel of a CDC suite passed on
@@ -3658,3 +3691,16 @@ def test_a_lane_holds_the_lock_of_each_group_it_was_handed(xp_root, monkeypatch)
         with filelock.held(seq.lock_file(name)):
             pass
     assert state.SEQ_ENV not in os.environ
+
+
+def test_xp_lifts_tdks_agent_wait_cap_unless_it_is_set(xp_root, monkeypatch):
+    # Under an agent tdk caps every wait at TDK_AGENT_MAX_WAIT (100 s unless
+    # set) whatever its --timeout; xp's own timeouts are the bound instead.
+    import os
+
+    monkeypatch.delenv("TDK_AGENT_MAX_WAIT", raising=False)
+    assert _run(["list-suites", *_suites_dir(xp_root), "--format", "json"]) == 0
+    assert os.environ["TDK_AGENT_MAX_WAIT"] == "1800"
+    monkeypatch.setenv("TDK_AGENT_MAX_WAIT", "42")
+    assert _run(["list-suites", *_suites_dir(xp_root), "--format", "json"]) == 0
+    assert os.environ["TDK_AGENT_MAX_WAIT"] == "42"

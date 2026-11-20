@@ -323,7 +323,9 @@ times the phases, `--dry-run` prints the commands.
   transaction monitor. A gated trigger passes `--wait --timeout 1800`, and so does every
   suite step that triggers and then reads what the plan wrote (`--timeout 900` there): tdk
   waits by default only in an attended shell, so from an agent's (`CLAUDECODE`, `TDK_AGENT`)
-  a bare trigger returns as soon as its plan starts. A monitor that exits non-zero is started again every 5s: it only reads,
+  a bare trigger returns as soon as its plan starts. There tdk also caps every wait at
+  `TDK_AGENT_MAX_WAIT` (100 s unless set) whatever its `--timeout`, so xp sets it to 1800,
+  its longest, for itself and its steps, unless it is set already. A monitor that exits non-zero is started again every 5s: it only reads,
   and on a cluster the usual cause is the port-forward dropping for seconds, which used to fail
   every lane watching at that moment while their transactions ran on. The run fails once the
   monitor has kept failing for 120s; a watch that lasted 30s reached the server and restarts
@@ -380,7 +382,12 @@ times the phases, `--dry-run` prints the commands.
   starts are a second apart (`ids.new`), so a suite dir's lanes, each a run of its own, never
   share an ID. Processes started together keep apart by their **slot**, two base-36
   characters (1296 slots, `00` unless given): a one-shot over many suites starts each suite's
-  child with `--id-slot <k>`, so children that draw the same second still differ. A name built
+  child with `--id-slot <k>`, so children that draw the same second still differ. Slots are
+  handed out within one invocation, so `ids.new` also reserves each ID: an empty file
+  `<xp store>/ids/<XP_ID>`, created exclusively (atomic between processes on every OS), the
+  next second taken when another holds it, kept a day. Found when two one-shots started in
+  the same second numbered their children alike, and the run that tore down first removed
+  the other's pointer. A name built
   from these IDs is taken by `tdd domain create --name-in-system` as given, never cut: one
   longer than the system takes fails before anything is written. run.log says both IDs at the
   run's start and end.
