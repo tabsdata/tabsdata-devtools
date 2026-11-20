@@ -185,15 +185,20 @@ times the phases, `--dry-run` prints the commands.
   - **The stream is registered first and disabled**, so its tables exist for the transformers
     registered after it, and enabled (`tdk fn enable`) once they all are, so its initial load
     (`start_from="full"`) cascades through every layer.
-  - **A table with no new rows in a fire**: a state table (an SCD raw, a current or valid
-    silver) returns its prior state, a delta table (bronze, SCD2 expired, usage) returns
-    `None`. A function that returns `None` hands `None`, not its table's last version, to the
-    functions after it in the same plan, so a state table returning `None` starved every
-    layer below it -- found on a 2.4.0 server. Delta readers take `@NEW`, which is then empty.
+  - **A run with nothing new**: every run writes a version of each output, and a `None` one
+    stands for the previous version, which an `@NEW` reader receives again. So a batch table
+    (bronze, usage silver), read at `@NEW`, gets an empty frame with its columns, and a state
+    table (SCD raw and silver, gold), read at `@HEAD`, gets its state again. The SCD
+    change-detect replaces both `<t>_valid_raw` and `<t>_expired_raw` (the whole closed
+    history), so the cleanse reads both at `@HEAD` and the Type 2 dimensions are rebuilt from
+    `<t>_expired_silver` and `<t>_valid_silver` with no prior history added.
   - **Snapshot files are diffed, not reloaded**: the S3 publisher reads only the files written
-    since its last run (`initial_last_modified`), drops `@td.file.path` (in a snapshot it
-    would differ file to file and every row would diff as changed), and the snapshot bronze
-    does nothing on a fire with no new file -- the helper reads an empty `@NEW` as a refresh.
+    since its last run (`initial_last_modified`, `incremental` at its default). A path that
+    took no file hands an empty frame of its last columns: usage publishes it (no new day) and
+    a snapshot table gets `None`, since the previous snapshot is still the state. The snapshot
+    bronze diffs `@HEAD` against the snapshot it diffed last, kept in `<t>_snapshot`, not
+    against `@HEAD^`: the `None` version still starts it, and the diff is then empty, where
+    `@HEAD^`/`@HEAD` would be the pair of the run before and repeat its rows.
   - **Gold and Snowflake are registered after both sources have loaded**
     (`scripts/wait_loaded.py` waits for silver tables and an idle project): a function run
     before then gets no table for the source still loading, and a Snowflake subscriber handed

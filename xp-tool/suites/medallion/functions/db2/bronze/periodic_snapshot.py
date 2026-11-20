@@ -17,11 +17,18 @@ from tabsdatak.api import TableFrameSpec, TableFramesSpec, transformer
 
 
 @transformer(
-    input_tables=["db2_in_src/periodic_raw@NEW"],
+    input_tables=[
+        "db2_in_src/periodic_raw@NEW",
+        "db2_in_src/periodic_raw@HEAD",
+    ],
     output_tables=["periodic_bronze"],
 )
-def tfr_period_bronze(new: TableFramesSpec) -> TableFrameSpec:
+def tfr_period_bronze(new: TableFramesSpec, head: TableFrameSpec) -> TableFrameSpec:
+    # `head` gives the columns for a run with no new version: the table then
+    # gets no rows instead of None, which would hand its @NEW readers the last
+    # batch again.
     return build_period_snapshot_bronze(
         new=new,
         pk=[{"tenant_id": td_types.String}, {"entity_id": td_types.Int64}],
+        head=head,
     )

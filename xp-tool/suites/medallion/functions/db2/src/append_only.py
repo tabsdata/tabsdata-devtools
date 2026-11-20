@@ -18,4 +18,6 @@ from tabsdatak.conn.db2 import Db2Src
     output_tables=["append_raw"],
 )
 def pub_append_events(df: TableFrameSpec) -> TableFrameSpec:
+    # A full SELECT, not a watermark query: the suite triggers it once. A
+    # re-trigger would land the same events again and duplicate facts in gold.
     return df

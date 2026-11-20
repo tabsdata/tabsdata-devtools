@@ -21,14 +21,14 @@ system, so a subscriber can be demonstrated — and a whole chain terminated —
 without provisioning a destination. Use it in tests and examples; never as a
 stand-in for a real destination you meant to configure.
 
-A subscriber must return a frame for each output slot, so `TableFrame.empty()` is
-what you hand back when there is nothing to pass on.
+The subscriber passes on what it read. `checked` is `None` only until the table
+has data, and `None` for a slot leaves its destination as it is; an empty frame
+is a write of no rows.
 """
 from __future__ import annotations
 
 from tabsdatak.api import AllTablesTrigger, TableFrameSpec, subscriber
 from tabsdatak.conn.dev import TrashDest
-from tabsdatak.tableframe import TableFrame
 
 
 @subscriber(
@@ -37,4 +37,4 @@ from tabsdatak.tableframe import TableFrame
     trigger_by=AllTablesTrigger(),
 )
 def trigger_on_any_table(checked: TableFrameSpec) -> TableFrameSpec:
-    return TableFrame.empty() if checked is None else checked
+    return checked

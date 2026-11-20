@@ -125,7 +125,17 @@ def _route(frames, *entities: str) -> tuple:
     """Each frame to the first of `entities` whose mark it has, the rest to a
     last, unrouted slot; each slot folded with diagonal_relaxed -- frames of one
     topic may differ in their columns (a dropped or extra field, a column all
-    null in one flush). None for a slot the flush carried nothing for."""
+    null in one flush).
+
+    A routed table no frame of the flush went to gets None: a version without
+    data that stands for its previous batch. An idle flush is one empty frame
+    with the columns of the last frame staged, so it goes to that topic's table
+    as a version with no rows and the others get None. A stream publisher
+    cannot read its tables, and a topic's columns are inferred from its
+    messages, so there is no empty frame to give them instead. That is right
+    only because these tables are read through tdk alone (the checks read the
+    versions that have data): a function reading one at @NEW would receive its
+    last batch again for every such version, so never read them that way."""
     slots: list[list] = [[] for _ in range(len(entities) + 1)]
     for frame in frames or []:
         if frame is None:

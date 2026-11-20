@@ -51,6 +51,7 @@ from tabsdatak.conn.mysql import MySQLSrc
     output_tables=["city_page"],
 )
 def read_watermark_by_id(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("id")

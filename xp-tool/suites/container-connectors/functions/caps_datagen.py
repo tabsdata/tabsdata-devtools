@@ -21,7 +21,8 @@ Two roles:
 
 2. The dev SOURCE under test (collection ``datagen`` in datagen.json):
    - ``datagen_in``       : base, multi-slot (one frame per Data).
-   - ``datagen_in_none``  : return-None contract (nothing published).
+   - ``datagen_in_none``  : returns None -- the version has no data of its own and
+     stands for the previous one (none yet, so the table stays without data).
    - ``datagen_in_chunk`` : ``Data(df, chunk_size=N)`` — each trigger emits the next
      N rows; re-run to walk the frame (chunked/incremental emission).
 
@@ -146,7 +147,8 @@ def datagen_in(
 
 @publisher(source=DataGenSrc(data=[Data(_ROWS)]), output_tables=["datagen_none"])
 def datagen_in_none(rows: TableFrameSpec) -> TableFrameSpec:
-    # Return-None contract: nothing published this run.
+    # None: the version has no data of its own and stands for the previous one --
+    # none yet, so the table stays without data.
     return None
 
 
@@ -156,5 +158,6 @@ def datagen_in_none(rows: TableFrameSpec) -> TableFrameSpec:
 )
 def datagen_in_chunk(chunk: TableFrameSpec) -> TableFrameSpec:
     # chunk_size=5 -> each trigger emits the next 5 rows; re-run to walk all 20.
-    # When exhausted the slot arrives as None -> nothing published.
+    # When exhausted the slot is an empty frame with the same columns -> a version
+    # with no rows.
     return chunk

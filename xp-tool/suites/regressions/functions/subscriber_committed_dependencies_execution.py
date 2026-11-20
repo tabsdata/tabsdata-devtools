@@ -28,7 +28,6 @@ import time
 import polars as pl
 from tabsdatak.api import TableFrameSpec, publisher, subscriber, transformer
 from tabsdatak.conn.dev import Data, DataGenSrc, TrashDest
-from tabsdatak.tableframe import TableFrame
 
 #: How long the slow transformer holds its transaction open. Long against what a
 #: worker takes to start, so a subscriber that did not wait is unmistakable; the
@@ -73,4 +72,4 @@ def commit_slow(rows: TableFrameSpec) -> TableFrameSpec:
     input_tables=["commit_ops/commit_fast_rows"],
 )
 def commit_sub(rows: TableFrameSpec) -> TableFrameSpec:
-    return TableFrame.empty() if rows is None else rows
+    return rows

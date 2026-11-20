@@ -103,6 +103,7 @@ EMPLOYEE_SCHEMA = json.dumps({
     output_tables=["employees"],
 )
 def read_json(rows: TableFramesSpec) -> TableFrameSpec:
-    # `concat` drops Nones and returns None for an empty list, so it doubles as
-    # the "this flush carried nothing" guard.
+    # A flush that carried nothing arrives as one empty frame with the columns
+    # of the last batch, and `concat` publishes it as a version with no rows;
+    # before the topic's first data the slot is `[]` and `concat` gives None.
     return concat(rows)

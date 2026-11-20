@@ -9,14 +9,21 @@ billing         (@stream_publisher)  MySQL binlog of the finance model's six
                                      each table's snapshot as inserts, then every
                                      change from the snapshot's log position.
                                      Registering it starts it; it has no
-                                     trigger. One slot per table.
+                                     trigger. One slot per table; a flush
+                                     hands a table without changes one empty
+                                     frame with its columns.
 crm_and_usage   (@publisher)         the revops model's files in S3: the newest
                                      snapshot of the accounts and of the
                                      opportunities, and every new day of product
                                      usage. ``initial_last_modified`` makes each
                                      run read only the files written since the
-                                     last one, so a run with nothing new for a
-                                     table leaves it without a new version.
+                                     last one; ``incremental`` stays at its
+                                     default, so a path that takes no file hands
+                                     one empty frame with its last columns. A
+                                     snapshot table is then returned as
+                                     ``None`` (the previous snapshot is still
+                                     the state) and usage, a batch table, as
+                                     that empty frame (no new day).
 """
 
 from __future__ import annotations
@@ -73,10 +80,11 @@ def stream_billing_changes(
     TableFrameSpec,
     TableFrameSpec,
 ]:
-    # A slot is the list of frames this flush carried for its table; `concat`
-    # of an empty list is None, which leaves that table without a new version.
+    # A slot is the list of frames this flush carried for its table, one empty
+    # frame with its columns when it had no changes: a version with no rows, so
+    # bronze reads no batch. `concat` is None only before the table's first change.
     return tuple(
-        concat(slot) if slot else None
+        concat(slot)
         for slot in (plans, prices, customers, payment_methods, subscriptions, events)
     )
 
@@ -90,8 +98,8 @@ def stream_billing_changes(
         ],
         format=SrcFileFormat.PARQUET,
         initial_last_modified=datetime(2000, 1, 1, tzinfo=timezone.utc),
-        # The file path is not part of a row: in a snapshot it would differ
-        # from file to file, and the snapshot diff would see every row change.
+        # The file path is not part of a row: the tables hold the model's
+        # columns only, as every layer below them does.
         src_cfg={"tabsdata.src_metadata.drop": True},
     ),
     output_tables=["crm_accounts", "crm_opportunities", "product_usage_daily"],

@@ -9,7 +9,8 @@ bronze table (`<sys>_in_bronze/append_bronze`) via `@NEW` — cycling across the
 re-emitting it VERBATIM as `extra_bronze_NN` in the `extra_bronze` collection. Nothing downstream
 reads these tables; they exist only to add 30 extra, unused leaf tables that are generated
 whenever the medallion append chain runs (the same `pub_append_events` triggers that feed the real
-bronze tables). See ../../extra.json / ../../xsuite.json."""
+bronze tables). A run with no new version returns None, which keeps the leaf as it is.
+See ../../xsuite.json."""
 
 from __future__ import annotations
 

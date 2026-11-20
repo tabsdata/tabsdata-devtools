@@ -4,9 +4,9 @@
 
 """EXAMPLE — Snowflake destination: RETURNING None.
 
-Nothing is staged and nothing is loaded — and a `replace` target is NOT emptied.
-"No data this run" leaves the warehouse exactly as it was, which also means no
-staging cost for a run with nothing to say.
+Nothing is staged and nothing is loaded, and a `replace` target is NOT emptied:
+`None` leaves the table as it is. An empty frame is different — it loads no
+rows, and under `replace` it empties the table.
 """
 from __future__ import annotations
 

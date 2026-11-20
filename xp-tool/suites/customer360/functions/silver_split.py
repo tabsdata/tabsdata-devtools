@@ -7,9 +7,8 @@
 The same change-detect and cleanse as ``silver.py``, the same tables, but a
 function never holds two entities that do not meet in it: each SCD1 entity gets
 a change-detect and a cleanse of its own, and so does each SCD2 entity, whose
-valid and expired sides stay together (one fold writes both). The guards are
-``silver.py``'s: a state table with no new rows returns its prior state, a
-delta returns ``None``.
+valid and expired sides stay together (one fold writes both). The helpers are
+``silver.py``'s: a change-detect with no new bronze rows writes its state again.
 
 Usage silver is already one function; customer360/02_medallion_per_table registers it from
 ``silver.py``.
@@ -165,33 +164,33 @@ def tfr_accounts_scd2(
 
 
 @transformer(
-    input_tables=["customers_valid_raw@HEAD", "customers_expired_raw@NEW"],
+    input_tables=["customers_valid_raw@HEAD", "customers_expired_raw@HEAD"],
     output_tables=["customers_valid_silver", "customers_expired_silver"],
     trigger_by=TablesTrigger(tables=["customers_valid_raw"]),
 )
 def tfr_customers_cleanse(
-    valid: TableFrameSpec, expired: TableFramesSpec
+    valid: TableFrameSpec, expired: TableFrameSpec
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
     return _cleanse_scd2(valid, expired)
 
 
 @transformer(
-    input_tables=["subscriptions_valid_raw@HEAD", "subscriptions_expired_raw@NEW"],
+    input_tables=["subscriptions_valid_raw@HEAD", "subscriptions_expired_raw@HEAD"],
     output_tables=["subscriptions_valid_silver", "subscriptions_expired_silver"],
     trigger_by=TablesTrigger(tables=["subscriptions_valid_raw"]),
 )
 def tfr_subscriptions_cleanse(
-    valid: TableFrameSpec, expired: TableFramesSpec
+    valid: TableFrameSpec, expired: TableFrameSpec
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
     return _cleanse_scd2(valid, expired)
 
 
 @transformer(
-    input_tables=["accounts_valid_raw@HEAD", "accounts_expired_raw@NEW"],
+    input_tables=["accounts_valid_raw@HEAD", "accounts_expired_raw@HEAD"],
     output_tables=["accounts_valid_silver", "accounts_expired_silver"],
     trigger_by=TablesTrigger(tables=["accounts_valid_raw"]),
 )
 def tfr_accounts_cleanse(
-    valid: TableFrameSpec, expired: TableFramesSpec
+    valid: TableFrameSpec, expired: TableFrameSpec
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
     return _cleanse_scd2(valid, expired)

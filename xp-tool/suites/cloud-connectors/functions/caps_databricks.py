@@ -8,7 +8,7 @@ from the connection to already exist.
 
 SOURCE (`@publisher`, collection ``databricks_in``, reads seeded ``databricks_world_xs``):
 - ``databricks_in`` (base 3 queries), ``databricks_in_inc`` (watermark, LIMIT 10),
-  ``databricks_in_none`` (WHERE 1=0).
+  ``databricks_in_none`` (WHERE 1=0 -> an empty frame of the query's columns).
 
 DEST (`@subscriber`, collection ``databricks_out``, input from datagen):
 - ``databricks_out_append`` / ``databricks_out_replace`` / ``databricks_out_none``.
@@ -106,7 +106,10 @@ def databricks_in_inc(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSp
     output_tables=["db_none"],
 )
 def databricks_in_none(city: TableFrameSpec) -> TableFrameSpec:
-    return None if city is None else city
+    # Zero rows -> an empty frame with the query's columns, published as it is: a
+    # version with no rows. The slot is None only while the driver leaves the columns
+    # untyped and no run has had data, and returning it keeps the table without data.
+    return city
 
 
 # --- DEST (input from datagen caps_input) ------------------------------------

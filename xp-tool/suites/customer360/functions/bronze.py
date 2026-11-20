@@ -8,13 +8,18 @@ finance   build_cdc_bronze per table: the stream's rows with their op (i/u/d, an
           the l of the initial load) and commit time as @td.medallion.op /
           source_ts, the new image as plain columns.
 accounts, opportunities
-          build_snapshot_diff_cdc_bronze: each new snapshot file diffed against
-          the one before it (@HEAD^) as synthetic i/u/d rows; the first one is
-          a reset and the whole file as inserts.
+          build_snapshot_diff_cdc_bronze: the snapshot at @HEAD diffed against
+          the one this function diffed before, kept in <t>_snapshot, as
+          synthetic i/u/d rows; the first one is a reset and the whole file as
+          inserts.
 usage     build_append_only_cdc_bronze: every new row an insert at its day.
 
-A snapshot table with no new version this fire is left alone: the helper reads
-an empty @NEW as a refresh and would reload the whole table.
+Every bronze table is a batch, read at @NEW by silver, so a run with nothing
+new writes an empty one, never None (its readers would take the last batch
+again). A snapshot is diffed against the last one diffed, not against @HEAD^:
+a publisher run that took no snapshot file keeps the table as it is (None),
+which still starts this function, and the diff is then empty. @HEAD^ would be
+the same pair as the run before, and diffing it again would repeat its rows.
 """
 
 from __future__ import annotations
@@ -22,13 +27,14 @@ from __future__ import annotations
 import tabsdatak.tableframe.datatypes as td
 from tabsdatak._medallion.bronze.append_only_cdc import build_append_only_cdc_bronze
 from tabsdatak._medallion.bronze.snapshot_diff_cdc import build_snapshot_diff_cdc_bronze
-from tabsdatak.api import TableFrameSpec, TableFramesSpec, transformer
+from tabsdatak.api import TableFrameSpec, TableFramesSpec, TablesTrigger, transformer
+from tabsdatak.tableframe import TableFrame
 from tabsdatak.tableframe.functions import col
 
 try:
-    from ._logic import cdc_bronze, present
+    from ._logic import cdc_bronze, is_empty, present
 except ImportError:
-    from _logic import cdc_bronze, present
+    from _logic import cdc_bronze, is_empty, present
 
 FINANCE_PK = {
     "plans": [{"plan_id": td.Int64}],
@@ -73,54 +79,58 @@ def tfr_fin_bronze(
 
 
 def _snapshot_bronze(
-    head: TableFrameSpec, prev: TableFrameSpec, new: TableFramesSpec, pk: list[dict]
-) -> TableFrameSpec:
-    if head is None or not present(new):
-        return None
-    return build_snapshot_diff_cdc_bronze(prev=prev, head=head, new=present(new), pk=pk)
+    head: TableFrameSpec, last: TableFrameSpec, pk: list[dict]
+) -> tuple[TableFrameSpec, TableFrameSpec]:
+    """The snapshot at ``head`` diffed against ``last``, the one this function
+    diffed before, and the snapshot to keep as ``last``. A run whose snapshot
+    did not change writes an empty batch and keeps ``last``."""
+    if head is None:
+        return None, None
+    diff = build_snapshot_diff_cdc_bronze(prev=last, head=head, new=[head], pk=pk)
+    return diff, None if last is not None and is_empty(diff) else head
 
 
 @transformer(
-    input_tables=[
-        "crm_and_usage/crm_accounts@HEAD",
-        "crm_and_usage/crm_accounts@HEAD^",
-        "crm_and_usage/crm_accounts@NEW",
-    ],
-    output_tables=["accounts_bronze"],
+    input_tables=["crm_and_usage/crm_accounts@HEAD", "accounts_snapshot@HEAD"],
+    output_tables=["accounts_bronze", "accounts_snapshot"],
+    trigger_by=TablesTrigger(tables=["crm_and_usage/crm_accounts"]),
 )
 def tfr_accounts_bronze(
-    head: TableFrameSpec, prev: TableFrameSpec, new: TableFramesSpec
-) -> TableFrameSpec:
-    return _snapshot_bronze(head, prev, new, [{"Id": td.String}])
+    head: TableFrameSpec, last: TableFrameSpec
+) -> tuple[TableFrameSpec, TableFrameSpec]:
+    return _snapshot_bronze(head, last, [{"Id": td.String}])
+
+
+@transformer(
+    input_tables=["crm_and_usage/crm_opportunities@HEAD", "opportunities_snapshot@HEAD"],
+    output_tables=["opportunities_bronze", "opportunities_snapshot"],
+    trigger_by=TablesTrigger(tables=["crm_and_usage/crm_opportunities"]),
+)
+def tfr_opportunities_bronze(
+    head: TableFrameSpec, last: TableFrameSpec
+) -> tuple[TableFrameSpec, TableFrameSpec]:
+    return _snapshot_bronze(head, last, [{"Id": td.String}])
+
+
+def _stamped(usage: TableFrame) -> TableFrame:
+    # The helper stamps an event time from a datetime column; a usage row's
+    # time is its day.
+    return usage.with_columns(col("UsageDate").cast(td.Datetime).alias("UsageTs"))
 
 
 @transformer(
     input_tables=[
-        "crm_and_usage/crm_opportunities@HEAD",
-        "crm_and_usage/crm_opportunities@HEAD^",
-        "crm_and_usage/crm_opportunities@NEW",
+        "crm_and_usage/product_usage_daily@NEW",
+        "crm_and_usage/product_usage_daily@HEAD",
     ],
-    output_tables=["opportunities_bronze"],
-)
-def tfr_opportunities_bronze(
-    head: TableFrameSpec, prev: TableFrameSpec, new: TableFramesSpec
-) -> TableFrameSpec:
-    return _snapshot_bronze(head, prev, new, [{"Id": td.String}])
-
-
-@transformer(
-    input_tables=["crm_and_usage/product_usage_daily@NEW"],
     output_tables=["usage_bronze"],
 )
-def tfr_usage_bronze(new: TableFramesSpec) -> TableFrameSpec:
-    frames = present(new)
-    if not frames:
-        return None
-    # The helper stamps an event time from a datetime column; a usage row's
-    # time is its day.
-    frames = [f.with_columns(col("UsageDate").cast(td.Datetime).alias("UsageTs")) for f in frames]
+def tfr_usage_bronze(new: TableFramesSpec, head: TableFrameSpec) -> TableFrameSpec:
+    # A run that took no usage file hands an empty frame: an empty batch, with
+    # the bronze columns, and so does a run with no new version (from head).
     return build_append_only_cdc_bronze(
-        new=frames,
+        new=[_stamped(f) for f in present(new)],
         pk=[{"AccountId": td.String}, {"UsageDate": td.Date}],
         event_ts_col="UsageTs",
+        head=None if head is None else _stamped(head),
     )

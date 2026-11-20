@@ -32,9 +32,9 @@ Marts
 Every table here but fct_usage_daily is rebuilt whole each run from the silver
 state, so a CDC delete, a reset or a closed version is reflected as it is.
 fct_usage_daily adds the new days to its prior state, one row per account and
-day, and returns that state when no day arrived: a ``None`` would reach the Snowflake subscriber as no table.
-A function returns ``None`` only before both sources have loaded, and the suite
-registers this layer after they have.
+day, and writes that state again when no day arrived. A function returns
+``None`` only before both sources have loaded, and the suite registers this
+layer after they have.
 """
 
 from __future__ import annotations
@@ -48,9 +48,9 @@ from tabsdatak.tableframe import TableFrame
 from tabsdatak.tableframe.functions import col, concat, lit
 
 try:
-    from ._logic import LIVE_STATUSES, is_empty, present
+    from ._logic import LIVE_STATUSES, with_rows
 except ImportError:
-    from _logic import LIVE_STATUSES, is_empty, present
+    from _logic import LIVE_STATUSES, with_rows
 
 ACCOUNT_ATTRS = {
     "Id": "salesforce_account_id",
@@ -102,33 +102,29 @@ def tfr_dim_customer(customers: TableFrameSpec, accounts: TableFrameSpec) -> Tab
 
 
 @transformer(
-    input_tables=[
-        "dim_customer_history@HEAD",
-        "silver/customers_expired_silver@NEW",
-        "silver/customers_valid_silver@HEAD",
-    ],
+    input_tables=["silver/customers_expired_silver", "silver/customers_valid_silver"],
     output_tables=["dim_customer_history"],
     trigger_by=TablesTrigger(tables=["silver/customers_valid_silver"]),
 )
-def tfr_dim_customer_history(
-    history: TableFrameSpec, expired: TableFramesSpec, valid: TableFrameSpec
-) -> TableFrameSpec:
-    return None if valid is None else build_type2_dim(history, present(expired), valid)
+def tfr_dim_customer_history(expired: TableFrameSpec, valid: TableFrameSpec) -> TableFrameSpec:
+    # The expired silver holds the whole closed history, so the dimension is
+    # rebuilt from it and the open versions, with no prior history to add.
+    if expired is None or valid is None:
+        return None
+    return build_type2_dim(None, [expired], valid)
 
 
 @transformer(
-    input_tables=[
-        "dim_account_history@HEAD",
-        "silver/accounts_expired_silver@NEW",
-        "silver/accounts_valid_silver@HEAD",
-    ],
+    input_tables=["silver/accounts_expired_silver", "silver/accounts_valid_silver"],
     output_tables=["dim_account_history"],
     trigger_by=TablesTrigger(tables=["silver/accounts_valid_silver"]),
 )
-def tfr_dim_account_history(
-    history: TableFrameSpec, expired: TableFramesSpec, valid: TableFrameSpec
-) -> TableFrameSpec:
-    return None if valid is None else build_type2_dim(history, present(expired), valid)
+def tfr_dim_account_history(expired: TableFrameSpec, valid: TableFrameSpec) -> TableFrameSpec:
+    # The expired silver holds the whole closed history, so the dimension is
+    # rebuilt from it and the open versions, with no prior history to add.
+    if expired is None or valid is None:
+        return None
+    return build_type2_dim(None, [expired], valid)
 
 
 @transformer(
@@ -255,7 +251,7 @@ def tfr_fct_usage_daily(
     customers: TableFrameSpec,
     subscriptions: TableFrameSpec,
 ) -> TableFrameSpec:
-    frames = [f for f in present(usage) if not is_empty(f)]
+    frames = with_rows(usage)
     if not frames or customers is None or subscriptions is None:
         return head
     # The seats finance bills each customer for now: its one live subscription.
@@ -283,10 +279,9 @@ def tfr_fct_usage_daily(
             _date_sk("usage_date").alias("date_sk"),
         )
     )
-    # Keyed on (account, day), the last arrival winning: a fire may be handed a
-    # usage version an earlier one already added (a run that published no new
-    # file was seen to hand the last one over again), and a day counted twice
-    # would double its account's usage.
+    # Keyed on (account, day), the last arrival winning: a day that lands again
+    # (a usage file staged twice, a version handed over again) would otherwise
+    # double its account's usage.
     rows = added if head is None else concat([head, added], how="diagonal_relaxed")
     return rows.unique(subset=["salesforce_account_id", "usage_date"], keep="last")
 

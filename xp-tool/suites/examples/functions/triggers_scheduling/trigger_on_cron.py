@@ -31,8 +31,9 @@ schedules, so anything valid there is valid here.
 PAIRED WITH A CHUNKED SOURCE, which is what makes a schedule observable:
 `Data(df, chunk_size=N)` emits the NEXT N rows per RUN, advancing an offset kept
 in the plugin's per-flow state. So this table grows by 5 rows a minute and walks
-the 20-row frame in four ticks; on the fifth the slot arrives as `None` and
-nothing is published — the run still happens, it just emits no batch.
+the 20-row frame in four ticks; on the fifth the slot arrives as an EMPTY frame
+with the same columns, and the table gets a version with no rows — the run still
+happens, and a reader at `@NEW` gets no batch.
 
 That cursor advances PER RUN, whoever started it. A `trigger_by` function can
 still be fired by hand, and doing so consumes a chunk exactly as a tick would.
@@ -67,5 +68,5 @@ from tabsdatak.conn.dev import Data, DataGenSrc
     trigger_by=CronTrigger(mask="* * * * *"),
 )
 def trigger_on_cron(batch: TableFrameSpec) -> TableFrameSpec:
-    # The next 5 rows, once a minute, then None once the 20 are spent.
+    # The next 5 rows, once a minute, then an empty frame once the 20 are spent.
     return batch

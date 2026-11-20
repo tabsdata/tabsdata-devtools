@@ -4,12 +4,13 @@
 
 """EXAMPLE — SQL Server destination: RETURNING None.
 
-The write is NOT invoked for that slot: nothing is inserted — and, importantly,
-nothing is TRUNCATED either. A `replace` sink that returns `None` leaves the
-target's previous contents exactly as they were, rather than emptying it.
+`None` for a slot leaves its table as it is: nothing is inserted — and,
+importantly, nothing is TRUNCATED either, even under `replace`.
 
-That asymmetry is the useful part: "no data this run" never destroys what is
-already there.
+An EMPTY FRAME is not the same thing. It writes no rows, and under `replace`
+that EMPTIES the table. So decide which one a quiet run should mean: `None`
+when the target's rows are still right, an empty frame when the table should
+hold what this run produced — nothing.
 """
 from __future__ import annotations
 

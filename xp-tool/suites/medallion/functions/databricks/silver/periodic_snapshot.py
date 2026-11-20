@@ -16,8 +16,14 @@ from tabsdatak.api import TableFrameSpec, TableFramesSpec, transformer
 
 
 @transformer(
-    input_tables=["databricks_in_bronze/periodic_bronze@NEW"],
+    input_tables=[
+        "databricks_in_bronze/periodic_bronze@NEW",
+        "databricks_in_bronze/periodic_bronze@HEAD",
+    ],
     output_tables=["periodic_silver"],
 )
-def tfr_period_silver(bronze: TableFramesSpec) -> TableFrameSpec:
-    return build_periodic_snapshot_silver(bronze)
+def tfr_period_silver(bronze: TableFramesSpec, head: TableFrameSpec) -> TableFrameSpec:
+    # `head` gives the columns for a run with no new version: the table then
+    # gets no rows instead of None, which would hand its @NEW readers the last
+    # batch again.
+    return build_periodic_snapshot_silver(bronze, head=head)

@@ -7,7 +7,8 @@ Db2 dialect: FETCH FIRST 10 ROWS ONLY; unquoted identifiers fold to UPPERCASE).
 
 SOURCE (`@publisher`, collection ``db2_in``, reads seeded ``db2_world_xs``):
 - ``db2_in`` (base 3 queries), ``db2_in_inc`` (watermark; column is ``ID`` uppercase),
-  ``db2_in_none`` (WHERE 1=0), ``db2_in_multiquery`` (2 queries, transactional=False).
+  ``db2_in_none`` (WHERE 1=0 -> an empty frame of the query's columns),
+  ``db2_in_multiquery`` (2 queries, transactional=False).
 
 DEST (`@subscriber`, collection ``db2_out``, input from datagen ``caps_input/cap_rows``):
 - ``db2_out_append`` / ``db2_out_replace`` / ``db2_out_none``.
@@ -102,7 +103,10 @@ def db2_in_inc(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
     output_tables=["d2_none"],
 )
 def db2_in_none(city: TableFrameSpec) -> TableFrameSpec:
-    return None if city is None else city
+    # Zero rows -> an empty frame with the query's columns, published as it is: a
+    # version with no rows. The slot is None only while the driver leaves the columns
+    # untyped and no run has had data, and returning it keeps the table without data.
+    return city
 
 
 @publisher(

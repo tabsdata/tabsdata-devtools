@@ -121,9 +121,10 @@ def stream_map(
     employees: TableFramesSpec,
     departments: TableFramesSpec,
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
-    # One slot per tracked table, each an ARRAY of the frames this flush carried.
-    # `concat` drops Nones and returns None for an empty list, so it doubles as
-    # the "this flush carried nothing for this slot" guard. Vertical (the strict
-    # default) on purpose: a mid-stream schema change should surface here rather
-    # than be absorbed silently.
+    # One slot per tracked table, each an ARRAY of the frames this batch carried.
+    # A table with no changes in the batch hands ONE EMPTY frame with its last
+    # columns, so `concat` publishes a version with no rows and an `@NEW` reader
+    # gets no batch. Only before its first change is the list empty and the
+    # result None. Vertical (the strict default) on purpose: a mid-stream
+    # schema change should surface here rather than be absorbed silently.
     return (concat(employees), concat(departments))

@@ -80,7 +80,7 @@ schema registry and its wire format), live with the other Kafka suites in
 | --- | --- |
 | `<c>_src_paths` | one fixed path, a wildcard, several paths folded one way or the other; array slots and `concat`; one source reads one FORMAT |
 | `<c>_src_formats` | `format` (incl. the `.ndjson` case `AUTO` cannot infer) and CSV `format_cfg`, reader and writer sides mirrored |
-| `<c>_src_lastmodified` | `initial_last_modified`: the advancing cutoff, the empty-match no-op, full reload as the contrast |
+| `<c>_src_lastmodified` | `initial_last_modified`: the advancing cutoff, what a run with no new file hands (`incremental`), full reload as the contrast |
 
 ### Sources — SQL
 
@@ -105,7 +105,7 @@ schema registry and its wire format), live with the other Kafka suites in
 
 | suite | what it teaches |
 | --- | --- |
-| `<c>_dest_formats` | the four writer formats and the CSV writer options; the returned-`None` skip. `localfile`, `s3`, `gcs`, `az` |
+| `<c>_dest_formats` | the four writer formats and the CSV writer options; `None` (no file) versus an empty frame (a file without rows). `localfile`, `s3`, `gcs`, `az` |
 | `<c>_dest_tokens` | `${TRX_ID}` / `${EXEC_PLAN_ID}` / `${EXEC_PLAN_TS}`: one file per run instead of overwriting one |
 | `<c>_dest_modes` | `append` vs `replace` (neither is an upsert), multi-table writes, `transactional`, when types are decided. `postgres`, `mysql`, `mssql`, `oracle`, `db2` |
 | `<w>_dest_modes` | the same shape plus the staging hop a bulk loader adds. `snowflake`, `databricks`, `clickhouse`, `bigquery` |
@@ -129,10 +129,22 @@ schema registry and its wire format), live with the other Kafka suites in
   one slot per `paths` entry, each a *list* of the frames that entry matched — so
   its parameters are always folded with `concat`. A SQL source is SINGLE mode:
   one frame per query. A CDC or Kafka stream is array mode again.
-* **Returning `None` publishes nothing.** No new table version, so nothing
-  downstream fires; on the destination side, no write at all — and no truncate,
-  so a `replace` sink returning `None` leaves its target intact. Returning an
-  *empty frame* is a different thing and does trigger downstream work.
+* **`None` keeps the data; an empty frame writes no rows.** Every run writes a
+  new version of each output table. A frame, empty or not, is a version with
+  exactly those rows. `None` is a version that stands for the previous one: a
+  reader at `@HEAD` sees the previous rows, a reader at `@NEW` receives them
+  again, and the functions reading the table run either way. So a table that
+  holds one batch per version gets an empty frame when nothing is new; `None`
+  is for a table whose current rows are still right. On the destination side
+  `None` leaves the target as it is, while an empty frame writes no rows —
+  it empties a `replace` target and writes a file without rows.
+* **A source with nothing new hands an empty frame**, with the columns of the
+  last run that had data (one such frame in a list slot). The slot is `None`
+  (`[]` for a list) only before any run had data; a SQL query and a Salesforce
+  sObject type their columns, so they hand an empty frame from the first run.
+  The one exception is a file source with `incremental=False`, where a path
+  that takes no new file hands `[]`: nothing changed, and `None` keeps the
+  table's data.
 * **`@NEW` vs `@HEAD`.** `coll/table@NEW` means "run when this table gets a new
   version"; `coll/table@HEAD` means "and read the current version of that one". A
   reference of either kind puts the function in the producer's execution plan.

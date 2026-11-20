@@ -10,7 +10,7 @@ Part of the db2 medallion pipeline (source Db2, domain db2_bronze_xs). Collectio
 from __future__ import annotations
 
 from tabsdatak._medallion.gold.dim import build_type1_dim, build_type2_dim
-from tabsdatak.api import TableFrameSpec, TableFramesSpec, transformer
+from tabsdatak.api import TableFrameSpec, TablesTrigger, transformer
 
 
 @transformer(
@@ -23,20 +23,21 @@ def tfr_dim_cdc_entity_type1(current: TableFrameSpec) -> TableFrameSpec:
 
 @transformer(
     input_tables=[
-        "dim_cdc_entity_history@HEAD",
-        "db2_in_silver/cdc_expired_silver@NEW",
+        "db2_in_silver/cdc_expired_silver@HEAD",
         "db2_in_silver/cdc_valid_silver@HEAD",
     ],
     output_tables=["dim_cdc_entity_history"],
+    trigger_by=TablesTrigger(tables=["db2_in_silver/cdc_valid_silver"]),
 )
 def tfr_dim_cdc_entity_history_type2(
-    history: TableFrameSpec,
-    expired_new: TableFramesSpec,
+    expired: TableFrameSpec,
     valid: TableFrameSpec,
 ) -> TableFrameSpec:
     if valid is None:
         return None
-    return build_type2_dim(history, expired_new, valid)
+    # The expired silver holds the whole closed history in every version, so
+    # the dim is rebuilt from it alone; adding its own @HEAD would repeat it.
+    return build_type2_dim(None, [expired], valid)
 
 
 @transformer(

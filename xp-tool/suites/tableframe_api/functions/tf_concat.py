@@ -9,8 +9,8 @@ None/empty contract that polars cannot express:
     concat([])          -> None
 
 Those three use an ``expected`` override (polars would raise on None / []). They
-encode the INTENDED behaviour: today tabsdatak's concat forwards to ``pl.concat``
-and raises on all three, so they are RED until concat special-cases None/empty."""
+are the contract a function with nothing new stands on: ``concat`` of an ``@NEW``
+input with no version is None, and returning None keeps the table's data."""
 from __future__ import annotations
 
 import polars as pl

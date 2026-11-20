@@ -2,30 +2,39 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""databricks · gold · append_only — append-events fact (build_fact).
+"""databricks · gold · append_only — append-events fact (build_fact_table).
 
 Part of the databricks medallion pipeline (source Databricks, domain databricks_bronze_xs). Collection databricks_in_gold; tables are referenced cross-collection between layers and bare within a layer."""
 
 
 from __future__ import annotations
 
-from tabsdatak._medallion.gold.fact import build_fact
-from tabsdatak.api import TableFrameSpec, TableFramesSpec, transformer
+from tabsdatak._medallion.gold.fact import build_fact_table
+from tabsdatak.api import TableFrameSpec, TableFramesSpec, TablesTrigger, transformer
 
 
 @transformer(
-    input_tables=["databricks_in_silver/append_silver@NEW", "dim_entity_history@HEAD"],
+    input_tables=[
+        "databricks_in_silver/append_silver@NEW",
+        "dim_entity_history@HEAD",
+        "fct_append@HEAD",
+    ],
     output_tables=["fct_append"],
+    trigger_by=TablesTrigger(tables=["databricks_in_silver/append_silver"]),
 )
 def tfr_fct_append(
     rows: TableFramesSpec,
     entity_history: TableFrameSpec,
+    fct_head: TableFrameSpec,
 ) -> TableFrameSpec:
     if entity_history is None:
         return None
-    return build_fact(
+    # The subscribers replace their destination with this table, so it holds
+    # every fact: the new ones are added to its own @HEAD.
+    return build_fact_table(
         rows,
         dim_versions=[
             (entity_history, ["tenant_id", "entity_id"], "entity_version_sk")
         ],
+        fact_head=fct_head,
     )

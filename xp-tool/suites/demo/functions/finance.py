@@ -122,8 +122,10 @@ def stream_finance_changes(
     events: TableFramesSpec,
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
     # One slot per tracked table, each an ARRAY of the frames this flush carried.
-    # `concat` returns None for an empty list, so it doubles as the "nothing for
-    # this slot" guard.
+    # A table the flush carried nothing for arrives as one empty frame with the
+    # columns of its last batch, and `concat` publishes it as a version with no
+    # rows; before the table's first change its slot is `[]` and `concat` gives
+    # None.
     return (concat(subscriptions), concat(events))
 
 
@@ -306,19 +308,24 @@ def sink_subscription_timeline(t: TableFrameSpec) -> TableFrameSpec:
 # These fire by table dependency each time the stream publishes a flush. The
 # `${EXEC_PLAN_TS}` token is the FILE CONNECTOR's own (substituted server-side at
 # write time), so the flushes accumulate in time order instead of overwriting.
+# An appended destination reads @NEW: every flush is written once, also when
+# several commit between two runs of a sink, where @HEAD would write only the
+# last. A flush without changes for a table is a version with no rows, and its
+# sink writes an object without rows for it; before a table's first change
+# there is nothing to write (`concat` gives None).
 @subscriber(
     destination=S3Dest(paths=["finance/changes/${EXEC_PLAN_TS}/subscription_changes.parquet"]),
-    input_tables=["finance_cdc/subscription_changes"],
+    input_tables=["finance_cdc/subscription_changes@NEW"],
 )
-def sink_subscription_changes(t: TableFrameSpec) -> TableFrameSpec:
-    return t
+def sink_subscription_changes(t: TableFramesSpec) -> TableFrameSpec:
+    return concat(t)
 
 
 @subscriber(
     destination=S3Dest(
         paths=["finance/changes/${EXEC_PLAN_TS}/subscription_event_changes.parquet"]
     ),
-    input_tables=["finance_cdc/subscription_event_changes"],
+    input_tables=["finance_cdc/subscription_event_changes@NEW"],
 )
-def sink_subscription_event_changes(t: TableFrameSpec) -> TableFrameSpec:
-    return t
+def sink_subscription_event_changes(t: TableFramesSpec) -> TableFrameSpec:
+    return concat(t)

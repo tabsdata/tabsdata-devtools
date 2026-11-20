@@ -34,6 +34,17 @@ DRIVING IT — run the project more than once
                --entity city --ops Insert --sets 5
     3. `tdd xp run-triggers --project <project> --monitor --time-out 30m`
     This reader imports only the new file on the second run.
+
+WHEN A RUN FINDS NOTHING NEW
+    `incremental` (default `True`) says each run ADDS to what was read before.
+    A run that takes no new file then hands ONE EMPTY frame with the columns of
+    the last run that had data, so `concat` publishes a version with no rows:
+    a reader of this table at `@NEW` gets no batch. Before any run has had
+    data there are no columns to give, and the slot is an empty list.
+
+    `incremental=False` says each run REPLACES what was read before (a snapshot
+    file rewritten in place). A run that takes no new file then hands nothing:
+    `concat` returns `None`, and the table keeps the data it has.
 """
 from __future__ import annotations
 
@@ -52,6 +63,7 @@ from tabsdatak.tableframe.functions import concat
     output_tables=["city_new"],
 )
 def read_since_cutoff(city: TableFramesSpec) -> TableFrameSpec:
-    # `concat` returns None for an empty list, so "no new files" publishes NO
-    # version of the table at all — see read_future_cutoff.py.
+    # No new file: one empty frame with the last columns, so this publishes a
+    # version with no rows. Only before the first file is the list empty and
+    # the result None — see read_future_cutoff.py.
     return concat(city)

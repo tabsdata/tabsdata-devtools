@@ -19,8 +19,9 @@ PUBLISHERS (`@publisher` + ``CronTrigger``, collection ``cron_src``):
 - ``cron_pub_min``    : ``* * * * *`` (every minute) over ``Data(_CHUNK, chunk_size=5)``
                         — each tick emits the NEXT 5 rows, so the table grows by 5 a
                         minute and walks all 20 rows in four ticks. Once the frame is
-                        exhausted the slot arrives as ``None`` and nothing is published
-                        (the run still happens, it just emits no batch). The headline
+                        exhausted the slot is an empty frame with the same columns, and
+                        a version with no rows is published every minute; the
+                        transformer and the subscriber still fire. The headline
                         case: visible progress with zero manual triggering.
 - ``cron_pub_2min``   : ``*/2 * * * *`` over a FIXED 3-row frame — every other minute
                         republishes the same rows, so the version count grows while the
@@ -31,11 +32,13 @@ PUBLISHERS (`@publisher` + ``CronTrigger``, collection ``cron_src``):
 
 DOWNSTREAM (the other two trigger kinds, which publishers cannot use):
 - ``cron_tfr_tables`` : `@transformer` with ``TablesTrigger(tables=["cron_src/cron_chunk"])``
-                        — fires when the every-minute publisher lands a batch, proving
+                        — fires when the every-minute publisher commits a version, with
+                        rows or not, proving
                         the cron -> dependent-trigger chain. Row-preserving ``select``
                         (a transformer's output must stay row-preserving).
 - ``cron_sub_all``    : `@subscriber` with ``AllTablesTrigger()`` — fires when ANY table
-                        it reads produces a batch, into ``TrashDest`` (a no-op sink, so
+                        it reads gets a version, with rows or not, into ``TrashDest`` (a
+                        no-op sink, so
                         the suite needs no destination backend).
 
 A ``trigger_by`` function can ALSO be run by hand; the chunk cursor advances per RUN
@@ -60,7 +63,7 @@ from tabsdatak.tableframe import TableFrame
 from tabsdatak.tableframe.functions import col
 
 # 20 rows walked 5-at-a-time, so four cron ticks consume the frame and the fifth
-# publishes nothing — the chunk cursor is per-run state, not per-schedule.
+# publishes an empty frame — the chunk cursor is per-run state, not per-schedule.
 _CHUNK = pl.DataFrame(
     {
         "id": list(range(1, 21)),
@@ -83,7 +86,7 @@ _ROWS = pl.DataFrame(
     trigger_by=CronTrigger(mask="* * * * *"),
 )
 def cron_pub_min(chunk: TableFrameSpec) -> TableFrameSpec:
-    # Every minute: the next 5 rows, then None once the 20 are spent.
+    # Every minute: the next 5 rows, then an empty frame once the 20 are spent.
     return chunk
 
 
@@ -128,6 +131,7 @@ def cron_tfr_tables(chunk: TableFrameSpec) -> TableFrameSpec:
     trigger_by=AllTablesTrigger(),
 )
 def cron_sub_all(checked: TableFrameSpec) -> TableFrameSpec:
-    # AllTablesTrigger: fires when any table this function reads produces a batch.
+    # AllTablesTrigger: fires when any table this function reads gets a version, with
+    # rows or not.
     # TrashDest discards the rows, so no destination backend is needed.
     return TableFrame.empty() if checked is None else checked

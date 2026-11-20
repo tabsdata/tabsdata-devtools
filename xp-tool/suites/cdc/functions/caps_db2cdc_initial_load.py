@@ -95,9 +95,10 @@ def _source(cfg: dict = _CFG) -> Db2CdcStreamSrc:
     )
 
 
-# One slot per tracked table, each an ARRAY of the frames that flush carried; `concat`
-# drops None entries and returns None for an empty list, so it doubles as the "this
-# flush carried nothing for this table" guard.
+# One slot per tracked table, each an ARRAY of the frames that flush carried. A table
+# the flush carried nothing for arrives as one empty frame with the columns of its last
+# batch, and `concat` publishes it as a version with no rows; before the table's first
+# data its slot is `[]` and `concat` gives None.
 @stream_publisher(
     source=_source(),
     batch_min_secs=unsafe_seconds(10),

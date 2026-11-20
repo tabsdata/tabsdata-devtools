@@ -40,6 +40,7 @@ from tabsdatak.conn.oracle import OracleSrc
     output_tables=["city_since"],
 )
 def read_composite_watermark(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("ID", "POPULATION")

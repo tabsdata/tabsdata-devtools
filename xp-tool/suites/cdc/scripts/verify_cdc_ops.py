@@ -130,6 +130,9 @@ def get_table_versions(proj: str, coll: str, table: str) -> list[str]:
         tdd("tdk", "table", "versions", "--proj", proj, "--coll", coll, "--name", table,
             "--max-result", "0", "--format", "json", *PROFILE)
     )
+    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
+    if isinstance(versions, dict):
+        versions = versions.get("items") or []
     changed = sorted((v for v in versions if v.get("data_changed")), key=lambda v: v.get("created_at") or 0)
     return [v["id"] for v in changed]
 

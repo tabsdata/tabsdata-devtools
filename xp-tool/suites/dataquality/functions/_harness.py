@@ -263,7 +263,7 @@ def _tuplify(value) -> tuple:
 
 def _materialize(got):
     # A received result -> eager polars DataFrame (system columns dropped), or None
-    # when the slot is empty (no version was produced for it).
+    # when the table has no version with data yet.
     return got._to_polars_lf().collect() if got is not None else None
 
 
