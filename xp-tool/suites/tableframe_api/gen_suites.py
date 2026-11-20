@@ -56,7 +56,8 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         ["tf_join", "tf_join_multi"],
     ),
     "frame_concat": (
-        "functions.concat (vertical / diagonal).",
+        "functions.concat (vertical / diagonal), and its None/empty contract: None for "
+        "None or [], None items skipped.",
         ["tf_concat"],
     ),
     "frame_group_by": (

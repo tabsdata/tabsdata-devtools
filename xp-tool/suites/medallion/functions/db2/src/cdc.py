@@ -28,4 +28,7 @@ def pub_cdc_stream(df: TableFramesSpec) -> TableFrameSpec:
     # unquoted columns upper-cased, so the data columns are lower-cased to match
     # the other systems; the `@td.*` / `$td.*` metadata columns keep their names.
     tf = concat(df)
+    if tf is None:
+        # No batch has had data yet, so there are no columns to rename.
+        return None
     return tf.rename({c: c.lower() for c in tf.columns if not c.startswith(("@", "$"))})

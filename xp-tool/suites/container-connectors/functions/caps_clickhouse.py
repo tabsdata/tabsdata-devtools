@@ -12,7 +12,8 @@ DEST variants (`@subscriber`, collection ``clickhouse_out``):
                                re-running ACCUMULATES.
 - ``clickhouse_out_replace`` : ``if_table_exists="replace"`` — first run creates cap_replace,
                                re-running DROP+recreates (row count stays).
-- ``clickhouse_out_none``    : return-None contract (write_out not invoked).
+- ``clickhouse_out_none``    : returns None, which leaves the destination as it is
+                               (the plugin is called with None and writes nothing).
 
 SCHEMA EVOLUTION (two functions writing the SAME table ``cap_evolve``, run in order):
 - ``clickhouse_evolve_v1`` : writes the NARROW ``cap_evo_v1`` (code, name) with
@@ -54,7 +55,8 @@ def clickhouse_out_replace(rows: TableFrameSpec) -> TableFrameSpec:
     input_tables=["caps_input/cap_rows"],
 )
 def clickhouse_out_none(rows: TableFrameSpec) -> TableFrameSpec:
-    # Return-None contract: write_out is NOT invoked.
+    # None leaves the destination as it is: the plugin is called with None for the
+    # slot and writes nothing.
     return None
 
 

@@ -111,7 +111,8 @@ MISSING_COMPANY_NAME = {"[not provided]", "N/A", "Unknown", "-", "none"}
     ],
 )
 def leads_report(leads: TableFrameSpec) -> TableFrameSpec:
-    # After the tenth run the source is spent and the slot None.
+    # After the tenth run the source is spent and the slot is an empty frame of
+    # the report's columns: a version with no rows.
     return leads
 
 

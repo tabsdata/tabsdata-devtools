@@ -4,15 +4,18 @@
 
 """EXAMPLE — Databricks source: WHEN THE QUERY MATCHES NOTHING.
 
-Zero rows means the slot arrives as `None`, and returning `None` publishes NO new
-version of the table. Downstream `@NEW` dependants do not fire — which is what
-"nothing arrived this run" should mean.
+Zero rows still hands a frame: an EMPTY one with the query's columns, typed by
+the database. Returning it publishes a version with no rows, so a reader of
+this table at `@NEW` gets no batch — which is what "nothing arrived this run"
+should mean.
 
-Returning an EMPTY FRAME instead publishes a real, empty version and DOES trigger
-downstream work. Both are legitimate; pick deliberately.
+Do NOT turn it into `None`. A table returned as `None` keeps its previous data:
+the new version stands for the one before, so a reader at `@HEAD` sees the old
+rows and a reader at `@NEW` receives them AGAIN. `None` is for a table whose
+current rows are still right, never for "no rows this run".
 
-The body is written the long way to make the contract visible. In real code
-`return city` does the same thing, because the slot is already `None`.
+The slot itself is `None` only when the result leaves a column untyped and no
+earlier run typed them all; returning it then keeps the table without data.
 """
 from __future__ import annotations
 
@@ -25,6 +28,4 @@ from tabsdatak.conn.databricks import DatabricksSrc
     output_tables=["city_empty"],
 )
 def read_no_rows(city: TableFrameSpec) -> TableFrameSpec:
-    if city is None:
-        return None
     return city

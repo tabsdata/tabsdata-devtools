@@ -8,7 +8,9 @@ MySQL dialect).
 SOURCE (`@publisher`, collection ``mysql_in``, reads the seeded ``mysql_world_xs`` domain):
 - ``mysql_in``            : base, three ``SELECT *`` queries -> three slots.
 - ``mysql_in_inc``        : incremental watermark (``id > :wm`` + ``ctx.set_attr``, ``LIMIT 10``).
-- ``mysql_in_none``       : ``WHERE 1=0`` -> empty single-mode slot -> publish None.
+- ``mysql_in_none``       : ``WHERE 1=0`` -> an empty frame with the query's columns,
+                            published as a version with no rows (``None`` only when the
+                            driver leaves the columns untyped and no run has had data).
 - ``mysql_in_multiquery`` : two queries -> two slots, ``transactional=False``.
 
 DEST (`@subscriber`, collection ``mysql_out``, input from datagen ``caps_input/cap_rows``):
@@ -105,7 +107,10 @@ def mysql_in_inc(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
     output_tables=["my_none"],
 )
 def mysql_in_none(city: TableFrameSpec) -> TableFrameSpec:
-    return None if city is None else city
+    # Zero rows -> an empty frame with the query's columns, published as it is: a
+    # version with no rows. The slot is None only while the driver leaves the columns
+    # untyped and no run has had data, and returning it keeps the table without data.
+    return city
 
 
 @publisher(

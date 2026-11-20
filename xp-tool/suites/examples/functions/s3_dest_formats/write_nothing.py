@@ -4,12 +4,16 @@
 
 """EXAMPLE — S3 destination: RETURNING None, which writes NOTHING.
 
-Not an empty file — no file. The write is not invoked at all, and any previous
-file at that path is left exactly as it was.
+Not an empty file — no file. `None` for a slot leaves its destination as it
+is, so any previous file at that path stays exactly as it was.
 
-That is the contract for "this run had nothing worth emitting", and it composes
-with the source side: a publisher that returns `None` publishes no version, so
-nothing downstream fires, so a sink like this one is never even reached.
+An EMPTY FRAME is the other answer, and a different one: it writes a file
+WITHOUT ROWS. A subscriber that passes its input through gets that on a run
+with nothing new, because a table whose run had no rows holds an empty frame.
+
+The subscriber itself still runs: a publisher that returns `None` writes a
+version too — one that stands for the previous rows — and that starts the
+functions reading its table.
 """
 from __future__ import annotations
 

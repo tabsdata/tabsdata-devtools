@@ -14,9 +14,9 @@ next to an old dimension.
 All or nothing. The destination takes a frame for every table it writes or
 none at all: a subscriber that returns ``None`` for every slot writes nothing,
 and one that returns ``None`` for some fails its transaction. So until every
-gold table exists (gold's finance side builds before its revops side), and
-whenever a plan hands one over as ``None``, this returns ``None`` for all of
-them, and the warehouse keeps the last complete model.
+gold table has data (gold's finance side builds before its revops side), a
+table is ``None`` and this returns ``None`` for all of them, and the warehouse
+keeps the last complete model.
 
 Not atomic in Snowflake: the connector truncates and copies one table after
 another, with no transaction around them, so a reader can still catch the

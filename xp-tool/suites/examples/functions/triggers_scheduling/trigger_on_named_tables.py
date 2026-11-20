@@ -41,8 +41,9 @@ from tabsdatak.tableframe.functions import col
     trigger_by=TablesTrigger(tables=["scheduled/batches"]),
 )
 def trigger_on_named_tables(batch: TableFrameSpec) -> TableFrameSpec:
-    # A tick that published nothing (the chunked frame is spent) leaves this
-    # slot empty; returning None publishes no version rather than an empty one.
+    # None only until the publisher's first run. Once the chunked frame is
+    # spent, each tick brings an empty frame and this passes it on: a version
+    # with no rows — not None, which would keep the last batch.
     if batch is None:
         return None
     return batch.select(col("id"), col("name"))

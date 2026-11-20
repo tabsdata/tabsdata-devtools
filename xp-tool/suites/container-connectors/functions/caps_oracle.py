@@ -7,7 +7,8 @@ Oracle dialect: FETCH FIRST 10 ROWS ONLY; unquoted identifiers fold to UPPERCASE
 
 SOURCE (`@publisher`, collection ``oracle_in``, reads seeded ``oracle_world_xs``):
 - ``oracle_in`` (base 3 queries), ``oracle_in_inc`` (watermark; column is ``ID`` uppercase),
-  ``oracle_in_none`` (WHERE 1=0), ``oracle_in_multiquery`` (2 queries, transactional=False).
+  ``oracle_in_none`` (WHERE 1=0 -> an empty frame of the query's columns),
+  ``oracle_in_multiquery`` (2 queries, transactional=False).
 
 DEST (`@subscriber`, collection ``oracle_out``, input from datagen ``caps_input/cap_rows``):
 - ``oracle_out_append`` / ``oracle_out_replace`` / ``oracle_out_none``.
@@ -100,7 +101,10 @@ def oracle_in_inc(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
     output_tables=["or_none"],
 )
 def oracle_in_none(city: TableFrameSpec) -> TableFrameSpec:
-    return None if city is None else city
+    # Zero rows -> an empty frame with the query's columns, published as it is: a
+    # version with no rows. The slot is None only while the driver leaves the columns
+    # untyped and no run has had data, and returning it keeps the table without data.
+    return city
 
 
 @publisher(

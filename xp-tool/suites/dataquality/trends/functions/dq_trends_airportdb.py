@@ -14,7 +14,8 @@ Two functions:
   control row, then the binlog from the position the load is consistent at. It triggers
   once a minute: ``batch_min_secs=60`` and ``batch_max_secs=60`` stage a batch exactly a
   minute after the previous one while changes wait, and with no ``batch_idle_secs`` no
-  empty batch is staged -- every version carries CDC changes, and the suite changes the
+  empty batch is staged -- every batch carries CDC changes, though a table without
+  changes in it gets a version with no rows -- and the suite changes the
   tables every minute, so the trend's run tier gets a point a minute.
 - ``dq_airportdb`` (collection ``dq_trends_ops``): passes the ``airport``,
   ``passenger`` and ``weather`` change tables through and carries a ``DataQuality``
@@ -161,8 +162,9 @@ def airportdb_cdc(
     weather: TableFramesSpec,
     xp_sentinel: TableFramesSpec,
 ) -> tuple[TableFrameSpec, TableFrameSpec, TableFrameSpec, TableFrameSpec, TableFrameSpec]:
-    # Each slot is the frames this flush carried for its table; `concat` is None for
-    # none, and a table with nothing this minute gets no data in its version.
+    # Each slot is the frames this flush carried for its table. A table with nothing
+    # this batch arrives as one empty frame of its columns, so its version has no
+    # rows; `concat` is None only before the table ever had data.
     return (
         concat(airport),
         concat(passenger),

@@ -78,8 +78,9 @@ _CFG = {
 _Out = tuple[TableFrameSpec, TableFrameSpec, TableFrameSpec, TableFrameSpec, TableFrameSpec]
 
 
-# `concat` drops None entries and returns None for an empty/None list, so it doubles as
-# the "this flush carried nothing for this slot" guard. Vertical (strict) on purpose: a
+# A slot the flush carried nothing for arrives as one empty frame with the columns of
+# its last batch, and `concat` publishes it as a version with no rows; before the slot's
+# first data it is `[]` and `concat` gives None. Vertical (strict) on purpose: a
 # mid-stream schema change should surface here rather than be absorbed silently.
 @stream_publisher(
     source=MySQLCdcStreamSrc(tables=_TABLES, start_from="tail", src_cfg=_CFG),

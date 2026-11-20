@@ -16,7 +16,10 @@ WHEN THE BATCH IS EMPTY:
     That REWINDS the cursor and re-ingests everything, forever, every time the
     source goes quiet. This is the single most common incremental bug, and it
     only shows up in production, where sources go quiet.
-  * Return `None`, so no version of the table is published.
+  * Publish the EMPTY FRAME the source hands you — it has the query's columns —
+    so the table gets a version with no rows and a reader at `@NEW` gets no
+    batch. Do NOT return `None` instead: that keeps the previous version's
+    rows, and an `@NEW` reader would receive the last page again.
 
 `max_for` returning `None`, and the column being `None` inside the returned dict,
 are two different empties — the guard below checks both.
@@ -35,6 +38,7 @@ from tabsdatak.conn.mssql import MSSQLSrc
     output_tables=["city_never"],
 )
 def read_always_empty(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("id")

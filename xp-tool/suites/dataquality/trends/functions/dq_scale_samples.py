@@ -203,7 +203,8 @@ def _args(function: str) -> dict:
     output_tables=[plan.TICK],
 )
 def scales_tick(tick: TableFrameSpec) -> TableFrameSpec:
-    # One row a trigger: its number. After the hundredth the slot is None.
+    # One row a trigger: its number. After the hundredth the slot is an empty frame
+    # with the `trigger` column.
     return tick
 
 

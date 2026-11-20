@@ -324,7 +324,9 @@ def workers(proj: str, coll: str, fn: str) -> list[dict]:
     dict each, with its `id`, `status` (DONE, FAILED, ...) and `final`."""
     out = tdd("tdk", "worker", "list", "--proj", proj, "--coll", coll, "--fn", fn,
               "--format", "json", *PROFILE)
-    return json.loads(out or "[]") or []
+    found = json.loads(out or "[]") or []
+    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
+    return found.get("items") or [] if isinstance(found, dict) else found
 
 
 def worker_logs(found: list[dict]) -> list[str]:

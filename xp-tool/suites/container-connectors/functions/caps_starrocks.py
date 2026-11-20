@@ -22,7 +22,8 @@ where:
 - ``starrocks_out_replace`` : replace ``cap_country`` -> ``country``. TRUNCATE +
                               reload -> count STAYS at 3 from the first run on (the
                               239 seeded countries are truncated away).
-- ``starrocks_out_none``    : return-None contract (write_out is NOT invoked).
+- ``starrocks_out_none``    : returns None, which leaves the destination as it is
+                              (the plugin is called with None and writes nothing).
 
 Appending onto ``country`` would NOT grow it: its primary key is ``code``, so re-loading
 the same codes upserts in place. Keep append on the AUTO_INCREMENT table.
@@ -63,5 +64,6 @@ def starrocks_out_replace(country: TableFrameSpec) -> TableFrameSpec:
     input_tables=["caps_input/cap_city"],
 )
 def starrocks_out_none(city: TableFrameSpec) -> TableFrameSpec:
-    # Return-None contract: write_out is NOT invoked (city is left untouched).
+    # None leaves `city` as it is: the plugin is called with None for the slot and
+    # writes nothing.
     return None

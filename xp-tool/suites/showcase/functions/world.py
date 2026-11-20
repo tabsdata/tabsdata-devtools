@@ -13,8 +13,7 @@ A small end-to-end pipeline in three stages, one collection each:
 Every transform uses the Tabsdata TableFrame API only (join / filter / select /
 sort / rename) — no polars. These are ROW-PRESERVING transforms (they carry the
 framework's system columns through), which is the shape that sinks reliably. Views
-are served one @subscriber per table (a subscriber must return a concrete frame for
-every output slot, so single-table sinks stay independent).
+are served one @subscriber per table, so each sink stays independent.
 """
 from __future__ import annotations
 
@@ -122,8 +121,8 @@ def sink_large_cities(t: TableFrameSpec) -> TableFrameSpec:
 
 
 # --- serve (warehouse): the same marts bulk-loaded into Snowflake ------------
-# One mart sink per table (a subscriber must return a concrete frame for every
-# output slot). Targets land in the schema of the `snow` domain's connection.
+# One mart sink per table, so each sink stays independent. Targets land in the
+# schema of the `snow` domain's connection.
 @subscriber(
     destination=SnowflakeDest(tables=["cities_enriched"], if_table_exists="replace"),
     input_tables=["world_marts/cities_enriched"],

@@ -959,6 +959,17 @@ takes every matched file and each later run takes only what is newer.
 
 {drive}
     This reader imports only the new file on the second run.
+
+WHEN A RUN FINDS NOTHING NEW
+    `incremental` (default `True`) says each run ADDS to what was read before.
+    A run that takes no new file then hands ONE EMPTY frame with the columns of
+    the last run that had data, so `concat` publishes a version with no rows:
+    a reader of this table at `@NEW` gets no batch. Before any run has had
+    data there are no columns to give, and the slot is an empty list.
+
+    `incremental=False` says each run REPLACES what was read before (a snapshot
+    file rewritten in place). A run that takes no new file then hands nothing:
+    `concat` returns `None`, and the table keeps the data it has.
 """
 from __future__ import annotations
 
@@ -977,8 +988,9 @@ from tabsdatak.tableframe.functions import concat
     output_tables=["city_new"],
 )
 def read_since_cutoff(city: TableFramesSpec) -> TableFrameSpec:
-    # `concat` returns None for an empty list, so "no new files" publishes NO
-    # version of the table at all — see read_future_cutoff.py.
+    # No new file: one empty frame with the last columns, so this publishes a
+    # version with no rows. Only before the first file is the list empty and
+    # the result None — see read_future_cutoff.py.
     return concat(city)
 ''')
 
@@ -988,13 +1000,14 @@ def read_since_cutoff(city: TableFramesSpec) -> TableFrameSpec:
 A cutoff in the future matches nothing, on any run — the empty-slot path, pinned
 here so it is deterministic and testable.
 
-WHAT HAPPENS: the slot arrives as an EMPTY LIST, `concat` returns `None`, and a
-publisher that returns `None` publishes NO new version of that table. Downstream
-functions that depend on `@NEW` versions simply do not fire, which is exactly
-what "nothing arrived this run" should mean.
+WHAT HAPPENS: no run of this publisher ever has data, so the source has no
+columns to hand: the slot arrives as an EMPTY LIST and `concat` returns `None`.
+A table returned as `None` keeps the data it has, which here is none.
 
-DO NOT return an empty frame instead. That publishes a real, empty version and
-DOES trigger downstream work — a different thing, and rarely the one you want.
+That is the case only UNTIL A RUN HAS HAD DATA. From then on a run that takes no
+new file hands one empty frame with the last columns (`incremental=True`, the
+default), or nothing again with `incremental=False` — see read_since_cutoff.py.
+Either way the function must handle the empty list; `concat` does.
 """
 from __future__ import annotations
 
@@ -1050,9 +1063,10 @@ def read_every_run(city: TableFramesSpec) -> TableFrameSpec:
         f"newer (persisted on the function's trx state, so the decorator value is only "
         f"the SEED and editing it does not rewind). Three publishers over the same "
         f"wildcard: read_since_cutoff (past cutoff -> incremental), read_future_cutoff "
-        f"(future cutoff -> never matches, the empty-slot no-op where concat returns "
-        f"None and NO version is published — versus returning an empty frame, which "
-        f"publishes a real empty version and does trigger downstream), read_every_run "
+        f"(future cutoff -> never matches: no run ever has data, so the slot is an "
+        f"empty list and concat returns None — once a run has had data, a run with "
+        f"no new file hands an empty frame of the last columns instead, or nothing "
+        f"with incremental=False), read_every_run "
         f"(no cutoff -> full reload). RUN IT TWICE to see the point: "
         f"`tdd domain modify-data --domain <XP_ID>_world_xs --entity "
         f"city --ops Insert --sets 5` stages a new timestamped file, then run-triggers "
@@ -1310,12 +1324,16 @@ def write_two_files(
     w(d / "write_nothing.py", COPYRIGHT + f'''
 """EXAMPLE — {c["label"]} destination: RETURNING None, which writes NOTHING.
 
-Not an empty file — no file. The write is not invoked at all, and any previous
-file at that path is left exactly as it was.
+Not an empty file — no file. `None` for a slot leaves its destination as it
+is, so any previous file at that path stays exactly as it was.
 
-That is the contract for "this run had nothing worth emitting", and it composes
-with the source side: a publisher that returns `None` publishes no version, so
-nothing downstream fires, so a sink like this one is never even reached.
+An EMPTY FRAME is the other answer, and a different one: it writes a file
+WITHOUT ROWS. A subscriber that passes its input through gets that on a run
+with nothing new, because a table whose run had no rows holds an empty frame.
+
+The subscriber itself still runs: a publisher that returns `None` writes a
+version too — one that stands for the previous rows — and that starts the
+functions reading its table.
 """
 from __future__ import annotations
 
@@ -1340,7 +1358,8 @@ def write_nothing(customers: TableFrameSpec) -> TableFrameSpec:
         f"`paths` declares one WRITE SLOT per entry, fed by input_tables in the same "
         f"order, one returned frame each; a destination path names ONE file (no "
         f"wildcards); a returned None writes NOTHING — no empty file, and the previous "
-        f"file is left alone. Seven sinks over the same seeded table so only the format "
+        f"file is left alone; an empty frame is different: it writes a file without "
+        f"rows. Seven sinks over the same seeded table so only the format "
         f"differs: write_parquet (AUTO from the extension — exact types, nothing to "
         f"configure), write_avro, write_json (a text format; tz-aware timestamps are "
         f"normalised to UTC ISO-8601, where parquet/avro keep the column's zone), "
@@ -1721,15 +1740,18 @@ def read_with_type_hints(
     w(d / "read_no_rows.py", COPYRIGHT + f'''
 """EXAMPLE — {c["label"]} source: WHEN THE QUERY MATCHES NOTHING.
 
-Zero rows means the slot arrives as `None`, and returning `None` publishes NO new
-version of the table. Downstream `@NEW` dependants do not fire — which is what
-"nothing arrived this run" should mean.
+Zero rows still hands a frame: an EMPTY one with the query's columns, typed by
+the database. Returning it publishes a version with no rows, so a reader of
+this table at `@NEW` gets no batch — which is what "nothing arrived this run"
+should mean.
 
-Returning an EMPTY FRAME instead publishes a real, empty version and DOES trigger
-downstream work. Both are legitimate; pick deliberately.
+Do NOT turn it into `None`. A table returned as `None` keeps its previous data:
+the new version stands for the one before, so a reader at `@HEAD` sees the old
+rows and a reader at `@NEW` receives them AGAIN. `None` is for a table whose
+current rows are still right, never for "no rows this run".
 
-The body is written the long way to make the contract visible. In real code
-`return city` does the same thing, because the slot is already `None`.
+The slot itself is `None` only when the result leaves a column untyped and no
+earlier run typed them all; returning it then keeps the table without data.
 """
 from __future__ import annotations
 
@@ -1742,8 +1764,6 @@ from {mod} import {src}
     output_tables=["city_empty"],
 )
 def read_no_rows(city: TableFrameSpec) -> TableFrameSpec:
-    if city is None:
-        return None
     return city
 ''')
 
@@ -1760,8 +1780,9 @@ def read_no_rows(city: TableFrameSpec) -> TableFrameSpec:
         f"read_without_transaction (transactional=False: a connection and an autocommit "
         f"per query, no cross-query consistency), read_with_type_hints "
         f"(schema_overrides: one {{column: DataType}} entry per query, None to leave one "
-        f"inferred), read_no_rows (the slot is None -> publish NO version, versus "
-        f"publishing an empty one). Also note table names are unique per COLLECTION, "
+        f"inferred), read_no_rows (zero rows -> an EMPTY frame with the query's "
+        f"columns, published as a version with no rows; None would keep the previous "
+        f"data and hand it to @NEW readers again). Also note table names are unique per COLLECTION, "
         f"which is why read_one_query's output is `country_only`. One function per file "
         f"under functions/{suite}/. Run: `tdd xp one-shot --suite examples/{suite}`.",
         [
@@ -1839,6 +1860,7 @@ from {mod} import {src}
     output_tables=["city_page"],
 )
 def read_watermark_by_id(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("{col_id}")
@@ -1886,6 +1908,7 @@ from {mod} import {src}
     output_tables=["city_since"],
 )
 def read_composite_watermark(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("{col_id}", "{col_pop}")
@@ -1921,6 +1944,7 @@ from {mod} import {src}
     output_tables=["big_city_page"],
 )
 def read_several_binds(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("{col_id}")
@@ -1945,7 +1969,10 @@ WHEN THE BATCH IS EMPTY:
     That REWINDS the cursor and re-ingests everything, forever, every time the
     source goes quiet. This is the single most common incremental bug, and it
     only shows up in production, where sources go quiet.
-  * Return `None`, so no version of the table is published.
+  * Publish the EMPTY FRAME the source hands you — it has the query's columns —
+    so the table gets a version with no rows and a reader at `@NEW` gets no
+    batch. Do NOT return `None` instead: that keeps the previous version's
+    rows, and an `@NEW` reader would receive the last page again.
 
 `max_for` returning `None`, and the column being `None` inside the returned dict,
 are two different empties — the guard below checks both.
@@ -1964,6 +1991,7 @@ from {mod} import {src}
     output_tables=["city_never"],
 )
 def read_always_empty(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("{col_id}")
@@ -1983,8 +2011,10 @@ def read_always_empty(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSp
         f"editing the seed does not rewind); advance it with ctx.set_attr from the batch "
         f"you just published, reading the new value with max_for() (the top-ranking "
         f"row's columns as a dict; several columns = a composite cursor). THE "
-        f"NO-RESULTS RULE is read_always_empty: when the slot is None leave the "
-        f"watermark ALONE and return None — a `set_attr(wm, 0)` fallback in that branch "
+        f"NO-RESULTS RULE is read_always_empty: when the batch is empty leave the "
+        f"watermark ALONE and publish the empty frame the source hands (a version with "
+        f"no rows; None would give an @NEW reader the last page again) — a "
+        f"`set_attr(wm, 0)` fallback in that branch "
         f"is the classic bug that re-ingests everything every time the source goes "
         f"quiet. Four publishers: read_watermark_by_id (one page per run — RUN IT "
         f"REPEATEDLY), read_composite_watermark, read_several_binds (a bind as a "
@@ -2141,12 +2171,13 @@ def write_without_transaction(orders: TableFrameSpec) -> TableFrameSpec:
     w(d / "write_nothing.py", COPYRIGHT + f'''
 """EXAMPLE — {c["label"]} destination: RETURNING None.
 
-The write is NOT invoked for that slot: nothing is inserted — and, importantly,
-nothing is TRUNCATED either. A `replace` sink that returns `None` leaves the
-target's previous contents exactly as they were, rather than emptying it.
+`None` for a slot leaves its table as it is: nothing is inserted — and,
+importantly, nothing is TRUNCATED either, even under `replace`.
 
-That asymmetry is the useful part: "no data this run" never destroys what is
-already there.
+An EMPTY FRAME is not the same thing. It writes no rows, and under `replace`
+that EMPTIES the table. So decide which one a quiet run should mean: `None`
+when the target's rows are still right, an empty frame when the table should
+hold what this run produced — nothing.
 """
 from __future__ import annotations
 
@@ -2174,8 +2205,8 @@ def write_nothing(customers: TableFrameSpec) -> TableFrameSpec:
         f"which is also the only moment column types are decided: writing into an "
         f"existing table uses that table's types. transactional=True (default) makes a "
         f"multi-table write all-or-nothing; False commits per table. A returned None "
-        f"skips the write and does NOT truncate, so 'no data this run' never destroys "
-        f"what is there. Five sinks: write_append, write_replace, write_two_tables, "
+        f"leaves the table as it is, replace included; an empty frame writes no rows "
+        f"and under replace EMPTIES it. Five sinks: write_append, write_replace, write_two_tables, "
         f"write_without_transaction (+ dest_cfg chunk size), write_nothing. RE-RUN to "
         f"watch customers_append grow while customers_replace stays at three rows. One "
         f"function per file under functions/{suite}/. "
@@ -2367,9 +2398,9 @@ def write_two_tables(
     w(d / "write_nothing.py", COPYRIGHT + f'''
 """EXAMPLE — {c["label"]} destination: RETURNING None.
 
-Nothing is staged and nothing is loaded — and a `replace` target is NOT emptied.
-"No data this run" leaves the warehouse exactly as it was, which also means no
-staging cost for a run with nothing to say.
+Nothing is staged and nothing is loaded, and a `replace` target is NOT emptied:
+`None` leaves the table as it is. An empty frame is different — it loads no
+rows, and under `replace` it empties the table.
 """
 from __future__ import annotations
 
@@ -2402,7 +2433,8 @@ def write_nothing(customers: TableFrameSpec) -> TableFrameSpec:
         suite,
         f"EXAMPLE · {c['label']} destination / write modes. The shape is the "
         f"SQL-destination one (one write slot per `tables` entry, append vs replace, a "
-        f"returned None skipping the write without truncating, types decided only when "
+        f"returned None leaving the table as it is where an empty frame under replace "
+        f"empties it, types decided only when "
         f"the table is created). What a BULK destination adds is a STAGING HOP — the "
         f"frame is written to a staging area and the warehouse ingests it, which is why "
         f"these load fast and why they have a prerequisite a plain database does not. "
@@ -2554,7 +2586,8 @@ def write_replace(country: TableFrameSpec) -> TableFrameSpec:
 
 Nothing is staged and nothing is loaded — and the `replace` target is NOT
 truncated. On a connector whose replace mode throws away a seeded table, that
-asymmetry is worth being sure of: a run with no data cannot empty the target.
+difference is worth being sure of: `None` cannot empty the target, an empty
+frame under `replace` does.
 
 NOT EXERCISED HERE: `schema_evolution="update"`, which ALTERs the target
 before the load — a new column added, a type widened (a StarRocks job the write
@@ -2588,7 +2621,7 @@ def write_nothing(city: TableFrameSpec) -> TableFrameSpec:
         "GROWS; country's key is `code`, so appending the same codes would upsert in "
         "place, which is why replace targets that one (and truncates the 239 seeded "
         "countries away). write_nothing shows a returned None staging nothing and NOT "
-        "truncating. schema_evolution=\"update\" (ALTER the target before the load) is "
+        "truncating, where an empty frame under replace empties the table. schema_evolution=\"update\" (ALTER the target before the load) is "
         "not exercised: these targets are the seeded world tables, kept as the model "
         "made them; the schema-evolution suites cover it. Staging is via S3 here; the "
         "_gcs and _az templates are the same connector with a different staging store. "
@@ -3361,11 +3394,12 @@ def {name}(
     employees: TableFramesSpec,
     departments: TableFramesSpec,
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
-    # One slot per tracked table, each an ARRAY of the frames this flush carried.
-    # `concat` drops Nones and returns None for an empty list, so it doubles as
-    # the "this flush carried nothing for this slot" guard. Vertical (the strict
-    # default) on purpose: a mid-stream schema change should surface here rather
-    # than be absorbed silently.
+    # One slot per tracked table, each an ARRAY of the frames this batch carried.
+    # A table with no changes in the batch hands ONE EMPTY frame with its last
+    # columns, so `concat` publishes a version with no rows and an `@NEW` reader
+    # gets no batch. Only before its first change is the list empty and the
+    # result None. Vertical (the strict default) on purpose: a mid-stream
+    # schema change should surface here rather than be absorbed silently.
     return (concat(employees), concat(departments))
 ''')
 

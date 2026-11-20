@@ -15,7 +15,7 @@ from tabsdatak._medallion.silver.scd import (
     build_scd2_silver,
     build_scd2_silver_cleanse,
 )
-from tabsdatak.api import TableFrameSpec, TableFramesSpec, transformer
+from tabsdatak.api import TableFrameSpec, TableFramesSpec, TablesTrigger, transformer
 
 
 @transformer(
@@ -37,14 +37,19 @@ def tfr_entity_scd2_change_detect(
 
 
 @transformer(
-    input_tables=["entity_scd2_valid_raw@NEW", "entity_scd2_expired_raw@NEW"],
+    input_tables=["entity_scd2_valid_raw@HEAD", "entity_scd2_expired_raw@HEAD"],
     output_tables=["entity_valid_silver", "entity_expired_silver"],
+    trigger_by=TablesTrigger(tables=["entity_scd2_valid_raw"]),
 )
 def tfr_entity_scd2_cleanse(
-    valid_raw: TableFramesSpec,
-    expired_raw: TableFramesSpec,
+    valid_raw: TableFrameSpec,
+    expired_raw: TableFrameSpec,
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
-    return build_scd2_silver_cleanse(valid_raw=valid_raw, expired_raw=expired_raw)
+    # Both raw tables hold their whole state in every version, so only the
+    # latest is cleansed; they have no data until bronze has had rows.
+    if valid_raw is None or expired_raw is None:
+        return None, None
+    return build_scd2_silver_cleanse(valid_raw=[valid_raw], expired_raw=[expired_raw])
 
 
 @transformer(
@@ -59,8 +64,12 @@ def tfr_entity_scd1_change_detect(
 
 
 @transformer(
-    input_tables=["entity_scd1_raw@NEW"],
+    input_tables=["entity_scd1_raw@HEAD"],
     output_tables=["entity_current_silver"],
 )
-def tfr_entity_scd1_cleanse(scd1_raw: TableFramesSpec) -> TableFrameSpec:
-    return build_scd1_silver_cleanse(scd1_raw=scd1_raw)
+def tfr_entity_scd1_cleanse(scd1_raw: TableFrameSpec) -> TableFrameSpec:
+    # The raw table holds its whole state in every version, so only the latest
+    # is cleansed; it has no data until bronze has had rows.
+    if scd1_raw is None:
+        return None
+    return build_scd1_silver_cleanse(scd1_raw=[scd1_raw])

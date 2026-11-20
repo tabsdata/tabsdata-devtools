@@ -28,6 +28,7 @@ from tabsdatak.conn.mysql import MySQLSrc
     output_tables=["big_city_page"],
 )
 def read_several_binds(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only when the result leaves a column untyped and no run typed them.
     if city is None:
         return None
     top = city.max_for("id")

@@ -96,7 +96,8 @@ def localfile_out_csvopts(rows: TableFrameSpec) -> TableFrameSpec:
 @subscriber(destination=LocalFileDest(paths=["caps_out_none.parquet"], format=DestFileFormat.PARQUET),
             input_tables=_IN)
 def localfile_out_none(rows: TableFrameSpec) -> TableFrameSpec:
-    # Return-None contract: write_out is NOT invoked.
+    # None leaves the destination as it is: the plugin is called with None for the
+    # slot and writes nothing.
     return None
 
 

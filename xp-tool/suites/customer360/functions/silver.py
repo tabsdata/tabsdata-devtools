@@ -7,20 +7,20 @@ bookkeeping.
 
 SCD2 (the entities whose history the gold dimensions keep): finance customers
 and subscriptions, revops accounts. Change-detect folds the bronze rows into
-``<t>_valid_raw`` (every open version, replaced each fire) and
-``<t>_expired_raw`` (the versions this fire closed, a delta); the cleanse drops
-the bronze metadata into ``<t>_valid_silver`` and ``<t>_expired_silver``.
+``<t>_valid_raw`` (every open version) and ``<t>_expired_raw`` (every closed
+version), both replaced each run; the cleanse drops the bronze metadata into
+``<t>_valid_silver`` and ``<t>_expired_silver``.
 
 SCD1 (current state only): finance plans, prices, payment methods and
 subscription events, revops opportunities -- ``<t>_scd1_raw``, then
 ``<t>_current``.
 
 Append-only: usage, deduplicated on (account, day) -- each version holds the
-rows that fire added.
+rows that run added, none when no day arrived (a batch table, read at @NEW).
 
-The cleanse reads the raw state at @HEAD and the expired deltas at @NEW: a
-state read at @NEW would hand over every version since the last fire, several
-full states at once.
+The change-detect and the cleanse read the state tables at @HEAD: at @NEW a
+state table would hand over every version since the last run, several full
+states at once. With no new bronze rows a change-detect writes its state again.
 """
 
 from __future__ import annotations
@@ -33,9 +33,9 @@ from tabsdatak._medallion.silver.scd import (
 from tabsdatak.api import TableFrameSpec, TableFramesSpec, TablesTrigger, transformer
 
 try:
-    from ._logic import present, scd1, scd2
+    from ._logic import scd1, scd2
 except ImportError:
-    from _logic import present, scd1, scd2
+    from _logic import scd1, scd2
 
 FIN_SCD1 = ["plans", "prices", "payment_methods", "events"]
 FIN_SCD2 = ["customers", "subscriptions"]
@@ -46,17 +46,11 @@ def _cleanse_scd1(raw: TableFrameSpec) -> TableFrameSpec:
 
 
 def _cleanse_scd2(
-    valid: TableFrameSpec, expired: TableFramesSpec
+    valid: TableFrameSpec, expired: TableFrameSpec
 ) -> tuple[TableFrameSpec, TableFrameSpec]:
-    if valid is None:
+    if valid is None or expired is None:
         return None, None
-    # No version closed since the last fire: the expired side gets no new
-    # version (the helper takes a list it can concat, so it gets the valid one).
-    deltas = present(expired)
-    valid_out, expired_out = build_scd2_silver_cleanse(
-        valid_raw=[valid], expired_raw=deltas or [valid]
-    )
-    return valid_out, expired_out if deltas else None
+    return build_scd2_silver_cleanse(valid_raw=[valid], expired_raw=[expired])
 
 
 # --- finance, SCD1 -----------------------------------------------------------
@@ -126,9 +120,9 @@ def tfr_fin_scd2(
 @transformer(
     input_tables=[
         "customers_valid_raw@HEAD",
-        "customers_expired_raw@NEW",
+        "customers_expired_raw@HEAD",
         "subscriptions_valid_raw@HEAD",
-        "subscriptions_expired_raw@NEW",
+        "subscriptions_expired_raw@HEAD",
     ],
     output_tables=[
         "customers_valid_silver",
@@ -140,9 +134,9 @@ def tfr_fin_scd2(
 )
 def tfr_fin_scd2_cleanse(
     customers_valid: TableFrameSpec,
-    customers_expired: TableFramesSpec,
+    customers_expired: TableFrameSpec,
     subscriptions_valid: TableFrameSpec,
-    subscriptions_expired: TableFramesSpec,
+    subscriptions_expired: TableFrameSpec,
 ) -> tuple[TableFrameSpec, TableFrameSpec, TableFrameSpec, TableFrameSpec]:
     return (
         *_cleanse_scd2(customers_valid, customers_expired),
@@ -180,7 +174,7 @@ def tfr_revops_scd(
 @transformer(
     input_tables=[
         "accounts_valid_raw@HEAD",
-        "accounts_expired_raw@NEW",
+        "accounts_expired_raw@HEAD",
         "opportunities_scd1_raw@HEAD",
     ],
     output_tables=["accounts_valid_silver", "accounts_expired_silver", "opportunities_current"],
@@ -188,7 +182,7 @@ def tfr_revops_scd(
 )
 def tfr_revops_cleanse(
     accounts_valid: TableFrameSpec,
-    accounts_expired: TableFramesSpec,
+    accounts_expired: TableFrameSpec,
     opportunities: TableFrameSpec,
 ) -> tuple[TableFrameSpec, TableFrameSpec, TableFrameSpec]:
     return (*_cleanse_scd2(accounts_valid, accounts_expired), _cleanse_scd1(opportunities))
@@ -200,7 +194,5 @@ def tfr_revops_cleanse(
     trigger_by=TablesTrigger(tables=["bronze/usage_bronze"]),
 )
 def tfr_usage_silver(bronze: TableFramesSpec, head: TableFrameSpec) -> TableFrameSpec:
-    frames = present(bronze)
-    if not frames:
-        return None
-    return build_append_only_silver(bronze_new=frames, silver_head=head)
+    # No new bronze row: no rows with the silver columns, not None.
+    return build_append_only_silver(bronze_new=bronze or [], silver_head=head)

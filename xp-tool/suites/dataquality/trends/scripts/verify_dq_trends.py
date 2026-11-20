@@ -22,8 +22,8 @@ row for every summary version of every boolean classifier, and fails at
 ``--time-out``. Then, per classifier:
 
 - at least ``--min-runs`` run rows: a point per rollover the suite made, each from a
-  summary that classified rows -- a run is the publisher's trigger, and every trigger
-  must have carried changes;
+  summary that classified rows -- a run is the publisher's trigger -- unless, with
+  ``--cdc``, its input held no rows (below);
 - the run rows' passed / failed / nulls / nans are the summaries' dq.true / dq.false
   / dq.none / dq.nan, summed -- nothing lost, nothing counted twice;
 - the week rows, and the month rows, sum to the run rows (every run counts towards
@@ -34,9 +34,10 @@ row for every summary version of every boolean classifier, and fails at
 - with ``--moving``, its ``pass_pct`` differs from one run row to the next, by bucket:
   the data's quality moved, for better or worse, on every run -- every run of new
   data: with ``--cdc``, a run whose input, the latest version of ``<TABLE>_changes``
-  at its time, changed no data is let be. The stream commits every table on each
-  batch, so its last one -- the sentinel's row alone -- triggers the transformer
-  over the rows it classified before, and the summary repeats.
+  at its time, held no rows is let be. The stream commits every table on each
+  batch, and a table without changes in it gets a version with no rows: its last
+  one -- the sentinel's row alone -- triggers the transformer over an empty frame,
+  and the summary classifies no rows.
 
 Across the TABLEs, at least ``--min-classifiers`` boolean classifiers (default 1).
 
@@ -45,23 +46,23 @@ with no trend (a trend folds boolean classifiers only): its ``<TABLE>_dq_summary
 read alone, once its latest version is no older than the latest CDC version of
 ``<TABLE>_changes`` (with ``--cdc``; else once it has one). Per categorizer:
 
-- at least ``--min-runs`` summary versions carry it, every one from rows classified;
+- at least ``--min-runs`` summary versions carry it, every one from rows classified
+  unless its input held no rows;
 - in each, its bins (``dq.p000`` on), ``dq.under``, ``dq.over``, ``dq.nan`` and
   ``dq.none`` add up to ``dq.total``, and ``dq.bins`` is the same in all;
 - with ``--moving``, its histogram, as shares of ``dq.total``, differs from one
-  version to the next, a version of an input that changed no data let be as above;
+  version to the next, a version of an input that held no rows let be as above;
 - with ``--out-of-range``, its under- and its overflow are each above 0 in some
   version: the scale's ends are seen.
 
 Across them, at least ``--min-categorizers`` categorizers (default 0).
 
-With ``--cdc COLLECTION``, the stream's own output is checked too: every version of
-``<TABLE>_changes`` in it that changed data holds rows (a trigger with nothing to
-publish would be an empty batch, which the suite does not configure), and the
-versions are ``--max-interval`` apart or less, the median (default 90s): the
-publisher triggers once a minute. The first interval -- from the initial load to the
-first minute of changes -- is left out, as it waits on the sentinel stage, not the
-publisher.
+With ``--cdc COLLECTION``, the stream's own output is checked too: the versions of
+``<TABLE>_changes`` in it that hold rows are ``--max-interval`` apart or less, the
+median (default 90s): the publisher triggers once a minute. A version without rows
+is a batch that had nothing for the table, and no point of the cadence. The first
+interval -- from the initial load to the first minute of changes -- is left out, as
+it waits on the sentinel stage, not the publisher.
 
 The step's note says each table's runs, the rows its summaries classified and the
 intervals between its CDC versions, and for a categorized table the median shift of
@@ -111,6 +112,9 @@ def all_versions(proj: str, coll: str, table: str) -> list[dict]:
         tdd("tdk", "table", "versions", "--proj", proj, "--coll", coll, "--name", table,
             "--max-result", "0", "--format", "json", *PROFILE)
     )
+    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
+    if isinstance(found, dict):
+        found = found.get("items") or []
     return sorted(found, key=lambda v: instant(v.get("created_at")))
 
 
@@ -119,18 +123,29 @@ def changed_versions(proj: str, coll: str, table: str) -> list[dict]:
     return [v for v in all_versions(proj, coll, table) if v.get("data_changed")]
 
 
+def holds_rows(version: dict) -> bool:
+    """Whether `version` holds rows of its own. One without data stands for the
+    previous one, and the stream gives a table with no changes in a batch an empty
+    frame: a version that has data, and no rows. A version whose count tdk does not
+    say is taken to hold some."""
+    if not version.get("data_changed"):
+        return False
+    count = version.get("row_count")
+    return count is None or int(count) > 0
+
+
 class Inputs:
     """A table's CDC versions, to tell a run of new data from a run over an input
-    version that changed none. A version a function writes carries its trigger's
+    version that held no rows. A version a function writes carries its trigger's
     ``created_at``; the trend's bucket is the summary's commit, a little later and
     a batch before the next one."""
 
     def __init__(self, found: list[dict]) -> None:
-        self.found = [(instant(v.get("created_at")), bool(v.get("data_changed"))) for v in found]
+        self.found = [(instant(v.get("created_at")), holds_rows(v)) for v in found]
 
-    def unchanged(self, at: float) -> bool:
-        """Whether the latest input version at `at` changed no data."""
-        before = [changed for t, changed in self.found if t <= at]
+    def no_rows(self, at: float) -> bool:
+        """Whether the latest input version at `at` held no rows."""
+        before = [held for t, held in self.found if t <= at]
         return bool(before) and not before[-1]
 
 
@@ -151,14 +166,11 @@ def instant(value) -> float:
 
 
 def cdc_cadence(proj: str, coll: str, table: str, max_interval: float) -> tuple[list[str], str]:
-    """Problems with `table`'s CDC versions -- one that holds no rows, a median
-    interval past `max_interval` -- and the figure for the note."""
-    found = changed_versions(proj, coll, f"{table}_changes")
-    problems = [
-        f"{table}_changes: version {v['id']} changed data with {v.get('row_count')} row(s)"
-        for v in found
-        if v.get("row_count") is not None and int(v["row_count"]) < 1
-    ]
+    """Problems with `table`'s CDC versions that hold rows -- a median interval past
+    `max_interval` -- and the figure for the note. A version without rows is a batch
+    that had nothing for the table: the publisher ran, and the table has no point."""
+    found = [v for v in all_versions(proj, coll, f"{table}_changes") if holds_rows(v)]
+    problems: list[str] = []
     times = [instant(v.get("created_at")) for v in found]
     gaps = [b - a for a, b in zip(times[1:], times[2:])]  # the load's wait left out
     if not gaps:
@@ -199,7 +211,7 @@ class Summaries:
         self.empty: list[str] = []
         self.latest = 0.0
 
-    def update(self, proj: str, coll: str, table: str, work: Path) -> None:
+    def update(self, proj: str, coll: str, table: str, work: Path, inputs: Inputs | None = None) -> None:
         for found in changed_versions(proj, coll, table):
             v = found["id"]
             if v in self.read:
@@ -210,7 +222,9 @@ class Summaries:
             self.latest = max(self.latest, at)
             # dq.total is the rows the action saw, on every classifier's row alike.
             total = int(max((num(r.get("dq.total", "")) for r in got), default=0))
-            if total < 1:
+            # No rows classified is a fault, unless the input held none: the summary
+            # of an empty frame. It stays a run all the same, as the trend folds it.
+            if total < 1 and not (inputs and inputs.no_rows(at)):
                 self.empty.append(v)
             self.classified += total
             for r in got:
@@ -254,7 +268,7 @@ def check(
         for c, points in series.items():
             still = [
                 b for (_, a), (b, x) in zip(points, points[1:])
-                if a == x and not (inputs and inputs.unchanged(instant(b)))
+                if a == x and not (inputs and inputs.no_rows(instant(b)))
             ]
             if still:
                 problems.append(f"{table}: {c} pass_pct did not move into {len(still)} run(s): {still[:3]}")
@@ -337,8 +351,8 @@ def check_categories(
                 problems.append(f"{table}: {c} version {v} counts {sum(counts):g} rows of a dq.total of {total:g}")
             shares = [x / total for x in counts] if total else counts
             if previous is not None and len(previous) == len(shares):
-                if inputs and inputs.unchanged(at):
-                    continue  # the same rows again: neither a shift nor a stall
+                if inputs and inputs.no_rows(at):
+                    continue  # no rows classified: neither a shift nor a stall
                 shift = sum(abs(a - b) for a, b in zip(previous, shares)) / 2
                 shifts.append(shift)
                 if moving and shift == 0:
@@ -387,7 +401,9 @@ def main() -> int:
     for table in args.tables:
         summaries = Summaries()
         while True:
-            summaries.update(proj, coll, f"{table}_dq_summary", work)
+            # Read ahead of the summaries: a summary's input version precedes it.
+            inputs = Inputs(all_versions(proj, args.cdc, f"{table}_changes")) if args.cdc else None
+            summaries.update(proj, coll, f"{table}_dq_summary", work, inputs)
             trend = latest_trend(proj, coll, f"{table}_dq_summary_trends", work)
             lag = behind(summaries, trend)
             if summaries.runs and not lag:
@@ -404,7 +420,6 @@ def main() -> int:
         if trend is None:
             continue
         print(f"{table}: {len(summaries.read)} summary version(s), {len(trend)} trend row(s)")
-        inputs = Inputs(all_versions(proj, args.cdc, f"{table}_changes")) if args.cdc else None
         problems += check(table, summaries, trend, args.min_runs, args.moving, inputs)
         classifiers += len(summaries.runs)
         figure = f"{table} {min(summaries.runs.values())} runs {summaries.classified} rows"
@@ -418,7 +433,9 @@ def main() -> int:
     for table in args.categorized:
         summaries = Summaries()
         while True:
-            summaries.update(proj, coll, f"{table}_dq_summary", work)
+            # Read ahead of the summaries: a summary's input version precedes it.
+            inputs = Inputs(all_versions(proj, args.cdc, f"{table}_changes")) if args.cdc else None
+            summaries.update(proj, coll, f"{table}_dq_summary", work, inputs)
             want = 0.0
             if args.cdc:
                 found = changed_versions(proj, args.cdc, f"{table}_changes")
@@ -433,7 +450,6 @@ def main() -> int:
         if summaries is None:
             continue
         print(f"{table}: {len(summaries.read)} summary version(s), {len(summaries.categories)} categorizer(s)")
-        inputs = Inputs(all_versions(proj, args.cdc, f"{table}_changes")) if args.cdc else None
         found_problems, shifts = check_categories(
             table, summaries, args.min_runs, args.moving, args.out_of_range, inputs
         )

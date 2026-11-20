@@ -11,7 +11,8 @@ size l -> ``booking`` 100,000 rows, ``flight`` 5,000, ``airline`` 50):
                             read twice with ``UNION ALL`` -> one 200,000-row table.
 - ``mysql_in_inc``        : incremental watermark (``booking_id > :wm`` + ``ctx.set_attr``,
                             ``LIMIT 10``).
-- ``mysql_in_none``       : ``WHERE 1=0`` -> empty single-mode slot -> publish None.
+- ``mysql_in_none``       : ``WHERE 1=0`` -> an empty frame with the query's columns ->
+                            a version with no rows.
 - ``mysql_in_multiquery`` : two queries -> two slots, ``transactional=False``.
 
 DEST (`@subscriber`, collection ``mysql_out``, input from datagen ``caps_input/cap_rows``):
@@ -101,7 +102,7 @@ def mysql_in_inc(booking: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec
     output_tables=["my_none"],
 )
 def mysql_in_none(booking: TableFrameSpec) -> TableFrameSpec:
-    return None if booking is None else booking
+    return booking
 
 
 @publisher(

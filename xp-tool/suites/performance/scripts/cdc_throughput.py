@@ -106,6 +106,9 @@ def worker_logs(proj: str, coll: str) -> list[str]:
     """The logs of COLLECTION's streaming workers, oldest first -- one, unless
     the worker was started again."""
     workers = json.loads(tdd("tdk", "worker", "list", "--proj", proj, "--format", "json"))
+    # tdk 2.5 wraps a listing in {"items": [...]}; earlier ones print the list.
+    if isinstance(workers, dict):
+        workers = workers.get("items") or []
     ours = sorted(
         (w for w in workers or [] if w.get("collection") == coll and w.get("worker_type") == _STREAMING),
         key=lambda w: w.get("started_on") or 0,

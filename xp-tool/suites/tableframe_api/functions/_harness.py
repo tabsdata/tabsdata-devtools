@@ -213,7 +213,8 @@ def _as_pl_df(frame: Frame) -> pl.DataFrame:
 
 def _materialize(got):
     # A received result -> eager polars DataFrame (system columns dropped), or None
-    # when the slot is empty (the transformer emitted no version for it).
+    # when the table has no version with data (the transformer returned None for it
+    # on every run).
     return got._to_polars_lf().collect() if got is not None else None
 
 
@@ -278,7 +279,8 @@ class TFCase:
         """Re-derive each expected result in polars and compare to ``received``.
 
         ``received`` is the transformer's output: the result TableFrames, one per
-        check, in order (a slot may be ``None`` when the op produced no version).
+        check, in order (a slot is ``None`` when the op returned None and the table
+        has no data yet).
         Each is materialised with ``to_polars_lf().collect()`` (system columns
         dropped, made eager); the expectation is the check's :data:`ExpectedFn`
         override, else the same op applied to the original polars inputs. Each

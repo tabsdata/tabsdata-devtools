@@ -9,7 +9,9 @@ SOURCE (`@publisher`, collection ``mssql_in``, reads the seeded ``mssqlserver_wo
 - ``mssql_in``            : base, three ``SELECT *`` queries -> three slots.
 - ``mssql_in_inc``        : incremental watermark; SQL Server has no LIMIT, so it uses the
                             ANSI ``OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY`` (requires ORDER BY).
-- ``mssql_in_none``       : ``WHERE 1=0`` -> empty single-mode slot -> publish None.
+- ``mssql_in_none``       : ``WHERE 1=0`` -> an empty frame with the query's columns,
+                            published as a version with no rows (``None`` only when the
+                            driver leaves the columns untyped and no run has had data).
 - ``mssql_in_multiquery`` : two queries -> two slots, ``transactional=False``.
 
 DEST (`@subscriber`, collection ``mssql_out``, input from datagen ``caps_input/cap_rows``):
@@ -106,7 +108,10 @@ def mssql_in_inc(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
     output_tables=["ms_none"],
 )
 def mssql_in_none(city: TableFrameSpec) -> TableFrameSpec:
-    return None if city is None else city
+    # Zero rows -> an empty frame with the query's columns, published as it is: a
+    # version with no rows. The slot is None only while the driver leaves the columns
+    # untyped and no run has had data, and returning it keeps the table without data.
+    return city
 
 
 @publisher(

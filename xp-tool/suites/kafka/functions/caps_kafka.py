@@ -138,9 +138,10 @@ _CFG = {
 }
 
 
-# `concat` drops None entries and returns None for an empty/None list, so it doubles as
-# the "this flush carried nothing" guard. Vertical (strict) on purpose: a payload whose
-# shape drifts should surface here rather than be absorbed silently.
+# A flush that carried nothing arrives as one empty frame with the columns of the last
+# batch, and `concat` publishes it as a version with no rows; before the topic's first
+# data the slot is `[]` and `concat` gives None. Vertical (strict) on purpose: a payload
+# whose shape drifts should surface here rather than be absorbed silently.
 @stream_publisher(
     source=KafkaStreamSrc(
         topic=_EMP_TOPIC,

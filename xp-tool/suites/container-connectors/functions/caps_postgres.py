@@ -8,7 +8,9 @@ SOURCE (`@publisher`, collection ``postgres_in``, reads the seeded ``postgres_wo
 domain — existing data, no generation):
 - ``postgres_in``            : base, three ``SELECT *`` queries -> three slots.
 - ``postgres_in_inc``        : incremental watermark (``id > :wm`` + ``ctx.set_attr``).
-- ``postgres_in_none``       : ``WHERE 1=0`` -> empty single-mode slot -> publish None.
+- ``postgres_in_none``       : ``WHERE 1=0`` -> an empty frame with the query's columns,
+                               published as a version with no rows (``None`` only when the
+                               driver leaves the columns untyped and no run has had data).
 - ``postgres_in_multiquery`` : two queries -> two slots, ``transactional=False`` (each
                                query autocommits independently instead of one session).
 
@@ -18,7 +20,8 @@ DEST (`@subscriber`, collection ``postgres_out``, input from the datagen
                              re-running ACCUMULATES rows.
 - ``postgres_out_replace`` : ``if_table_exists="replace"`` — first run creates, re-running
                              DROP+recreates (row count stays constant). ("truncate" mode.)
-- ``postgres_out_none``    : return-None contract (write_out not invoked).
+- ``postgres_out_none``    : returns None, which leaves the destination as it is
+                             (the plugin is called with None and writes nothing).
 
 ``schema_evolution`` (``"strict"`` by default, or ``"update"``) is the
 schema-evolution suites'. Append and replace target DIFFERENT tables so both can
@@ -111,8 +114,10 @@ def postgres_in_inc(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec
     output_tables=["pg_none"],
 )
 def postgres_in_none(city: TableFrameSpec) -> TableFrameSpec:
-    # Zero rows -> single-mode slot is None -> publish nothing.
-    return None if city is None else city
+    # Zero rows -> an empty frame with the query's columns, published as it is: a
+    # version with no rows. The slot is None only while the driver leaves the columns
+    # untyped and no run has had data, and returning it keeps the table without data.
+    return city
 
 
 @publisher(
@@ -158,7 +163,8 @@ def postgres_out_replace(rows: TableFrameSpec) -> TableFrameSpec:
     input_tables=["caps_input/cap_rows"],
 )
 def postgres_out_none(rows: TableFrameSpec) -> TableFrameSpec:
-    # Return-None contract: write_out is NOT invoked.
+    # None leaves the destination as it is: the plugin is called with None for the
+    # slot and writes nothing.
     return None
 
 

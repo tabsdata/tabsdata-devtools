@@ -7,13 +7,14 @@
 A cutoff in the future matches nothing, on any run — the empty-slot path, pinned
 here so it is deterministic and testable.
 
-WHAT HAPPENS: the slot arrives as an EMPTY LIST, `concat` returns `None`, and a
-publisher that returns `None` publishes NO new version of that table. Downstream
-functions that depend on `@NEW` versions simply do not fire, which is exactly
-what "nothing arrived this run" should mean.
+WHAT HAPPENS: no run of this publisher ever has data, so the source has no
+columns to hand: the slot arrives as an EMPTY LIST and `concat` returns `None`.
+A table returned as `None` keeps the data it has, which here is none.
 
-DO NOT return an empty frame instead. That publishes a real, empty version and
-DOES trigger downstream work — a different thing, and rarely the one you want.
+That is the case only UNTIL A RUN HAS HAD DATA. From then on a run that takes no
+new file hands one empty frame with the last columns (`incremental=True`, the
+default), or nothing again with `incremental=False` — see read_since_cutoff.py.
+Either way the function must handle the empty list; `concat` does.
 """
 from __future__ import annotations
 

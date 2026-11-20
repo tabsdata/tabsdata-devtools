@@ -23,8 +23,10 @@ sorts lexicographically — so a plain `>` comparison is a correct time comparis
 here, and `max_for` picks the true maximum.
 
 THE NO-RESULTS RULE APPLIES UNCHANGED: when everything returned was already
-published, leave the watermark where it is and return `None`. Resetting it in
-that branch re-ingests the org's history the next time something changes.
+published, leave the watermark where it is and publish the empty frame — a
+version with no rows. Returning `None` would hand an `@NEW` reader the last batch
+again; resetting the watermark re-ingests the org's history the next time
+something changes.
 
 `ctx` scratch keys are a flat namespace shared with the connectors, which reserve
 `file-lastmod.*` for their own bookkeeping — so pick a plain name, as here.
@@ -50,15 +52,16 @@ from tabsdatak.tableframe.functions import col, lit
     output_tables=["opportunities_new"],
 )
 def read_new_opportunities(opps: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
+    # None only until a run has returned records, and only when the query's
+    # columns are not the sObject's plain fields.
     if opps is None:
         return None
     seen = ctx.get_attr("last_modified_seen")
     if seen is not None:
         opps = opps.filter(col("LastModifiedDate") > lit(seen))
     top = opps.max_for("LastModifiedDate")
-    if top is None or top["LastModifiedDate"] is None:
-        # Everything the org returned was already published: no new version, and
-        # — as always — leave the watermark alone rather than resetting it.
-        return None
-    ctx.set_attr("last_modified_seen", str(top["LastModifiedDate"]))
+    if top is not None and top["LastModifiedDate"] is not None:
+        ctx.set_attr("last_modified_seen", str(top["LastModifiedDate"]))
+    # Nothing new leaves `opps` empty with its columns: a version with no rows,
+    # and the watermark stays where it was.
     return opps

@@ -9,7 +9,8 @@ silver table (`<sys>_in_silver/append_silver`) via `@NEW` — cycling across the
 re-emitting it VERBATIM as `extra_silver_NN` in the `extra_silver` collection. Nothing downstream
 reads these tables; they exist only to add 5 extra, unused leaf tables that are generated
 whenever the medallion append chain runs (the same `pub_append_events` triggers that feed the real
-silver tables). See ../../extra.json / ../../xsuite.json."""
+silver tables). A run with no new version returns None, which keeps the leaf as it is.
+See ../../xsuite.json."""
 
 from __future__ import annotations
 
