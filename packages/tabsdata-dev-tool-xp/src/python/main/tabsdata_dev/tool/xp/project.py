@@ -617,7 +617,9 @@ def fire_triggers(inst, project: str, triggers: list) -> None:
             ]
             # Gated says so: tdk waits by default only in an attended shell, and
             # for 60 seconds at most.
-            cmd += ["--detach"] if t.detached else ["--wait", "--timeout", GATED_TIMEOUT]
+            cmd += (
+                ["--detach"] if t.detached else ["--wait", "--timeout", GATED_TIMEOUT]
+            )
             shell.tdk(cmd, want_json=False)
             step["note"] = f"plan={plan}" + ("" if t.detached else ", gated")
 

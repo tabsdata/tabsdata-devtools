@@ -47,6 +47,7 @@ manifest this tool writes.
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import sys
 
@@ -440,8 +441,17 @@ def configure(p: argparse.ArgumentParser) -> None:
 
 
 # ----------------------------------------------------------------- body ----
+#: tdk under an agent caps every wait at this variable's seconds (100 unless
+#: set), whatever its --timeout. xp bounds each wait it asks for with a
+#: --timeout of its own, so it lifts the cap to the longest of them for the tdk
+#: calls it and its steps make; a value already set is kept.
+AGENT_MAX_WAIT_ENV = "TDK_AGENT_MAX_WAIT"
+AGENT_MAX_WAIT = "1800"
+
+
 def body(args: argparse.Namespace, out: render.Renderer) -> int:
     state.bind(out, args)
+    os.environ.setdefault(AGENT_MAX_WAIT_ENV, AGENT_MAX_WAIT)
     latch = pathlib.Path(args.latch) if getattr(args, "latch", None) else None
     if latch is not None:
         core_latch.clear(latch)
