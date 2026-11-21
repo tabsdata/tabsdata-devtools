@@ -19,37 +19,25 @@ load may not have flushed yet.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 
-from tdd import TddError, note, tdd  # on the path: xp runs a python step with it
+from tdd import TddError, listing, note  # on the path: xp runs a python step with it
 
 POLL_SECONDS = 10
 BUSY = {"Scheduled", "Running"}
 
 
-def _rows(out: str) -> list[dict]:
-    data = json.loads(out)
-    return data["items"] if isinstance(data, dict) else data
-
-
 def _versions(project: str, where: str, profile: list[str]) -> int:
     coll, table = where.split("/", 1)
-    out = tdd(
-        "tdk", "table", "versions", "--proj", project, "--coll", coll, "--name", table,
-        "--max-result", "0", "--format", "json", *profile,
-        check=False,
-    )
     try:
-        return len(_rows(out))
-    except (ValueError, KeyError, TypeError):
+        return len(listing("table", "versions", "--proj", project, "--coll", coll, "--name", table, *profile))
+    except (TddError, ValueError):
         return 0  # not created yet: no version to list
 
 
 def _busy(project: str, profile: list[str]) -> int:
-    out = tdd("tdk", "trx", "list", "--proj", project, "--max-result", "0", "--format", "json", *profile)
-    rows = _rows(out)
+    rows = listing("trx", "list", "--proj", project, *profile)
     return sum(1 for t in rows if (t.get("status_name") or t.get("status")) in BUSY | {"S", "R"})
 
 

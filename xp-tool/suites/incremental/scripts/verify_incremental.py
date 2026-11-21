@@ -41,7 +41,7 @@ import json
 import sys
 from pathlib import Path
 
-from tdd import note, tdd  # on the path: xp runs a python step with it
+from tdd import listing, note, tdd  # on the path: xp runs a python step with it
 
 #: Scenario -> the staged file (its index in the trail) each of its two runs
 #: takes, None for a run that finds no new file. What the suite's timeline does.
@@ -71,10 +71,7 @@ def tdk(*args: str) -> object:
 
 def versions(target: list[str]) -> list[dict]:
     """The table's committed versions, oldest first: one per run."""
-    data = tdk("table", "versions", *target, "--max-result", "0")
-    if isinstance(data, dict):
-        data = data.get("items") or []
-    return list(reversed(data))
+    return list(reversed(listing("table", "versions", *target, *PROFILE)))
 
 
 def schema(target: list[str], version: dict) -> list[tuple[str, str]] | None:
