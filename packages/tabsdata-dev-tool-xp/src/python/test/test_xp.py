@@ -3028,6 +3028,11 @@ def test_a_domain_manifest_stage_reads_its_domains_and_emit_settings(xp_root):
         ([_dm({**PG, "size": True})], "valid integer"),
         ([_dm({"name": "x", "system": "fs", "size": 1})], "size needs a model"),
         (
+            [_dm({"name": "x", "system": "fs", "defects": True})],
+            "defects needs a model",
+        ),
+        ([_dm({**PG, "defects": "yes"})], "valid boolean"),
+        (
             [_dm({k: v for k, v in PG.items() if k != "size"} | {"data": "s"})],
             "Extra inputs",
         ),
@@ -3074,7 +3079,7 @@ def test_a_domain_manifest_seeds_to_files_of_their_own_then_joins_them_in_order(
             PG,
             FS,
             {**PG, "name": N("quiet"), "emit": False},
-            {**PG, "name": N("pg2")},
+            {**PG, "name": N("pg2"), "defects": True},
             emit_ops="${xp:dir}/ops.jsonl",
         )
     ]
@@ -3087,6 +3092,9 @@ def test_a_domain_manifest_seeds_to_files_of_their_own_then_joins_them_in_order(
     assert "emit-ops" not in by["fs"] and "emit-ops" not in by["quiet"]
     assert by["pg"]["emit-ops"] != by["pg2"]["emit-ops"]  # one file each
     assert by["pg"]["size"] == 10 and by["pg"]["name-in-system"] == "use0000_000000_pg"
+    # create-data --defects, for the domain that asks for it alone
+    assert by["pg2"]["defects"] is True
+    assert not [n for n, e in by.items() if n != "pg2" and "defects" in e]
     assert final.read_text() == f"earlier\n{PH}_pg\n{PH}_pg2\n"
 
 

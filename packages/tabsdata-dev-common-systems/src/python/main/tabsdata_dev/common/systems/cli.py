@@ -323,6 +323,17 @@ def add_descriptor_only(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_defects(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        constants.OPT_DEFECTS,
+        dest="defects",
+        action="store_true",
+        help="make data that fails data-quality checks on purpose, in a share "
+        "that changes with every modify-data run, for a model that has defects "
+        "(finance, revops); kept with the domain until the next load",
+    )
+
+
 def add_data_dry_run(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         constants.OPT_DRY_RUN,
