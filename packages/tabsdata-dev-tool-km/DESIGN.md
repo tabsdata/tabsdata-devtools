@@ -36,10 +36,11 @@ and say first which venv that is, and why.
   every call -- without touching the program's stdout. Refused: a venv without the program (a
   manager falling back to `PATH` would find this launcher itself), and one of tdd's own toolset
   venvs activated by hand (its `km` *is* this launcher).
-- Launch: a managed venv through its manager -- uv `VIRTUAL_ENV=DIR uv run --active --no-project`,
-  conda `conda run --prefix DIR --no-capture-output DIR/<bin>/km` (by path: in a shell where
-  that env is active a bare name found this launcher and recursed), pyenv `DIR/<bin>/km` --
-  each with the venv's directories first on `PATH`. A venv tdd does not manage is active in the
+- Launch: a managed venv -- uv and pyenv `DIR/<bin>/km` with `VIRTUAL_ENV=DIR`, conda
+  `conda run --prefix DIR --no-capture-output DIR/<bin>/km` (by path: in a shell where that
+  env is active a bare name found this launcher and recursed) -- each with the venv's directories
+  first on `PATH`. Not `uv run`: it holds a shared lock on the uv cache while `km` runs, so
+  `tdd pycache clean` could not run beside a smoke run (common-core's design doc, `managedvenv`). A venv tdd does not manage is active in the
   caller's shell by construction, so whatever activating it set up is inherited: the program by
   path with its directories first is all it takes. `<bin>` is asked of the venv, not the platform
   (`bin/`, or `Scripts\` with `km.exe` for one built on Windows; a Windows conda env adds its

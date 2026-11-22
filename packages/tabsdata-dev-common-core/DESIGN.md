@@ -59,11 +59,18 @@ dependencies are declared as ranges; each toolset's lock pins them.
 - `managedvenv` + `launcher` -- run a program inside the venv last activated (`select`: a
   `_TDD_VENV` set by hand, else the venv the shell has active, managed or not, else `tdd venv`'s
   record; `_TDD_VENV_ACTIVATED` tells the first from the last -- see the tdk design doc) and say
-  which, as the first event. A managed venv runs through its manager (uv via `VIRTUAL_ENV=DIR uv
-  run --active --no-project`, conda via `conda run --prefix DIR DIR/<bin>/CMD`, pyenv via
-  `DIR/<bin>/CMD`); any other by path. The venv's directories go first on `PATH`, `<bin>` asked
-  of the venv (`bin/`, or `Scripts\` and `.exe` for one built on Windows); refuses when the
-  program is not in that venv. mexe and apidoc pick their venv with the same `select`.
+  which, as the first event. A conda venv runs through `conda run --prefix DIR DIR/<bin>/CMD`;
+  every other one, uv and pyenv included, as `DIR/<bin>/CMD` with `VIRTUAL_ENV=DIR`. The venv's
+  directories go first on `PATH`, `<bin>` asked of the venv (`bin/`, or `Scripts\` and `.exe`
+  for one built on Windows); refuses when the program is not in that venv. **A uv venv is not
+  launched through `uv run`** (it was, as `VIRTUAL_ENV=DIR uv run --active --no-project CMD`,
+  until 2026-11-21): a live `uv run` holds a shared lock on the uv cache until its child exits,
+  so xp's dozen `tdk ... --monitor` children kept `uv cache clean` (`tdd pycache clean`) waiting
+  for as long as a smoke run lasted. For a bare venv it gave the child nothing else: probed
+  against the direct launch, the environment differed only by `UV` and `UV_RUN_RECURSION_DEPTH`
+  (read by nothing in os, ee or dt), with argv, `python` and exit status the same and nothing
+  synced even from a cwd holding a `pyproject.toml`. Given up: `uv run`'s `UV_ENV_FILE` loading
+  (set nowhere), and whatever a later uv adds to `uv run` for a bare venv. mexe and apidoc pick their venv with the same `select`.
   `launcher.run_program` is the same pass-through for a program with no venv to find (`pqt`,
   `jq`): pinned, it is looked for in the tool's own scripts dir only; external, on PATH with
   that dir left out, where the launcher's entry point sits under what may be the program's name.

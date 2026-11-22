@@ -313,15 +313,17 @@ def test_on_windows_only_uv_venvs_are_supported(monkeypatch, tmp_path):
 
 def test_a_venv_manager_is_checked_only_where_it_is_used(monkeypatch, tmp_path):
     """pyenv and conda are optional: a conda venv fails plainly without conda,
-    and a pyenv venv never needs pyenv -- its program runs by path."""
+    and a pyenv venv never needs pyenv -- its program runs by path, as a uv
+    venv's does."""
     from tabsdata_dev.common.core import managedvenv
 
     monkeypatch.setattr(managedvenv, "WINDOWS", False)
     monkeypatch.setattr(managedvenv.shutil, "which", lambda name: None)
     with pytest.raises(ToolError, match="this is a conda venv, and conda is not"):
         managedvenv.launch("conda", tmp_path / "v", "tdk", [])
-    argv, _env = managedvenv.launch("pyenv", tmp_path / "v", "tdk", ["status"])
-    assert argv[-1] == "status" and "pyenv" not in argv
+    for manager in ("pyenv", "uv"):
+        argv, _env = managedvenv.launch(manager, tmp_path / "v", "tdk", ["status"])
+        assert argv[-1] == "status" and manager not in argv
 
 
 def test_a_windows_export_gives_powershell_every_value_exactly(
@@ -507,9 +509,10 @@ def test_managedvenv_reads_a_windows_layout_off_the_venv(tmp_path, monkeypatch):
         win / "Scripts",
         win / "Library" / "bin",
     ]
-    argv, env = managedvenv.launch("pyenv", win, "tdk", ["x"])
-    assert argv == [str(win / "Scripts" / "tdk.exe"), "x"]
-    assert env["PATH"].split(os.pathsep)[0] == str(win / "Scripts")
+    for manager in ("pyenv", "uv"):
+        argv, env = managedvenv.launch(manager, win, "tdk", ["x"])
+        assert argv == [str(win / "Scripts" / "tdk.exe"), "x"]
+        assert env["PATH"].split(os.pathsep)[0] == str(win / "Scripts")
     argv, env = managedvenv.launch("conda", win, "tdk", [])
     assert argv[-1] == str(win / "Scripts" / "tdk.exe")
     assert env["PATH"].split(os.pathsep)[:3] == [
@@ -596,9 +599,12 @@ def test_managedvenv_resolves_the_marker_and_composes_each_manager(
     with pytest.raises(ToolError, match="older tdd.*tdd venv list"):
         managedvenv.resolve("old")
 
+    # by path, never through `uv run`: that holds a shared lock on the uv cache
+    # for the child's whole life, and `uv cache clean` waits on it
     argv, env = managedvenv.launch("uv", root / "uv" / "v-uv", "tdk", ["fn", "--x"])
-    assert argv == ["uv", "run", "--active", "--no-project", "tdk", "fn", "--x"]
-    assert env == {"VIRTUAL_ENV": str(root / "uv" / "v-uv")}
+    assert argv == [str(root / "uv" / "v-uv" / "bin" / "tdk"), "fn", "--x"]
+    assert env["VIRTUAL_ENV"] == str(root / "uv" / "v-uv")
+    assert env["PATH"].startswith(str(root / "uv" / "v-uv" / "bin") + os.pathsep)
     argv, env = managedvenv.launch("conda", root / "conda" / "v-conda", "tdk", [])
     assert argv[:3] == ["conda", "run", "--prefix"] and "--no-capture-output" in argv
     # by path, never by name: in a shell with that env already active a bare

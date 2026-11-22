@@ -280,25 +280,24 @@ def launch(
     manager: str, path: pathlib.Path, cmd: str, args: list[str]
 ) -> tuple[list[str], dict[str, str]]:
     """argv, and the variables to add to the environment, that run `cmd args`
-    inside the venv through its manager without changing the cwd.
+    inside the venv without changing the cwd.
 
-    uv: `uv run --active` takes the venv from $VIRTUAL_ENV; `--no-project`
-    keeps it from adopting whatever pyproject.toml the cwd happens to hold
-    (`--project DIR` wants a project, not a bare venv, and silently falls
-    through to another interpreter when given one). conda: `conda run -p`;
-    without --no-capture-output it buffers the child's output until exit,
-    useless for a server. pyenv: the venv is a plain `python -m venv` built
-    from a pyenv interpreter, outside ~/.pyenv/versions, so `pyenv exec`
-    cannot see it -- its own bin/, put first on PATH like activation does, is
-    the exact equivalent.
+    uv and pyenv: the program by path, with VIRTUAL_ENV set and the venv's
+    bin/ first on PATH -- what activation does. A pyenv venv is a plain
+    `python -m venv` outside ~/.pyenv/versions, invisible to `pyenv exec`. A
+    uv venv went through `uv run --active --no-project` until 2026-11-21; for
+    a bare venv that adds nothing the child can see but `UV` and
+    `UV_RUN_RECURSION_DEPTH` (probed: env, argv, `python` and status
+    otherwise identical, nothing synced), while it holds a shared lock on
+    the uv cache for the child's whole life. A `tdk ... --monitor` runs for
+    minutes, xp runs a dozen at once, and `uv cache clean` (`tdd pycache
+    clean`) could not run beside them. conda: `conda run -p`; without
+    --no-capture-output it buffers the child's output until exit, useless
+    for a server.
     """
-    # A pyenv venv runs its program by path: no pyenv is called, so none is
-    # needed -- but Windows refuses the type all the same.
-    require_manager(manager, runs=manager != "pyenv")
-    if manager == "uv":
-        return ["uv", "run", "--active", "--no-project", cmd, *args], {
-            "VIRTUAL_ENV": str(path)
-        }
+    # uv and pyenv venvs run their program by path: no manager is called, so
+    # none is needed -- but Windows refuses pyenv all the same.
+    require_manager(manager, runs=manager == "conda")
     if manager == "conda":
         # The program by path, and the venv's bin/ first: `conda run` prepends
         # it only when the env is not already active -- in a shell where it is,

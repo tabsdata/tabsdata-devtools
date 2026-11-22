@@ -46,6 +46,16 @@ SUFFIX = re.compile(r"\.(rkyv|msgpack|http|rev|whl|tar\.gz|zip)$")
 VERSION_TAIL = re.compile(r"-[0-9].*$")
 DIST_INFO = ".dist-info"
 
+#: Seconds `uv cache clean` waits for the cache lock, unless the caller set
+#: UV_LOCK_TIMEOUT. uv's own default is 300: every running `uv run` holds a
+#: shared lock for its whole life and a clean wants it exclusive, so beside a
+#: smoke run's `tdk ... --monitor` children the clean waited five minutes to
+#: fail. A short wait rides out a uv command that is about to finish.
+LOCK_TIMEOUT = "5"
+#: What uv says when the wait ran out (uv 0.13: "Timeout (5s) when waiting for
+#: lock on ..."), matched loosely so a rewording of the rest still matches.
+LOCK_TIMED_OUT = re.compile(r"timeout\b.*\bwaiting for lock", re.IGNORECASE)
+
 
 # ------------------------------------------------------------------ the cache
 def cache_dir() -> pathlib.Path:
@@ -209,11 +219,39 @@ def _output(done: subprocess.CompletedProcess) -> str:
     return ((done.stdout or "") + (done.stderr or "")).strip()
 
 
+def uv_clean(names: list[str]) -> subprocess.CompletedProcess:
+    """`uv cache clean [NAMES]`, failing fast when the cache is in use.
+
+    The lock wait is short (`LOCK_TIMEOUT`) unless UV_LOCK_TIMEOUT says
+    otherwise, and a wait that ran out is its own error: another uv process is
+    using the cache, so cleaning is not possible now, and `--force` is not the
+    answer -- it deletes the cache from under the processes that hold it.
+    """
+    env = {**os.environ}
+    env.setdefault("UV_LOCK_TIMEOUT", LOCK_TIMEOUT)
+    done = proc.run(
+        ["uv", "cache", "clean", *names],
+        capture_output=True,
+        encoding="utf-8",
+        env=env,
+    )
+    if done.returncode == 0:
+        return done
+    said = _output(done)
+    if LOCK_TIMED_OUT.search(said):
+        raise ToolError(
+            f"the uv cache is in use by another uv process (waited "
+            f"{env['UV_LOCK_TIMEOUT']}s for its lock); run again once nothing else "
+            "runs uv, e.g. no smoke or xp run in progress, or set UV_LOCK_TIMEOUT "
+            "to wait longer",
+            said,
+        )
+    raise ToolError("uv cache clean failed", said)
+
+
 def _clean_everything(out: render.Renderer, pip: list[str] | None) -> int:
     out.info("uv cache clean")
-    done = proc.run(["uv", "cache", "clean"], capture_output=True, encoding="utf-8")
-    if done.returncode != 0:
-        raise ToolError("uv cache clean failed", _output(done))
+    uv_clean([])
     out.debug("uv cache clean: done")
     if pip is not None:
         out.info("pip cache purge")
@@ -243,11 +281,7 @@ def _clean_prefixes(
 
     if names:
         out.info(f"uv cache clean ({len(names)} packages, {entries} entries)")
-        done = proc.run(
-            ["uv", "cache", "clean", *names], capture_output=True, encoding="utf-8"
-        )
-        if done.returncode != 0:
-            raise ToolError("uv cache clean failed", _output(done))
+        done = uv_clean(names)
         out.debug("uv: " + " ".join(names))
         said = _output(done).splitlines()
         out.debug("uv cache clean: " + (said[-1] if said else "done"))
@@ -354,7 +388,8 @@ def configure(p: argparse.ArgumentParser) -> None:
             "references is reported, not removed (`uv cache prune` takes those once "
             "unused, and --all takes everything). pip is done by prefix too, in both "
             "the - and _ spellings, and no pip on PATH is a warning and a uv-only "
-            "clean."
+            "clean. A uv cache another uv process is using fails after "
+            f"{LOCK_TIMEOUT}s instead of uv's 300 (UV_LOCK_TIMEOUT overrides)."
         ),
     )
     clean.add_argument(

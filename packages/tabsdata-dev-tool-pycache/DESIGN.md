@@ -54,3 +54,13 @@ republished index package is never served stale.
   too. A pyenv shim re-resolves `python3` by name from what it is handed, so a child given the
   inherited PATH execs tdd's interpreter and a machine with pip is told it has none. Found by
   running it: `tdd pycache clean` said "no pip found" on a machine whose `python3 -m pip` works.
+- **A cache in use fails in seconds, not five minutes.** Every running `uv run` holds a shared
+  lock on the cache for its whole life, and `uv cache clean` wants it exclusive and waits up to
+  uv's default 300s. Beside a smoke run -- whose xp suites kept `uv run tdk ... --monitor`
+  children alive for minutes -- that was a five-minute wait for a certain failure. The `tdd tdk`
+  launchers no longer go through `uv run` (common-core's design doc, `managedvenv`), but anything else that runs
+  uv still holds the lock: an install, xp's python steps, the user's own `uv run`. The clean
+  runs with `UV_LOCK_TIMEOUT=5` (a value the caller exported wins), and a lock timeout is its own
+  error, "the uv cache is in use by another uv process", with uv's output in the log. Never
+  `--force`: it deletes the cache from under the processes holding it. Naming the holders was
+  rejected: it needs `lsof` or `psutil`, and this toolset has neither and no portable way.
