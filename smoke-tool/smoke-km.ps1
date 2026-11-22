@@ -35,7 +35,7 @@ options:
                       sm_NAME -- the tdkserver instance and the managed venv -- or
                       sm_NAME__<what>: the domains and the xp instances/projects
   --td-version VERSION
-                      REQUIRED: the tabsdata release to install, tabsdata[EXTRAS]==VERSION
+                      REQUIRED: the tabsdata release to install, tabsdata==VERSION
   --td-storage STORAGE
                       where the instance keeps its storage: fs is tabsdata's
                       own, a folder of the instance; aws, azure or gcs is a
@@ -47,9 +47,8 @@ options:
                       the domain is destroyed at the end unless --keep. The
                       clouds need tabsdata 2.3.0 or newer (default: fs)
   --td-extras EXTRAS
-                      the extras to install (default: all). tabsdata is a
-                      meta-package: without the right extras (server, cli,
-                      conn-*, ...) the venv has no working tdkserver
+                      extras to install too, as tabsdata[EXTRAS]==VERSION
+                      (default: none, plain tabsdata)
   --venv-type TYPE    uv, pyenv or conda (default: uv; pyenv and conda are not
                       supported on Windows)
   --py-version VERSION
@@ -129,7 +128,7 @@ $EXPECT_PODS = 'srv-apiserver,srv-database'
 $VENV_TYPE = 'uv'
 $PYTHON = '3.12.13'
 $TD_VERSION = ''            # required
-$TD_EXTRAS = 'all'
+$TD_EXTRAS = ''
 $PORT = '10000'             # --port: the instance's base port, one per script
 $UV_INDEX_URI = ''          # --uv-index as given, resolved below; never uv's own UV_INDEX
 # cloud-connectors follows --td-version (common_cloud_connectors): the dir from
@@ -220,7 +219,7 @@ $LOG = if ($LOG_OPT) { $LOG_OPT } else { Join-Path $COMMON_TMP "smoke-$INSTANCE-
 $WORK = Join-Path $COMMON_TMP "smoke-$INSTANCE-$STAMP.$([IO.Path]::GetRandomFileName().Substring(0, 4))"
 New-Item -ItemType Directory -Force -Path $WORK | Out-Null
 $SERVER = "localhost:$PORT"
-$TABSDATA_SPEC = "tabsdata[$TD_EXTRAS]==$TD_VERSION"
+$TABSDATA_SPEC = if ($TD_EXTRAS) { "tabsdata[$TD_EXTRAS]==$TD_VERSION" } else { "tabsdata==$TD_VERSION" }
 $TDK_OPTS = @('-y', '--accept-terms', 'y')   # every tdkserver call accepts the terms
 $INDEX_OPTS = @(if ($UV_INDEX_URI) { '--index', $UV_INDEX_URI, '--index-strategy', 'unsafe-best-match' })
 if ($SUITES -eq '@default') { $SUITES = "$SUITES_HEAD,$(common_cloud_connectors $TD_VERSION)" }
@@ -265,7 +264,7 @@ common_screen "  --name              $NAME   -> instance and venv $BASE, domains
 common_screen "  --venv-type         $VENV_TYPE"
 common_screen "  --py-version    $PYTHON"
 common_screen "  --td-version        $TD_VERSION"
-common_screen "  --td-extras   $TD_EXTRAS   -> installs $TABSDATA_SPEC"
+common_screen "  --td-extras   $(if ($TD_EXTRAS) { $TD_EXTRAS } else { 'none' })   -> installs $TABSDATA_SPEC"
 common_screen "  --td-storage        $TD_STORAGE   -> $(if ($STORAGE_SYSTEM) { "domain $STORAGE_DOMAIN on $STORAGE_SYSTEM, the storage mounts under its URI" } else { "tabsdata's own, a folder of the instance" })"
 common_screen "  --port              $PORT   -> server $SERVER"
 common_screen "  --uv-index          $(common_display $(if ($UV_INDEX_URI) { $UV_INDEX_URI } else { '(none)' }))"

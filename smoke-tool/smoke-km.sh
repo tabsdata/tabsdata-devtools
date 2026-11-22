@@ -35,7 +35,7 @@ options:
                       sm_NAME -- the tdkserver instance and the managed venv -- or
                       sm_NAME__<what>: the domains and the xp instances/projects
   --td-version VERSION
-                      REQUIRED: the tabsdata release to install, tabsdata[EXTRAS]==VERSION
+                      REQUIRED: the tabsdata release to install, tabsdata==VERSION
   --td-storage STORAGE
                       where the instance keeps its storage: fs is tabsdata's
                       own, a folder of the instance; aws, azure or gcs is a
@@ -47,9 +47,8 @@ options:
                       the domain is destroyed at the end unless --keep. The
                       clouds need tabsdata 2.3.0 or newer (default: fs)
   --td-extras EXTRAS
-                      the extras to install (default: all). tabsdata is a
-                      meta-package: without the right extras (server, cli,
-                      conn-*, ...) the venv has no working tdkserver
+                      extras to install too, as tabsdata[EXTRAS]==VERSION
+                      (default: none, plain tabsdata)
   --venv-type TYPE    uv, pyenv or conda (default: uv)
   --py-version VERSION
                       interpreter for the venv (default: 3.12.13)
@@ -122,7 +121,7 @@ EXPECT_PODS="srv-apiserver,srv-database"
 VENV_TYPE="uv"
 PYTHON="3.12.13"
 TD_VERSION=""     # required
-TD_EXTRAS="all"
+TD_EXTRAS=""
 PORT="10000"             # --port: the instance's base port. One per script
                          # (km 10000, eks 11000, aks 12000, gke 13000): the ports a run holds on
                          # this machine are the one thing two runs can collide on.
@@ -220,7 +219,7 @@ EXPECT_POD_LIST="$(printf '%s' "$EXPECT_PODS" | tr ',' ' ')"
 LOG="${LOG:-$COMMON_TMP/smoke-$INSTANCE-$STAMP.log}"
 WORK="$(mktemp -d "$COMMON_TMP/smoke-$INSTANCE-$STAMP.XXXX")"
 SERVER="localhost:$PORT"
-TABSDATA_SPEC="tabsdata[$TD_EXTRAS]==$TD_VERSION"
+TABSDATA_SPEC="tabsdata${TD_EXTRAS:+[$TD_EXTRAS]}==$TD_VERSION"
 TDK_OPTS=(-y --accept-terms y)       # after `rm -rf ~/.tabsdata` every tdkserver call must accept the terms again
 SUITE_LIST=()
 for suite in $(printf '%s' "$SUITES" | tr ',' ' '); do SUITE_LIST[${#SUITE_LIST[@]}]="$suite"; done
@@ -268,7 +267,7 @@ common_screen "  --name              $NAME   -> instance and venv $BASE, domains
 common_screen "  --venv-type         $VENV_TYPE"
 common_screen "  --py-version    $PYTHON"
 common_screen "  --td-version        $TD_VERSION"
-common_screen "  --td-extras   $TD_EXTRAS   -> installs $TABSDATA_SPEC"
+common_screen "  --td-extras   ${TD_EXTRAS:-none}   -> installs $TABSDATA_SPEC"
 common_screen "  --td-storage        $TD_STORAGE   -> $([ -n "$STORAGE_SYSTEM" ] && echo "domain $STORAGE_DOMAIN on $STORAGE_SYSTEM, the storage mounts under its URI" || echo "tabsdata's own, a folder of the instance")"
 common_screen "  --port              $PORT   -> server $SERVER"
 common_screen "  --uv-index          $(common_display "${UV_INDEX_URI:-(none)}")"

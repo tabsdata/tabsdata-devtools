@@ -55,7 +55,7 @@ options:
                       aks 12000, gke 13000 -- so two runs on one machine
                       never fight over it)
   --td-version VERSION
-                      REQUIRED: the tabsdata release to install, tabsdata[EXTRAS]==VERSION
+                      REQUIRED: the tabsdata release to install, tabsdata==VERSION
   --uv-index URI      the Python package index, used by the tabsdata install and
                       written into tabsdata.yaml (UV_INDEX) for the pods
                       URI is a URL, or @dev for the development index
@@ -66,7 +66,8 @@ options:
                       since the pods would read localhost as themselves
                       (default: none -- whatever uv is already configured with)
   --td-extras EXTRAS
-                      the extras to install (default: all)
+                      extras to install too, as tabsdata[EXTRAS]==VERSION
+                      (default: none, plain tabsdata)
   --td-fn-memory SIZE
                       memory of each function pod, written into tabsdata.yaml as
                       pods.function.resources.memory (default: 8Gi; the template
@@ -143,7 +144,7 @@ EXPECT_PODS="srv-apiserver"
 VENV_TYPE="uv"
 PYTHON="3.12.13"
 TD_VERSION=""            # required
-TD_EXTRAS="all"
+TD_EXTRAS=""
 FN_MEMORY="8Gi"          # --td-fn-memory: each function pod's memory; the template says 16Gi
 FN_DISK="32Gi"           # --td-fn-disk: each function pod's disk; the template says 64Gi
 KUBECONFIG_OPT=""        # required
@@ -268,7 +269,7 @@ LOG="${LOG:-$COMMON_TMP/smoke-$INSTANCE-$STAMP.log}"
 LOGS_DIR="${LOG%.log}-worker-logs"   # the live and archived copies the worker-logs check compares
 WORK="$(mktemp -d "$COMMON_TMP/smoke-$INSTANCE-$STAMP.XXXX")"
 SERVER="http://127.0.0.1:$FORWARD_PORT"
-TABSDATA_SPEC="tabsdata[$TD_EXTRAS]==$TD_VERSION"
+TABSDATA_SPEC="tabsdata${TD_EXTRAS:+[$TD_EXTRAS]}==$TD_VERSION"
 TDK_OPTS=(-y --accept-terms y)
 CONFIGS="$HOME/.tabsdata/instances/$INSTANCE/init/input/configs"
 # tdkserver resolves the cluster and the namespace from the kubeconfig's CURRENT
@@ -428,7 +429,7 @@ common_screen "  --name              $NAME   -> instance and venv $BASE, namespa
 common_screen "  --venv-type         $VENV_TYPE"
 common_screen "  --py-version    $PYTHON"
 common_screen "  --td-version        $TD_VERSION"
-common_screen "  --td-extras   $TD_EXTRAS   -> installs $TABSDATA_SPEC"
+common_screen "  --td-extras   ${TD_EXTRAS:-none}   -> installs $TABSDATA_SPEC"
 common_screen "  --td-fn-memory      $FN_MEMORY   -> tabsdata.yaml pods.function.resources.memory"
 common_screen "  --td-fn-disk        $FN_DISK   -> tabsdata.yaml pods.function.resources.disk"
 common_screen "  --kube-config       $KUBECONFIG_OPT   (read only; the run works on a copy)"
