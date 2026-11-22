@@ -293,12 +293,14 @@ times the phases, `--dry-run` prints the commands.
   an argument the token is the empty string. `${td:...}`, not `${xp:...}`: it is tdk's
   setting, not the run's.
 - **A domain-manifest stage is the batch**: `{"domain-manifest": {"emit_ops": FILE?, "domains":
-  [{"name", "system", "model"?, "size"?, "emit"?}]}}` -- an object, not a list, for the setting
+  [{"name", "system", "model"?, "size"?, "defects"?, "emit"?}]}}` -- an object, not a list, for the setting
   beside its entries. xp writes the entries as a manifest (`domains-<n>.yaml`: `name`, `sys`,
-  `name-in-system`, `model`, `size`, `emit-ops`) and runs ONE `tdd domain create --manifest`, the
+  `name-in-system`, `model`, `size`, `defects`, `emit-ops`) and runs ONE `tdd domain create --manifest`, the
   toolkit's batch: every domain in parallel, heaviest backend first, chaining create ->
   create-model -> create-data, one step per domain. `size` is `create-data --size` itself, a
-  positive integer (~N x 100 rows; default 1, and only with a `model`). With `emit_ops`, each
+  positive integer (~N x 100 rows; default 1, and only with a `model`); `defects: true` is
+  `create-data --defects` (data that fails data-quality checks, by a share that moves every run;
+  only with a `model`). With `emit_ops`, each
   seeded domain whose `emit` is not false (default true) appends its seed's operations to a
   file of its own under the work dir -- two processes appending to one file with no lock can
   interleave, and on Windows an append is not atomic at all -- and once the batch is done xp appends those files to `emit_ops` in the

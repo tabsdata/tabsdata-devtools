@@ -32,7 +32,7 @@
     tdd domain status      --domain NAME
     tdd domain models      --domain NAME
     tdd domain create-model --domain NAME --model MODEL
-    tdd domain create-data  --domain NAME --size N [--dry-run] [--emit-ops FILE]
+    tdd domain create-data  --domain NAME --size N [--defects] [--dry-run] [--emit-ops FILE]
     tdd domain modify-data  --domain NAME --entity NAME|ALL --sets N
                             --ops Insert|Update|Delete|Mix --seed N|AUTO
                             [--dry-run] [--emit-ops FILE]  # appends JSON lines
@@ -1095,9 +1095,9 @@ _COMMON = {
 # Batch create / destroy (operate across the whole store, not one slug)
 # ======================================================================
 
-# `emit-ops` belongs to the create-data step, not to create: every other key
+# `defects` and `emit-ops` belong to the create-data step, not to create: every other key
 # not listed here is a create flag.
-_MANIFEST_KEYS = {"name", "type", "sys", "model", "size", "emit-ops"}
+_MANIFEST_KEYS = {"name", "type", "sys", "model", "size", "defects", "emit-ops"}
 
 
 def _entry_option_argv(entry: dict) -> list[str]:
@@ -1179,6 +1179,7 @@ def _entry_steps(
                 name,
                 constants.OPT_SIZE,
                 str(entry["size"]),
+                *([constants.OPT_DEFECTS] if entry.get("defects") is True else []),
                 *(
                     [constants.OPT_EMIT_OPS, str(entry["emit-ops"])]
                     if entry.get("emit-ops")

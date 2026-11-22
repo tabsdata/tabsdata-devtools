@@ -215,8 +215,8 @@ def cmd_create_domains(args) -> None:
 
 def manifest_entry(inst, d, emit_file: pathlib.Path | None) -> dict:
     """The `tdd domain create --manifest` entry for one domain-manifest domain:
-    `name`, `sys`, `name-in-system`, plus `model`/`size` for a seeded one and
-    the `emit-ops` file its create-data appends to."""
+    `name`, `sys`, `name-in-system`, plus `model`/`size` (and `defects`) for a
+    seeded one and the `emit-ops` file its create-data appends to."""
     entry: dict = {
         "name": d.name,
         "sys": d.system,
@@ -225,6 +225,8 @@ def manifest_entry(inst, d, emit_file: pathlib.Path | None) -> dict:
     if d.model:
         entry["model"] = d.model
         entry["size"] = d.size
+        if d.defects:
+            entry["defects"] = True
         if emit_file is not None:
             entry["emit-ops"] = str(emit_file)
     return entry

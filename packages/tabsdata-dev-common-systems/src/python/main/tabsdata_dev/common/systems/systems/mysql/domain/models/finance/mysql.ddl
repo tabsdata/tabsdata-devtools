@@ -98,7 +98,8 @@ CREATE TABLE customer_subscriptions (
     total_amount            DECIMAL(19,4) NOT NULL,
 
     -- Status lifecycle:
-    -- 'TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED','EXPIRED','INCOMPLETE'
+    -- 'TRIALING','ACTIVE','PAST_DUE','PAUSED','CANCELED','EXPIRED','INCOMPLETE';
+    -- 'UNPAID' and 0 seats only from `--defects`, which a reader's checks catch
     status                  VARCHAR(32) NOT NULL,
 
     -- Validity / billing period
@@ -142,13 +143,13 @@ CREATE TABLE customer_subscriptions (
         FOREIGN KEY (payment_method_id) REFERENCES payment_methods(payment_method_id),
 
     CONSTRAINT ck_sub_unit_amount     CHECK (unit_amount >= 0),
-    CONSTRAINT ck_sub_quantity        CHECK (quantity > 0),
+    CONSTRAINT ck_sub_quantity        CHECK (quantity >= 0),
     CONSTRAINT ck_sub_discount        CHECK (discount_amount >= 0),
     CONSTRAINT ck_sub_tax             CHECK (tax_amount >= 0),
     CONSTRAINT ck_sub_total           CHECK (total_amount >= 0),
     CONSTRAINT ck_sub_status
         CHECK (status IN ('TRIALING','ACTIVE','PAST_DUE','PAUSED',
-                          'CANCELED','EXPIRED','INCOMPLETE')),
+                          'CANCELED','EXPIRED','INCOMPLETE','UNPAID')),
     CONSTRAINT ck_sub_period          CHECK (current_period_end > current_period_start),
     CONSTRAINT ck_sub_trial           CHECK (trial_end IS NULL OR trial_start IS NULL OR trial_end >= trial_start),
     CONSTRAINT ck_sub_ended           CHECK (ended_at IS NULL OR ended_at >= started_at),

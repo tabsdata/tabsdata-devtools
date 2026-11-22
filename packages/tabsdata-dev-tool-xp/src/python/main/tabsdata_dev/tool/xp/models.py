@@ -527,7 +527,9 @@ for _model in (BackgroundBlock, ParallelBlock, LoopBlock, TimeoutBlock):
 class ManifestDomain(BaseModel):
     """A domain as a domain-manifest stage describes it: its system and, for a
     seeded one, the model and the size to load -- ``size`` is `create-data
-    --size` itself (N loads ~N x 100 rows; default 1). ``emit`` (default true)
+    --size` itself (N loads ~N x 100 rows; default 1). ``defects`` is
+    `create-data --defects`: data that fails data-quality checks on purpose, in
+    a share that changes with every modify-data run. ``emit`` (default true)
     says whether its seed's operations are captured -- when the stage names an
     ``emit_ops`` file at all."""
 
@@ -538,6 +540,7 @@ class ManifestDomain(BaseModel):
     model: str | None = None
     # strict: a "10" or a true is a typo, not a size.
     size: int | None = Field(default=None, strict=True)
+    defects: bool = Field(default=False, strict=True)
     emit: bool = True
 
     @model_validator(mode="after")
@@ -548,6 +551,8 @@ class ManifestDomain(BaseModel):
             )
         if self.size is not None and not self.model:
             raise ValueError(f"domain {self.name!r}: size needs a model")
+        if self.defects and not self.model:
+            raise ValueError(f"domain {self.name!r}: defects needs a model")
         if self.model and self.size is None:
             self.size = 1
         return self
