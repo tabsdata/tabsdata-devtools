@@ -81,14 +81,14 @@ CREATE TABLE customer_subscriptions (
 
     currency                CHAR(3)         NOT NULL,
     unit_amount             DECIMAL(19,4)   NOT NULL CHECK (unit_amount >= 0),
-    quantity                INT             NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    quantity                INT             NOT NULL DEFAULT 1 CHECK (quantity >= 0),
     discount_amount         DECIMAL(19,4)   NOT NULL DEFAULT 0 CHECK (discount_amount >= 0),
     tax_amount              DECIMAL(19,4)   NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
     total_amount            DECIMAL(19,4)   NOT NULL CHECK (total_amount >= 0),
 
     status                  VARCHAR(32)     NOT NULL
                                             CHECK (status IN ('TRIALING','ACTIVE','PAST_DUE','PAUSED',
-                                                              'CANCELED','EXPIRED','INCOMPLETE')),
+                                                              'CANCELED','EXPIRED','INCOMPLETE','UNPAID')),
 
     started_at              TIMESTAMP       NOT NULL,
     trial_start             TIMESTAMP,

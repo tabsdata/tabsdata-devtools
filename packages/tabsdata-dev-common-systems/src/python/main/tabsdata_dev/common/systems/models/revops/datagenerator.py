@@ -26,6 +26,14 @@ The changes depend on the earlier ones (the next day, an opportunity's
 stage), so the model replays (``Model.replays``): ``prepare`` rebuilds the
 state from the seed and every earlier run. A usage row's values are a function
 of its account and day alone, so a replay draws them again unchanged.
+
+In a domain loaded with ``create-data --defects`` the accounts also fail
+data-quality checks on purpose (``ACCOUNT_DEFECTS``): no industry, revenue or
+country, a rating or type off Salesforce's picklists, a headcount out of
+range. The load breaks a share of them, and each run that changes
+``sf_accounts`` breaks or repairs accounts until each defect holds that run's
+share, so every check's pass rate moves from run to run. An account the export
+left without a value stays as it is: the defects are on top of it.
 """
 
 from __future__ import annotations
@@ -40,10 +48,14 @@ from typing import ClassVar
 from tabsdata_dev.common.systems.datagen import (
     BASE_SIZE,
     INITIAL_SEED,
+    Change,
+    Defect,
+    DefectBook,
     Entity,
     Model,
     OpKind,
     PlanContext,
+    Transaction,
     base36,
 )
 from tabsdata_dev.common.systems.emit import Column, Table
@@ -78,6 +90,47 @@ INDUSTRIES = [
     "Education",
     "Consulting",
 ]
+# With --defects: the column each defect breaks, each at its own pace.
+ACCOUNT_DEFECTS = [
+    Defect("no_industry", 0.02, 0.12, period=7, phase=0.0),
+    Defect("unknown_rating", 0.03, 0.15, period=5, phase=0.3),
+    Defect("unknown_type", 0.01, 0.08, period=9, phase=0.55),
+    Defect("no_revenue", 0.02, 0.14, period=6, phase=0.75),
+    Defect("headcount_out_of_range", 0.01, 0.10, period=8, phase=0.15),
+    Defect("no_country", 0.02, 0.09, period=4, phase=0.45),
+]
+DEFECT_COLUMN = {
+    "no_industry": "Industry",
+    "unknown_rating": "Rating",
+    "unknown_type": "Type",
+    "no_revenue": "AnnualRevenue",
+    "headcount_out_of_range": "NumberOfEmployees",
+    "no_country": "BillingCountry",
+}
+ACCOUNT_TYPES = (*CUSTOMER_TYPES, "Prospect")
+
+
+def _broken_value(defect: str, rng: random.Random):
+    """What a defect leaves in its column: nothing, or a value off the
+    picklist or the range."""
+    return {
+        "unknown_rating": "Lukewarm",
+        "unknown_type": "Reseller",
+        "headcount_out_of_range": rng.choice([0, 250_000]),
+    }.get(defect)
+
+
+def _passes(defect: str, value) -> bool:
+    """Whether an account's value passes the check a defect breaks."""
+    if defect == "unknown_rating":
+        return value in RATINGS
+    if defect == "unknown_type":
+        return value in ACCOUNT_TYPES
+    if defect == "headcount_out_of_range":
+        return value is not None and 1 <= value <= 100_000
+    return value is not None
+
+
 # (stage, probability) in the order an opportunity moves through them.
 OPEN_STAGES = [
     ("Prospecting", 10),
@@ -359,6 +412,7 @@ class _Accounts(_RevopsEntity):
             value = max(1, round(base * rng.uniform(0.9, 1.15)))
         set_values = {what: value, "LastModifiedDate": st.tick()}
         row.update(set_values)
+        self._model.overwrote(key, what)
         return {"Id": key}, set_values
 
 
@@ -440,6 +494,65 @@ class _Revops(Model):
     def __init__(self) -> None:
         self.entities = [_Accounts(self), _Opportunities(self), _Usage(self)]
         self._state: _State | None = None
+        self._book: DefectBook | None = None
+
+    def overwrote(self, account_id: str, column: str) -> None:
+        """An ordinary change wrote `column` of an account, over whatever a
+        defect left in it."""
+        if self._book is not None:
+            self._book.forget(
+                account_id, *(d for d, c in DEFECT_COLUMN.items() if c == column)
+            )
+
+    def _break_and_repair(self, accounts: dict[str, dict]) -> list[str]:
+        """This run's defects, applied to `accounts` in place: the Ids of
+        those changed."""
+        book = self._book
+        assert book is not None
+        keys = list(accounts)
+
+        def passing(defect: str) -> list[str]:
+            column = DEFECT_COLUMN[defect]
+            return [
+                k
+                for k in keys
+                if k not in book.broken[defect] and _passes(defect, accounts[k][column])
+            ]
+
+        run = book.run
+        changed: list[str] = []
+        for action, defect, key in book.step(len(keys), passing):
+            column = DEFECT_COLUMN[defect]
+            row = accounts[key]
+            if action == "break":
+                book.broken[defect][key] = row[column]
+                row[column] = _broken_value(defect, _rng(key, defect, run))
+            else:
+                row[column] = book.broken[defect].pop(key)
+            if key not in changed:
+                changed.append(key)
+        return changed
+
+    def defect_changes(self, tables: set[str]) -> Transaction:
+        if ACCOUNTS not in tables or self._book is None:
+            return []
+        st = self.state
+        out: Transaction = []
+        for key in self._break_and_repair(st.accounts):
+            row = st.accounts[key]
+            row["LastModifiedDate"] = st.tick()
+            values = {c: row[c] for c in DEFECT_COLUMN.values()}
+            values["LastModifiedDate"] = row["LastModifiedDate"]
+            out.append(
+                Change(
+                    OpKind.UPDATE,
+                    ACCOUNTS,
+                    ACCOUNT_COLUMNS,
+                    set_values=values,
+                    where={"Id": key},
+                )
+            )
+        return out
 
     @property
     def state(self) -> _State:
@@ -486,6 +599,11 @@ class _Revops(Model):
         accounts = finance.load_accounts()
         current = finance.current_subscriptions(accounts)
         account_rows = [_account_row(a) for a in accounts]
+        if self.defects:
+            # Run 0, on the accounts as loaded; prepare builds its state from
+            # these rows, broken as loaded.
+            self._book = DefectBook(ACCOUNT_DEFECTS)
+            self._break_and_repair({r["Id"]: r for r in account_rows})
         days = DAYS_PER_SIZE * max(1, n // BASE_SIZE)
         licensed = _licensed(current)
         usage = [

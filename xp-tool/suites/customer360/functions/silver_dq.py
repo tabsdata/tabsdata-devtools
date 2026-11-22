@@ -16,6 +16,11 @@ live part shows the share of live subscriptions, missing payment methods or
 unrated accounts move as the sources change -- and stand still on the versions
 where a table got no data.
 
+Both domains are loaded with ``create-data --defects``: the models break and
+repair rows on every run that changes subscriptions or accounts, in a share
+that moves from run to run, so every check here fails on some rows and its
+trend goes up and down.
+
 The checks hold to columns whose values the classifiers read as they are:
 strings, integers, timestamps and presence. The amounts are decimals and are
 checked for presence only.

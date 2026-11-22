@@ -8,6 +8,11 @@ The load is one transaction (one staging, one batch of messages) on every
 backend, and the report says so in the shape modify-data's has: the
 transaction mode, the count, and what each entity got.
 
+``--defects`` makes data that fails data-quality checks on purpose, for a model
+that has defects (``Model.defect_changes``): the load breaks a share of the
+rows, and every modify-data after it breaks and repairs rows so the share
+changes with each run. The descriptor keeps it until the next load.
+
 ``--dry-run`` plans the load without loading it: the system and the
 descriptor are left alone, so it needs no ``--force`` on a domain that already
 has data. ``--emit-ops FILE`` appends the load's operations to FILE as
@@ -36,6 +41,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser)
     cli.add_domain_dir(parser)
     cli.add_size(parser)
+    cli.add_defects(parser)
     cli.add_force(parser)
     cli.add_data_dry_run(parser)
     cli.add_emit_ops(parser)
@@ -65,6 +71,7 @@ def run(
             f"use {constants.OPT_FORCE} to reload"
         )
     model_obj = datagen.load_model(model)
+    model_obj.defects = bool(getattr(a, "defects", False))
     n = datagen.BASE_SIZE * a.size
     tables = model_obj.build_initial(random.Random(datagen.INITIAL_SEED), n)
     if prepare is not None:
@@ -82,7 +89,7 @@ def run(
         # after create-model are still there, unless this load dropped them.
         kept = 0 if reload else info.entities[datagen.SENTINEL_ENTITY]
         recorded[datagen.SENTINEL_ENTITY] = kept
-    descriptor.record_data(ctx.path, str(a.size), recorded)
+    descriptor.record_data(ctx.path, str(a.size), recorded, defects=model_obj.defects)
     _emit(ctx, tables, dry_run=False)
     rows = sum(len(t.rows) for t in tables)
     report = _report(

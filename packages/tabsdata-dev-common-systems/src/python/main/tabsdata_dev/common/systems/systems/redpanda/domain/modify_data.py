@@ -63,6 +63,7 @@ def run(ctx: cli.Context) -> int:
         raise TdxError(f"{constants.OPT_SIZE} must be >= 1 (1 = base)")
     seed = info.seed + 1  # advance so successive batches vary (fixed models re-emit)
     model_obj = datagen.load_model(info.model)
+    model_obj.defects = info.defects
     spec = None
     if model_obj.kafka_recipe:
         spec, tables = _recipe(ctx, model_obj, seed)

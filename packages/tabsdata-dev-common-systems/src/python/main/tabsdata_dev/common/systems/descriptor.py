@@ -72,7 +72,9 @@ class DomainInfo(BaseModel):
     auto`` seed applied (insert ordinals derive from it, so the seed alone makes a
     run sequence repeatable). ``changes`` is, for a model that replays
     (``Model.replays``), the spec of every modify-data run applied since the
-    load, in order: what its next plan rebuilds the model's state from."""
+    load, in order: what its next plan rebuilds the model's state from.
+    ``defects`` is ``create-data --defects``: the model makes data that fails
+    data-quality checks, on the load and on every change after it."""
 
     model_config = ConfigDict(protected_namespaces=())
 
@@ -93,6 +95,7 @@ class DomainInfo(BaseModel):
     seeded: dict[str, int] = Field(default_factory=dict)
     seed: int = 0
     changes: list[dict] = Field(default_factory=list)
+    defects: bool = False
 
 
 Info = Annotated[SystemInfo | DomainInfo, Field(discriminator="role")]
@@ -242,11 +245,15 @@ def clear_model(path: str | Path) -> None:
     save(info, path)
 
 
-def record_data(path: str | Path, size: str, entities: dict[str, int]) -> None:
-    """Record the loaded data `size` and per-entity row counts, resetting the
-    ``modify-data`` seed to the fresh baseline."""
+def record_data(
+    path: str | Path, size: str, entities: dict[str, int], *, defects: bool = False
+) -> None:
+    """Record the loaded data `size`, per-entity row counts and whether it was
+    loaded with defects, resetting the ``modify-data`` seed to the fresh
+    baseline."""
     info = _load_domain(path)
     info.data = size
+    info.defects = defects
     info.entities = dict(entities)
     info.seeded = dict(entities)
     info.seed = 0

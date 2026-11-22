@@ -123,6 +123,20 @@ A system narrows them by its nature (`change_verbs`): a file domain INSERT but o
   `old` its last `new`, a delete's row state in `new`; transactions of one to three rows,
   restarted per run. A period is one INSERT: every key still there at the next month-end, a
   tenth gone, three in ten changed, a tenth new, every row read then.
+- **Defects on purpose, opt-in** (`create-data --defects`, kept as `DomainInfo.defects` until the
+  next load, `defects: true` in a manifest). For a data-quality demo the data has to fail checks,
+  and by a different share every run, so a trend moves. A model lists its `Defect`s -- each a
+  share between a low and a high, a wave of its own period and phase plus a jitter -- and a
+  `DefectBook` per entity: the load is run 0, then every run that changes the entity, where the
+  planner adds one transaction (`Model.defect_changes`) that breaks or repairs rows until each
+  defect holds that run's share. Only a row passing the check is broken, so a value the seed left
+  out stays its own; an ordinary change that writes over a broken value takes it out of the book;
+  a repair puts back what the row held. It replays like any run. finance breaks current
+  subscriptions (an unknown currency or status, no payment method, no seats -- the DDL allows
+  each); revops, accounts (no industry, revenue or country; a rating, type or headcount off its
+  list). Opt-in, because the suites that do not check data quality read these models as clean.
+  Rejected: a defect rate on every row a run touches (a run touches few, so the share would not
+  move), and defects that only ever accumulate (a trend that only falls).
 - **Times are text**, as `data_ts` always was: a SQL literal carries no fraction and the kafka
   JSON encoder spells a `datetime` otherwise than the trail, so the log steps in whole seconds
   and its `ts` is the same string in the table, the message and the trail.

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import enum
 import json
+import math
 import os
 import random
 import uuid
@@ -202,6 +203,9 @@ class Model:
     entities: ClassVar[list[Entity]] = []
     replays: ClassVar[bool] = False
     kafka_recipe: ClassVar[bool] = False
+    # A domain loaded with `create-data --defects`: set on the model before it
+    # builds or plans, so the load and every change make their defects.
+    defects: bool = False
 
     def build_initial(self, rng: random.Random, n: int) -> list[Table]:
         raise NotImplementedError
@@ -213,6 +217,89 @@ class Model:
         """The files a file domain stages for the snapshot entities in `tables`
         that the last plan changed: ``{entity: [Table, ...]}``, one file each."""
         return {}
+
+    def defect_changes(self, tables: set[str]) -> Transaction:
+        """With :attr:`defects`, the UPDATEs that break and repair rows of the
+        entities in `tables` -- those a run changes and that take an UPDATE --
+        so each :class:`Defect` meets this run's share. Planned after the run's
+        own sets, as one more transaction; a model that makes none returns
+        ``[]``."""
+        return []
+
+
+@dataclass(frozen=True)
+class Defect:
+    """A data-quality failure a model makes on purpose, in a domain loaded
+    with ``create-data --defects``: ``name`` is what it breaks.
+
+    Run 0 is the load, then each modify-data run that changes the entity. A
+    run aims for a share of the entity's rows between ``low`` and ``high``: a
+    wave of ``period`` runs, ``phase`` of one in, plus a jitter of its own --
+    so defects with other periods and phases rise while others fall.
+    :class:`DefectBook` moves the count off the last run's when the share
+    lands on it, so every run changes it."""
+
+    name: str
+    low: float = 0.02
+    high: float = 0.15
+    period: int = 7
+    phase: float = 0.0
+
+    def share(self, run: int) -> float:
+        wave = 0.5 + 0.5 * math.sin(2 * math.pi * (run / self.period + self.phase))
+        # A string seed is hashed with sha512: the same on every platform and
+        # whatever PYTHONHASHSEED says.
+        jitter = random.Random(f"defect:{self.name}:{run}").uniform(-0.2, 0.2)
+        return self.low + (self.high - self.low) * min(1.0, max(0.0, wave + jitter))
+
+
+class DefectBook:
+    """One entity's defects: which rows each has broken (``broken[name]``,
+    key -> what the row held before, for the repair) and the run it is at.
+
+    A model breaks only rows that pass the check, so a row bad from the start
+    stays its own, and forgets a row whose broken value an ordinary change
+    wrote over (:meth:`forget`)."""
+
+    def __init__(self, defects: list[Defect]) -> None:
+        self.defects = list(defects)
+        self.broken: dict[str, dict] = {d.name: {} for d in self.defects}
+        self.run = 0
+        self._last: dict[str, int] = {}
+
+    def forget(self, key, *names: str) -> None:
+        for name in names:
+            self.broken[name].pop(key, None)
+
+    def step(
+        self, rows: int, passing: Callable[[str], list]
+    ) -> list[tuple[str, str, object]]:
+        """This run's moves, ``(action, defect, key)`` with ``action`` either
+        ``"break"`` or ``"repair"``, so each defect breaks its share of
+        `rows`; ``passing(name)`` lists the keys it may break, in a stable
+        order. The caller applies them and records them in :attr:`broken`;
+        then the run is the next."""
+        moves: list[tuple[str, str, object]] = []
+        for d in self.defects:
+            broken = self.broken[d.name]
+            want = round(d.share(self.run) * rows)
+            if want == self._last.get(d.name):
+                want += 1 if want < rows // 2 else -1
+            free = passing(d.name)
+            want = max(0, min(want, len(broken) + len(free)))
+            pick = random.Random(f"defect:{d.name}:{self.run}:pick")
+            if want > len(broken):
+                moves += [
+                    ("break", d.name, k) for k in pick.sample(free, want - len(broken))
+                ]
+            elif want < len(broken):
+                held = list(broken)
+                moves += [
+                    ("repair", d.name, k) for k in pick.sample(held, len(broken) - want)
+                ]
+            self._last[d.name] = want
+        self.run += 1
+        return moves
 
 
 @dataclass
@@ -371,6 +458,15 @@ def _plan_sets(
         txn = planner.build(t)
         if txn:
             txns.append(txn)
+    if model.defects:
+        updated = {
+            e.table
+            for e in entities
+            if OpKind.UPDATE in (e.supports if verbs is None else verbs(e))
+        }
+        extra = model.defect_changes(updated) if updated else []
+        if extra:
+            txns.append(extra)
     return txns
 
 

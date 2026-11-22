@@ -6,8 +6,9 @@
 
 A manifest is a YAML **list** of entries. A SYSTEM entry is
 ``{name, type, <create flags>}``; a DOMAIN entry is ``{name, sys, model?, size?,
-emit-ops?}`` (its keys mirror the ``tdd domain create`` + ``create-model`` +
-``create-data --size [--emit-ops FILE]`` invocations that reproduce it; ``emit-ops``
+defects?, emit-ops?}`` (its keys mirror the ``tdd domain create`` + ``create-model`` +
+``create-data --size [--defects] [--emit-ops FILE]`` invocations that reproduce it;
+``defects: true`` loads data that fails data-quality checks on purpose; ``emit-ops``
 appends the load's operations to FILE, for a caller that checks them later). The domain entity prefix is deliberately NOT
 recorded, so a domain manifest replays under each run's own ``d_<user>_<build>_``
 prefix. Object-store / warehouse / service systems read their connection config
@@ -105,6 +106,8 @@ def domain_entry(info: descriptor.DomainInfo) -> dict:
         entry["model"] = info.model
     if info.data:
         entry["size"] = info.data
+        if info.defects:
+            entry["defects"] = True
     # The create options a type adds: the pgvector types' `--pgvector on`, the
     # redpanda types' `--registry on`. Off is the default, so only on is worth
     # replaying.

@@ -24,6 +24,10 @@ nor the descriptor is touched, so ``--seed AUTO`` does not advance and the same
 dry run repeats what the next real run would do. ``--emit-ops FILE`` appends
 the operations to FILE as CDC-style JSON lines, once applied or as planned, in
 the order the transactions commit.
+
+A domain loaded with ``create-data --defects`` keeps making them: each run that
+changes an entity with defects ends in one more transaction that breaks and
+repairs its rows, toward that run's share.
 """
 
 from __future__ import annotations
@@ -115,6 +119,7 @@ def run(ctx: cli.Context) -> int:
         )
 
     model_obj = datagen.load_model(model)
+    model_obj.defects = info.defects
     by = {e.table: e for e in model_obj.entities}
     counts = info.entities
 

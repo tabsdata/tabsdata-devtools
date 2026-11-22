@@ -24,6 +24,13 @@ subscription changes status, seats or plan) and the leaf
 left, else a renewal; delete). The model replays its earlier runs
 (``Model.replays``), so a change continues the plan, seats and status the
 earlier ones left, and stamps itself after them.
+
+In a domain loaded with ``create-data --defects`` the current subscriptions
+also fail data-quality checks on purpose (``SUBSCRIPTION_DEFECTS``): an unknown
+currency, no payment method, no seats, an unknown status. The load breaks a
+share of them, and each run that changes ``customer_subscriptions`` breaks or
+repairs rows until each defect holds that run's share, so every check's pass
+rate moves from run to run -- some up while others go down.
 """
 
 from __future__ import annotations
@@ -39,10 +46,14 @@ from typing import ClassVar
 from tabsdata_dev.common.systems.datagen import (
     BASE_SIZE,
     INITIAL_SEED,
+    Change,
+    Defect,
+    DefectBook,
     Entity,
     Model,
     OpKind,
     PlanContext,
+    Transaction,
 )
 from tabsdata_dev.common.systems.emit import Column, Table
 
@@ -631,6 +642,22 @@ TRANSITION_WEIGHTS = [
     ("CANCELED", 0.25),
     ("EXPIRED", 0.15),
 ]
+# With --defects: what a current subscription is broken with, each at its own
+# pace. A status off the lifecycle, a currency not billed in, no card, no seats
+# -- each fails a check a reader of the table would make. Shares of the current
+# subscriptions, the ones that change: at --size N the past ones are N - 1 for
+# each, so a table-wide share is about these over N.
+SUBSCRIPTION_DEFECTS = [
+    Defect("unknown_currency", 0.03, 0.25, period=6, phase=0.0),
+    Defect("no_payment_method", 0.05, 0.35, period=9, phase=0.35),
+    Defect("no_seats", 0.02, 0.15, period=5, phase=0.6),
+    Defect("unknown_status", 0.03, 0.20, period=8, phase=0.8),
+]
+KNOWN_CURRENCIES = ("USD", "EUR", "GBP")
+BROKEN_CURRENCY = "CAD"
+BROKEN_STATUS = "UNPAID"
+
+
 # The event a transition is recorded as, by the status it reaches.
 TRANSITION_EVENTS = {
     "ACTIVE": "RESUMED",
@@ -811,6 +838,7 @@ class _Subscriptions(_FinanceEntity):
                 actor="webhook:stripe" if status == "PAST_DUE" else "user:admin",
             )
             sub.status = status
+            self._model.overwrote(sub.subscription_id, "unknown_status")
         else:
             if roll < 0.75:
                 sub.quantity = max(1, sub.quantity + rng.choice([-2, -1, 1, 2, 5]))
@@ -819,6 +847,7 @@ class _Subscriptions(_FinanceEntity):
                 old = sub.plan_id
                 sub.plan_id = rng.choice([p.plan_id for p in plans if p.plan_id != old])
                 etype = "UPGRADED" if sub.plan_id > old else "DOWNGRADED"
+            self._model.overwrote(sub.subscription_id, "no_seats")
             plan = plans[sub.plan_id - 1]
             set_values = {
                 "plan_id": plan.plan_id,
@@ -916,12 +945,22 @@ class _Finance(Model):
             _SubscriptionEvents(self),
         ]
         self._state: _State | None = None
+        self._book: DefectBook | None = None
+        # The current subscriptions' currency and payment method, as loaded
+        # before any defect: what a repair puts back and a defect breaks.
+        self._currency: dict[int, str] = {}
+        self._payment: dict[int, int | None] = {}
 
     @property
     def state(self) -> _State:
         if self._state is None:
             raise RuntimeError("finance: a change planned before prepare()")
         return self._state
+
+    def overwrote(self, subscription_id: int, *defects: str) -> None:
+        """An ordinary change wrote over what these defects broke."""
+        if self._book is not None:
+            self._book.forget(subscription_id, *defects)
 
     def prepare(self, ctx: PlanContext) -> None:
         """The seed's current subscriptions and payment methods, then every
@@ -932,19 +971,28 @@ class _Finance(Model):
                 random.Random(INITIAL_SEED), BASE_SIZE * ctx.size
             )
         }
-        first: dict[int, dict] = {}
-        for r in tables["customer_subscriptions"].rows:
-            first.setdefault(r["customer_id"], r)
+        first = _current_rows(tables["customer_subscriptions"].rows)
+        # The state is what the rows hold for the changes to continue: a
+        # defect's value is the book's, the row's own before it, for each
+        # loaded broken.
+        held = self._book.broken if self._book is not None else {}
+
+        def own(r: dict, defect: str, column: str):
+            if r["subscription_id"] not in held.get(defect, {}):
+                return r[column]
+            before = held[defect][r["subscription_id"]]
+            return before[column] if isinstance(before, dict) else before
+
         self._state = _State(
             subs=[
                 _Sub(
                     r["subscription_id"],
                     r["customer_id"],
                     r["plan_id"],
-                    r["quantity"],
-                    r["status"],
+                    own(r, "no_seats", "quantity"),
+                    own(r, "unknown_status", "status"),
                 )
-                for r in first.values()
+                for r in first
             ],
             payment_methods=[dict(r) for r in tables["payment_methods"].rows],
             pending=[],
@@ -954,7 +1002,98 @@ class _Finance(Model):
 
     def build_initial(self, rng: random.Random, n: int) -> list[Table]:
         random.seed(SEED)
-        return _build_tables(load_accounts(), max(1, n // BASE_SIZE))
+        tables = _build_tables(load_accounts(), max(1, n // BASE_SIZE))
+        if self.defects:
+            subs = next(t for t in tables if t.name == "customer_subscriptions")
+            self._load_defects(_current_rows(subs.rows))
+        return tables
+
+    def _load_defects(self, current: list[dict]) -> None:
+        """Run 0 of the defects, on the current subscriptions as loaded: the
+        rows are broken in place and the book holds what they were."""
+        self._currency = {r["subscription_id"]: r["currency"] for r in current}
+        self._payment = {r["subscription_id"]: r["payment_method_id"] for r in current}
+        self._book = DefectBook(SUBSCRIPTION_DEFECTS)
+        by = {r["subscription_id"]: r for r in current}
+        keys = list(by)
+        for action, defect, key in self._book.step(len(keys), self._passing(keys)):
+            assert action == "break"  # nothing is broken before the load
+            row = by[key]
+            breaks = _breaks(defect)
+            self._book.broken[defect][key] = {c: row[c] for c in breaks}
+            row.update(breaks)
+
+    def _passing(self, keys: list[int]):
+        """For a defect, the subscriptions it may break: those its check
+        passes on as loaded and it has not broken."""
+        book = self._book
+        assert book is not None
+
+        def passing(defect: str) -> list[int]:
+            ok = {
+                "unknown_currency": lambda k: self._currency[k] in KNOWN_CURRENCIES,
+                "no_payment_method": lambda k: self._payment[k] is not None,
+            }.get(defect, lambda k: True)
+            return [k for k in keys if k not in book.broken[defect] and ok(k)]
+
+        return passing
+
+    def defect_changes(self, tables: set[str]) -> Transaction:
+        if "customer_subscriptions" not in tables or self._book is None:
+            return []
+        st = self.state
+        by = {s.subscription_id: s for s in st.subs}
+        keys = list(by)
+        sets: dict[int, dict] = {}
+        for action, defect, key in self._book.step(len(keys), self._passing(keys)):
+            values = sets.setdefault(key, {})
+            if action == "break":
+                broken = _breaks(defect)
+                sub = by[key]
+                plan = _build_plans()[sub.plan_id - 1]
+                before = {
+                    "currency": self._currency[key],
+                    "payment_method_id": self._payment[key],
+                    "quantity": sub.quantity,
+                    "total_amount": round(plan.amount * sub.quantity, 4),
+                    "status": sub.status,
+                }
+                self._book.broken[defect][key] = {c: before[c] for c in broken}
+                values.update(broken)
+            else:
+                values.update(self._book.broken[defect].pop(key))
+        entity = next(e for e in self.entities if e.table == "customer_subscriptions")
+        out: Transaction = []
+        for key, values in sets.items():
+            values["updated_at"] = st.tick()
+            out.append(
+                Change(
+                    OpKind.UPDATE,
+                    entity.table,
+                    entity.columns,
+                    set_values=values,
+                    where={"subscription_id": key},
+                )
+            )
+        return out
+
+
+def _current_rows(rows: list[dict]) -> list[dict]:
+    """Each customer's current subscription: its first, in load order."""
+    first: dict[int, dict] = {}
+    for r in rows:
+        first.setdefault(r["customer_id"], r)
+    return list(first.values())
+
+
+def _breaks(defect: str) -> dict:
+    """The values a defect leaves in a subscription."""
+    return {
+        "unknown_currency": {"currency": BROKEN_CURRENCY},
+        "no_payment_method": {"payment_method_id": None},
+        "no_seats": {"quantity": 0, "total_amount": 0},
+        "unknown_status": {"status": BROKEN_STATUS},
+    }[defect]
 
 
 def datagenerator() -> Model:
