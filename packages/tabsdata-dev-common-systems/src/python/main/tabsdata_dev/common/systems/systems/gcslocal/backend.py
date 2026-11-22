@@ -7,7 +7,8 @@ protocol (:class:`GcsStore`) in a docker-run container
 (:class:`SingleContainerHosting`), served by cloudburrow.
 
 Upstream publishes no image, so this one is built here from ``image/``: the
-pinned upstream commit plus our patch (listings past 1000 keys, copy). Its tag
+pinned upstream commit plus our patch (listings past 1000 keys, copy, and the
+deletion of blobs no record names, which upstream never does). Its tag
 names its inputs -- the commit and a hash of the Dockerfile and the patch -- so
 a create builds only when that exact image is missing, and any change to them
 builds a new one. Every create and status also compares the pin with upstream's
@@ -15,7 +16,8 @@ head and says so when they differ (best effort, never failing the command): a
 newer upstream may already do what the patch does.
 
 The server keeps its data on a named volume at ``/data`` and takes no
-credentials; create makes the ``tdd`` bucket, and a domain is a prefix in it,
+credentials; create makes the ``tdd`` bucket, with soft delete off so a deleted
+object's bytes go at once (tests delete GiBs), and a domain is a prefix in it,
 as on GCS. Every descriptor carries the endpoint and the polars / obstore
 ``STORAGE_OPTIONS`` (JSON), so a reader needs nothing else.
 """
@@ -73,8 +75,8 @@ def watch_upstream() -> None:
     if head and head != COMMIT:
         console.warn(
             f"gcslocal pins cloudburrow {COMMIT[:12]}, upstream is at {head[:12]}: "
-            f"check whether upstream now lists past 1000 keys and copies, and if "
-            f"so drop the patch"
+            f"check whether upstream now lists past 1000 keys, copies and deletes "
+            f"unreferenced blobs, and drop what of the patch it does"
         )
 
 
@@ -136,4 +138,12 @@ class GcsLocal(SingleContainerHosting, GcsStore):
         extra = super().provision_system(meta, force=force)
         self.configure(meta)
         self.create_bucket()
+        self.disable_soft_delete()
         return extra
+
+    def disable_soft_delete(self) -> None:
+        bucket = self._client.get_bucket(self._bucket())
+        policy = bucket.soft_delete_policy
+        if policy.retention_duration_seconds != 0:
+            policy.retention_duration_seconds = 0
+            bucket.patch()

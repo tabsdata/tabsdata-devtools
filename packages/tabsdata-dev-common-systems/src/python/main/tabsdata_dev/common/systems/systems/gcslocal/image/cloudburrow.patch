@@ -1,11 +1,224 @@
 # Copyright 2026 Tabsdata Inc.
 #
 # Our patch over cloudburrow (see Dockerfile): ListObjectsV2 continuation tokens
-# and x-goog-copy-source in the XML API. Text before the first diff is ignored
-# by git apply.
+# and x-goog-copy-source in the XML API, and a collector of the blobs no record
+# names any more (upstream never deletes a blob's file, so every deleted object
+# and every multipart part stayed on disk). Text before the first diff is
+# ignored by git apply.
 
+diff --git a/internal/service/storage/blobgc.go b/internal/service/storage/blobgc.go
+new file mode 100644
+index 0000000..721787e
+--- /dev/null
++++ b/internal/service/storage/blobgc.go
+@@ -0,0 +1,63 @@
++package storage
++
++import (
++	"context"
++	"regexp"
++	"time"
++
++	"github.com/cloudburrow/cloudburrow/internal/sched"
++)
++
++// Blob collection (a tabsdata patch). Upstream never deletes a blob's file:
++// a deleted object, a replaced version and the parts of a completed upload
++// all leave their bytes on disk for good. Every minute, the blobs no
++// metadata record names, and that were last written long enough ago, are
++// deleted. A record names a blob by its SHA-256 in hex, whatever field holds
++// it (objects, versions, soft-deleted versions, upload parts and session
++// chunks), so any such string in any record keeps its blob.
++
++const (
++	collectEvery = time.Minute
++	collectGrace = 10 * time.Minute
++)
++
++var blobIDPattern = regexp.MustCompile(`[0-9a-f]{64}`)
++
++type agedCollector interface {
++	CollectBefore(cutoff time.Time, keep func(id string) bool) error
++}
++
++// CollectBlobs deletes the blobs no record names that were last written
++// collectGrace before now. A store in memory keeps every blob.
++func (s *Server) CollectBlobs(now time.Time) error {
++	c, ok := s.blobs.(agedCollector)
++	if !ok {
++		return nil
++	}
++	cutoff := now.Add(-collectGrace)
++	named := map[string]bool{}
++	err := s.meta.View(func(tx Tx) error {
++		for _, key := range tx.List("") {
++			raw, _ := tx.Get(key)
++			for _, id := range blobIDPattern.FindAll(raw, -1) {
++				named[string(id)] = true
++			}
++		}
++		return nil
++	})
++	if err != nil {
++		return err
++	}
++	return c.CollectBefore(cutoff, func(id string) bool { return named[id] })
++}
++
++func (s *Server) runCollector(ctx context.Context, clock sched.Clock) {
++	for {
++		_ = s.CollectBlobs(clock.Now())
++		select {
++		case <-ctx.Done():
++			return
++		case <-clock.After(collectEvery):
++		}
++	}
++}
+diff --git a/internal/service/storage/blobgc_test.go b/internal/service/storage/blobgc_test.go
+new file mode 100644
+index 0000000..b28c143
+--- /dev/null
++++ b/internal/service/storage/blobgc_test.go
+@@ -0,0 +1,79 @@
++package storage
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestCollectBlobsDeletesOnlyOldUnnamedBlobs(t *testing.T) {
++	blobs, err := OpenFileBlobStore(t.TempDir(), Limits{})
++	if err != nil {
++		t.Fatal(err)
++	}
++	s, err := NewServer(Options{Blobs: blobs})
++	if err != nil {
++		t.Fatal(err)
++	}
++	named, err := blobs.Write(strings.NewReader("named"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	unnamed, err := blobs.Write(strings.NewReader("unnamed"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := s.meta.Update(func(tx Tx) error {
++		tx.Put("mpu/bkt/upload", []byte(`{"parts":{"1":{"blob":"`+named.ID+`"}}}`))
++		return nil
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if err := s.CollectBlobs(time.Now()); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := blobs.Open(unnamed.ID); err != nil {
++		t.Errorf("a blob written within the grace was collected: %v", err)
++	}
++	if err := s.CollectBlobs(time.Now().Add(collectGrace + time.Minute)); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := blobs.Open(unnamed.ID); !errors.Is(err, ErrNoBlob) {
++		t.Errorf("an old unnamed blob survived collection: %v", err)
++	}
++	if _, err := blobs.Open(named.ID); err != nil {
++		t.Errorf("a named blob was collected: %v", err)
++	}
++}
++
++func TestReusedBlobCountsAsWritten(t *testing.T) {
++	root := t.TempDir()
++	blobs, err := OpenFileBlobStore(root, Limits{})
++	if err != nil {
++		t.Fatal(err)
++	}
++	s, err := NewServer(Options{Blobs: blobs})
++	if err != nil {
++		t.Fatal(err)
++	}
++	b, err := blobs.Write(strings.NewReader("reused"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	old := time.Now().Add(-2 * collectGrace)
++	if err := os.Chtimes(filepath.Join(root, "blobs", b.ID[:2], b.ID), old, old); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := blobs.Write(strings.NewReader("reused")); err != nil {
++		t.Fatal(err)
++	}
++	if err := s.CollectBlobs(time.Now()); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := blobs.Open(b.ID); err != nil {
++		t.Errorf("a blob reused within the grace was collected: %v", err)
++	}
++}
+diff --git a/internal/service/storage/blobstore.go b/internal/service/storage/blobstore.go
+index 693cf28..ffe3171 100644
+--- a/internal/service/storage/blobstore.go
++++ b/internal/service/storage/blobstore.go
+@@ -14,6 +14,7 @@ import (
+ 	"path/filepath"
+ 	"regexp"
+ 	"sync"
++	"time"
+ )
+ 
+ // Object bytes live in a blob store, content-addressed by SHA-256 (#489). An
+@@ -179,7 +180,11 @@ func (s *FileBlobStore) Write(r io.Reader) (Blob, error) {
+ 	defer s.mu.Unlock()
+ 	dst := s.path(b.ID)
+ 	if _, err := os.Stat(dst); err == nil {
+-		return b, nil // the same bytes are already stored
++		// The same bytes are already stored. Reusing them counts as writing
++		// them, so CollectBefore spares them until their metadata commits.
++		now := time.Now()
++		_ = os.Chtimes(dst, now, now)
++		return b, nil
+ 	}
+ 	if s.limits.QuotaBytes > 0 && s.used+b.Size > s.limits.QuotaBytes {
+ 		return Blob{}, ErrQuota
+@@ -227,6 +232,19 @@ func (s *FileBlobStore) Collect(keep func(id string) bool) error {
+ 	})
+ }
+ 
++// CollectBefore deletes every blob last written before cutoff that keep says
++// is unreferenced. A blob is written before the metadata naming it commits,
++// so a newer one may already be in use.
++func (s *FileBlobStore) CollectBefore(cutoff time.Time, keep func(id string) bool) error {
++	return s.Collect(func(id string) bool {
++		if keep(id) {
++			return true
++		}
++		info, err := os.Stat(s.path(id))
++		return err != nil || !info.ModTime().Before(cutoff)
++	})
++}
++
+ // MemBlobStore keeps blobs in memory, for ephemeral mode and tests.
+ type MemBlobStore struct {
+ 	limits Limits
+diff --git a/internal/service/storage/softdelete.go b/internal/service/storage/softdelete.go
+index ae81807..1361921 100644
+--- a/internal/service/storage/softdelete.go
++++ b/internal/service/storage/softdelete.go
+@@ -501,6 +501,7 @@ func (s *Server) Run(ctx context.Context, clock sched.Clock) {
+ 	if !s.relayChannels {
+ 		go s.runChannels(ctx)
+ 	}
++	go s.runCollector(ctx, clock)
+ 	retry := time.Second
+ 	for {
+ 		_, lerr := s.ApplyLifecycle()
 diff --git a/internal/service/storage/xmlops.go b/internal/service/storage/xmlops.go
-index 0f11ec91..3a681fff 100644
+index 0f11ec9..3a681ff 100644
 --- a/internal/service/storage/xmlops.go
 +++ b/internal/service/storage/xmlops.go
 @@ -109,6 +109,10 @@ func xmlMeta(r *http.Request, name string) (uploadMeta, error) {
