@@ -73,6 +73,40 @@ def test_a_gcslocal_domain_descriptor_reaches_the_store_on_its_own():
         assert domain[key] == meta[key]
 
 
+class _Policy:
+    def __init__(self, seconds):
+        self.retention_duration_seconds = seconds
+
+
+class _Bucket:
+    def __init__(self, seconds):
+        self.soft_delete_policy = _Policy(seconds)
+        self.patches = 0
+
+    def patch(self):
+        self.patches += 1
+
+
+class _Client:
+    def __init__(self, bucket):
+        self.bucket = bucket
+
+    def get_bucket(self, name):
+        assert name == "tdd"
+        return self.bucket
+
+
+def test_gcslocal_turns_soft_delete_off_once(monkeypatch):
+    backend = systems.get("gcslocal")
+    monkeypatch.setattr(backend, "_bucket", lambda: "tdd")
+    for seconds, patches in ((604800, 1), (0, 0)):
+        bucket = _Bucket(seconds)
+        monkeypatch.setitem(backend.__dict__, "_client", _Client(bucket))
+        backend.disable_soft_delete()
+        assert bucket.soft_delete_policy.retention_duration_seconds == 0
+        assert bucket.patches == patches
+
+
 def test_the_gcs_cloud_store_passes_its_service_account():
     gcs = systems.get("gcs")
     assert gcs.storage_options({"SERVICE_ACCOUNT_KEY": '{"type": "x"}'}) == {
