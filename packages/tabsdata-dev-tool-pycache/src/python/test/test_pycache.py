@@ -251,3 +251,53 @@ def test_a_uv_that_fails_is_one_error_with_its_output_in_the_log(
     assert events[-1]["event"] == "error"
     assert events[-1]["message"] == "uv cache clean failed"
     assert "error: no such package" in pathlib.Path(events[-1]["log"]).read_text()
+
+
+def _locked(seen):
+    """A uv whose cache another uv process holds: `uv cache clean` times out on
+    the lock, with uv 0.13's wording."""
+
+    def fake(argv, **kwargs):
+        if argv[:3] == ["uv", "cache", "dir"]:
+            return subprocess.CompletedProcess(argv, 0, f"{seen['root']}\n", "")
+        seen["env"] = kwargs.get("env") or {}
+        wait = seen["env"].get("UV_LOCK_TIMEOUT")
+        return subprocess.CompletedProcess(
+            argv,
+            2,
+            "",
+            "Cache is currently in-use, waiting for other uv processes to finish "
+            "(use `--force` to override)\n"
+            f"error: Timeout ({wait}s) when waiting for lock on `/c/uv` at "
+            "`/c/uv/.lock`, is another uv process running? You can set "
+            "`UV_LOCK_TIMEOUT` to increase the timeout.",
+        )
+
+    return fake
+
+
+@pytest.mark.parametrize("argv", [("clean",), ("clean", "--all")])
+def test_a_cache_in_use_fails_fast_and_says_so(cache, monkeypatch, capsys, argv):
+    """uv's own lock wait is 300s, and every running `uv run` holds the lock:
+    beside a smoke run, the clean sat five minutes before failing."""
+    monkeypatch.delenv("UV_LOCK_TIMEOUT", raising=False)
+    seen = {"root": cache}
+    monkeypatch.setattr(pycache.proc, "run", _locked(seen))
+    code, events, _ = _run(monkeypatch, capsys, *argv, pip=None)
+    assert code == 1
+    assert seen["env"]["UV_LOCK_TIMEOUT"] == pycache.LOCK_TIMEOUT
+    error = events[-1]
+    assert error["event"] == "error"
+    assert "the uv cache is in use by another uv process" in error["message"]
+    assert f"waited {pycache.LOCK_TIMEOUT}s" in error["message"]
+    assert "waiting for lock" in pathlib.Path(error["log"]).read_text(encoding="utf-8")
+
+
+def test_a_lock_timeout_the_caller_set_is_kept(cache, monkeypatch, capsys):
+    monkeypatch.setenv("UV_LOCK_TIMEOUT", "60")
+    seen = {"root": cache}
+    monkeypatch.setattr(pycache.proc, "run", _locked(seen))
+    code, events, _ = _run(monkeypatch, capsys, "clean", pip=None)
+    assert code == 1
+    assert seen["env"]["UV_LOCK_TIMEOUT"] == "60"
+    assert "waited 60s" in events[-1]["message"]
