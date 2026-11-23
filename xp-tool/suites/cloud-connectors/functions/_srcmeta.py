@@ -89,7 +89,7 @@ from collections.abc import Mapping, Sequence
 
 from tabsdatak.conn.common.constants import (
     SRC_META_DROP_KEY,
-    TD_CONNECTOR_COLUMN_PREFIX,
+    TD_META_COLUMN_PREFIX,
 )
 from tabsdatak.conn.common.file.constants import FILE_META_PATH
 from tabsdatak.conn.common.sql.constants import (
@@ -133,7 +133,7 @@ def columns_of(frame: TableFrame) -> list[str]:
 
 def meta_columns_of(frame: TableFrame) -> list[str]:
     """Just the connector metadata columns of `frame`."""
-    return [c for c in columns_of(frame) if c.startswith(TD_CONNECTOR_COLUMN_PREFIX)]
+    return [c for c in columns_of(frame) if c.startswith(TD_META_COLUMN_PREFIX)]
 
 
 def _assert_data_columns(frame: TableFrame, table: str, meta: Sequence[str],
