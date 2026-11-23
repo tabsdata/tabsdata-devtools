@@ -1,0 +1,189 @@
+[
+  {
+    "_comment": "REGRESSION suite for OS-6010: a cancelled run's @NEW versions go to the function's next run. new_pub (DataGenSrc, chunk_size=1) writes one row per run, its id the run's number, so each version of new_rows says which run wrote it. new_reader, in a collection of its own, reads new_rows@NEW, writes every id it was handed to new_seen, never runs on its own (TablesTrigger(tables=[])) and sleeps 60s (SLOW_SECS in functions/cancelled_run_new_versions.py) so a run of it can be cancelled in flight. The actions: v1, reader R1, v2, reader R2 cancelled while Running (scripts/cancel_run.py: tdk plan cancel), v3, reader R3. scripts/verify_cancelled_run_new_versions.py then fails unless the scenario happened (new_rows is [1], [2], [3]; R2's run is Canceled) and new_seen has two versions, R1's [1] and R3's [2, 3]. Before the fix the @NEW cutoff was R2 whatever its status, so R3 got [3] and v2 was read by no run. No external system: the `dev` domain only. A server without the fix FAILS this suite, which is the point."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "new_src",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "new_ops",
+        "type": "transform",
+        "group": "ops"
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "new_src",
+        "functionpath": "functions/cancelled_run_new_versions.py::new_pub"
+      },
+      {
+        "collection": "new_ops",
+        "functionpath": "functions/cancelled_run_new_versions.py::new_reader"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "publish-v1",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "new_src",
+            "--name",
+            "new_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "read-r1",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "new_ops",
+            "--name",
+            "new_reader",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "publish-v2",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "new_src",
+            "--name",
+            "new_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "cancel-r2",
+          "script": "scripts/cancel_run.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "new_ops",
+            "--fn",
+            "new_reader",
+            "--plan-out",
+            "${xp:dir}/cancelled_plan",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "publish-v3",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "new_src",
+            "--name",
+            "new_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "read-r3",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "new_ops",
+            "--name",
+            "new_reader",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "check-cancelled-new-versions",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_cancelled_run_new_versions.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--src",
+            "new_src",
+            "--rows",
+            "new_rows",
+            "--ops",
+            "new_ops",
+            "--seen",
+            "new_seen",
+            "--reader",
+            "new_reader",
+            "--cancelled-plan",
+            "${xp:dir}/cancelled_plan",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]
