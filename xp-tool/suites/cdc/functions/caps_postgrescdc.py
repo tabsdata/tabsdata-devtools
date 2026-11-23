@@ -53,9 +53,6 @@ Variants:
                               new and old column payloads arrive as nested structs.
 - ``postgrescdc_in_map``    : ``columns_format="map"`` with the new columns still inlined,
                               so only the old-values payload becomes a map.
-
-``publication_name`` is not exercised: the domain creates no publication, so the slot
-streams every tracked table without one.
 """
 
 from __future__ import annotations
