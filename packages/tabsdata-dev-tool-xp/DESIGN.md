@@ -151,7 +151,19 @@ times the phases, `--dry-run` prints the commands.
   the slow transformer's ended. The server keeps no commit time -- a transaction's
   `ended_on` is its last run's -- so that order, with the transaction Committed, is what
   can be observed. Rejected: looking for the subscriber's worker while the slow transformer
-  still runs (a check racing the run it checks). `incremental` holds the file sources'
+  still runs (a check racing the run it checks).
+  `regressions/cancelled_run_new_versions` (OS-6010, a cancelled run's `@NEW` versions go to
+  the function's next run): a `DataGenSrc` publisher with `chunk_size=1` writes one row per run,
+  its id the run's number, so each version says which run wrote it; a transformer that never
+  runs on its own (`TablesTrigger(tables=[])`) reads it at `@NEW`, sleeps 60s and writes the ids
+  it was handed. The actions run v1, R1, v2, R2, v3, R3, each trigger waited for, and
+  `scripts/cancel_run.py` triggers R2 without waiting and cancels its plan once the run reads
+  Running -- it fails if the run is past Running first, since a cancel that missed proves nothing.
+  `scripts/verify_cancelled_run_new_versions.py` checks the premise (the publisher's versions
+  [1], [2], [3]; R2 Canceled) and then the reader's committed versions: R1's [1] and R3's [2, 3].
+  Without the fix the cutoff was R2, and R3 got [3]. The reader triggers by hand rather than
+  on the publisher's versions so the suite, not the scheduler, orders the runs; it sleeps on every
+  run because a TableFrame offers no eager read to sleep on R2 alone. `incremental` holds the file sources'
   `incremental` setting to what it documents, a lane per connector (`localfile`, `s3`, `az`,
   `gcs`, on the `fs`, `s3`, `azureblob` and `gcs` systems; a directory of its own, so no
   connector run takes it, and `--suite incremental` runs the four side by side). The lanes
