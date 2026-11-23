@@ -65,8 +65,15 @@ MAX_ROWS = 1000
 PROFILE: list[str] = []
 
 
-def tdk(*args: str) -> object:
-    return json.loads(tdd("tdk", *args, "--format", "json", *PROFILE))
+def tdk(*args: str, fmt: str = "json") -> object:
+    return json.loads(tdd("tdk", *args, "--format", fmt, *PROFILE))
+
+
+def table_data(*args: str) -> dict:
+    """`tdk table data` as its jsonb document -- columns, rows, truncated --
+    whoever runs it. Its `json` is the bare rows of tdk 2.2 for a person and
+    that document only for an agent, so a run from a terminal broke here."""
+    return tdk("table", "data", *args, fmt="jsonb")
 
 
 def versions(target: list[str]) -> list[dict]:
@@ -87,8 +94,8 @@ def schema(target: list[str], version: dict) -> list[tuple[str, str]] | None:
 
 def keys(target: list[str], table: str, version: str, key: str) -> list:
     """Every value of `key` in the version, sorted."""
-    data = tdk(
-        "table", "data", *target, "--version", version, "--len", str(MAX_ROWS),
+    data = table_data(
+        *target, "--version", version, "--len", str(MAX_ROWS),
         "--sql", f'SELECT "{key}" FROM "{table}"',
     )
     if data.get("truncated"):
@@ -98,7 +105,7 @@ def keys(target: list[str], table: str, version: str, key: str) -> list:
 
 def seen(target: list[str], version: str) -> tuple[int, list[list[tuple[str, str]]]]:
     """What the run was handed: how many frames, and each one's columns."""
-    [row] = tdk("table", "data", *target, "--version", version)["rows"]
+    [row] = table_data(*target, "--version", version)["rows"]
     frames = [[(name, dtype) for name, dtype in frame] for frame in json.loads(row["columns"])]
     return row["frames"], frames
 
