@@ -804,6 +804,9 @@ class _Subscriptions(_FinanceEntity):
         Column("subscription_id", "bigint", nullable=False, auto=True),
         Column("plan_id", "bigint", nullable=False),
         Column("price_id", "bigint", nullable=False),
+        # What the defects break and repair (defect_changes).
+        Column("currency", "char(3)", nullable=False),
+        Column("payment_method_id", "bigint"),
         Column("unit_amount", "decimal(19,4)", nullable=False),
         Column("quantity", "int", nullable=False),
         Column("discount_amount", "decimal(19,4)", nullable=False),
