@@ -79,6 +79,15 @@ def all_slugs() -> list[str]:
 NO_SLOT = frozenset({"adminaws", "adminazure", "admingcp", "adminsnowflake"})
 
 
+# Types made only when named.
+NOT_IN_ALL: frozenset[str] = frozenset()
+
+
+def slugs_for_all() -> list[str]:
+    """The slugs ``--type ALL`` stands for: every type but ``NOT_IN_ALL``."""
+    return [slug for slug in all_slugs() if slug not in NOT_IN_ALL]
+
+
 def slot_order() -> list[str]:
     """The slugs in declaration order -- the order that assigns each system type
     its host-port slot (docs/ports.md) -- but those that take none. Append new

@@ -100,7 +100,7 @@ def add_type(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         constants.OPT_TYPE,
         metavar="TYPE",
-        help="system type (e.g. mysql); a comma list or ALL selects several",
+        help="system type (e.g. mysql); a comma list or ALL (every type made without naming it) selects several",
     )
 
 
