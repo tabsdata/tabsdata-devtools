@@ -477,6 +477,34 @@ which `manifest` replays. The plain `postgres`, `postgrescdc` and `postgresnativ
 every postgres -- a test of the product's own install path could then never see a server
 without it.
 
+**`llamacpp`** (`llamacpp/`, `NativeHosting` + `AiProvider`) is a local LLM: llama.cpp's
+`llama-server` serving **one model** over the OpenAI-compatible API, so Tabby and the evals run
+without a cloud key. A domain is the credential copy every `AiProvider` makes; several models are
+several systems. The server answers to the alias `local` whatever it runs, so a client's model
+name never follows the model, and it carries a generated key (`--api-key-file`, never argv): with
+`--sys-hostname` it listens on every address. `--ctx` is per request slot: `--parallel P
+--kv-unified --kv-unified-per-slot CTX` sizes one pool of P x CTX and caps each slot, so `CTX` is
+exactly the context window a client may assume. The build is one llama.cpp release
+(`binaries.PINNED_BUILD`; releases are prereleases cut several a day, so the pin moves on
+purpose), the platform's archive checked against the digest GitHub's release API records and
+cached in `<tdd_dir>/data/system-native-cache/llamacpp/`. The model is not tdd's to keep: the
+server pulls it (`--hf-repo`) into the Hugging Face cache it shares with `huggingface_hub`
+(llama.cpp's order: `LLAMA_CACHE`, else `HF_HUB_CACHE`, else `HUGGINGFACE_HUB_CACHE`, else
+`HF_HOME/hub`, else `XDG_CACHE_HOME/huggingface/hub`, else `.cache/huggingface/hub` in the home
+folder; those pass through while every `LLAMA_ARG_*` is stripped), so a model a developer already pulled is
+reused and one tdd pulled is kept when the system goes. That download is why the type is in `NOT_IN_ALL`, out of `--type ALL`.
+There is no pg_ctl: the server is started detached (its own session on POSIX, a detached process
+group on Windows) with its output in a file, its pid and start time recorded, so a later
+process given the same pid is never taken for it; psutil stops it and its children on every
+platform, killing what outlives the timeout. The recorded start time is matched to within a
+second: Linux derives it from a boot time that clock adjustments can move. Either archive may
+hold one top-level directory, which is dropped; the Windows zip is flat so far. Ready is `GET /health` 200 (no key; 503 while the
+model loads), polled for up to an hour, since the first start downloads gigabytes.
+Rejected: llama-server's router mode (a domain per model, loaded on demand), which needs a
+preset file the router rereads and whose load and unload behaviour is unverified -- the next
+step if one server should serve several models; Ollama, whose archives are 0.2-1.6 GB against
+llama.cpp's 16-25 MB and whose default context is 4096 tokens; docker, which has no GPU on macOS.
+
 **`ManagedPostgres`** (`postgres/managed.py`, `ManagedHosting` + `PostgresDialect`) for provider-managed PostgreSQL -- AWS RDS
 (`awspostgres`), GCP Cloud SQL (`gcppostgres`), Azure Flexible Server (`azpostgres`). They differ
 in almost nothing the toolkit cares about: nothing runs locally, so `create` reads the connection

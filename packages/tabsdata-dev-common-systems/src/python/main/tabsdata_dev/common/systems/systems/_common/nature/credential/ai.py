@@ -3,7 +3,8 @@
 #
 
 """``AiProvider`` -- the nature of AI model providers reached with an API key
-(anthropic, openai, typesafe)."""
+(anthropic, openai, typesafe), and a local server answering
+like one (llamacpp)."""
 
 from __future__ import annotations
 
