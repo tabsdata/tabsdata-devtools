@@ -177,7 +177,7 @@ eval "$(tdd system info --sys llamacpp --format export --prefix LOCAL_LLM)"
 curl -H "Authorization: Bearer $LOCAL_LLM__API_KEY" "$LOCAL_LLM__API_BASE/models"
 ```
 
-The model always answers to the name `local`. `--ctx` is the context of each request (default 65536) and
+The model answers to its own name (`MODEL`, e.g. `gpt-oss-20b`). `--ctx` is the context of each request (default 65536) and
 `--parallel` how many requests run at once (default 2); `--accel vulkan` takes the Vulkan build on Linux and Windows
 (macOS arm64 always uses Metal). The Linux builds are llama.cpp's Ubuntu ones, which a distribution with an older C
 library may not run. `info` gives `API_BASE`, `API_KEY`, `MODEL` and `CTX`, what a client needs. Two
