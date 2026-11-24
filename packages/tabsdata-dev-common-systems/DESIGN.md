@@ -492,7 +492,18 @@ server pulls it (`--hf-repo`) into the Hugging Face cache it shares with `huggin
 (llama.cpp's order: `LLAMA_CACHE`, else `HF_HUB_CACHE`, else `HUGGINGFACE_HUB_CACHE`, else
 `HF_HOME/hub`, else `XDG_CACHE_HOME/huggingface/hub`, else `.cache/huggingface/hub` in the home
 folder; those pass through while every `LLAMA_ARG_*` is stripped), so a model a developer already pulled is
-reused and one tdd pulled is kept when the system goes. That download is why the type is in `NOT_IN_ALL`, out of `--type ALL`.
+reused and one tdd pulled is kept when the system goes. That download is why the type is in `NOT_IN_ALL`, out of `--type ALL`. And before every start --
+create and restart alike, before anything is downloaded -- the model must fit (`llamacpp/fit.py`):
+the files `-hf` would take (llama.cpp's own `find_best_model` rule: the tag, else `Q4_K_M`, else
+`Q8_0`, else the first model file, never an `imatrix` or a sidecar, every shard of a split), sized
+by Hugging Face's API, + 2 GB of compute buffers + the context of every slot (`--parallel` x `--ctx`
+tokens, the pool llama.cpp allocates) at a fifth of the weights per 128k tokens (gpt-oss-20b with
+two 64k slots: 12.1 GB of weights, 3.4 GB beside them; a model without sliding window attention
+takes more), within three quarters of the machine's memory (what macOS gives its GPU by default),
+and what is not cached yet + 5 GB on the cache's disk. Refused, it names the numbers; memory in
+use right now is only a warning, since it comes and goes. `--fit-check off` skips both. Create
+records the weights' size in the descriptor (`WEIGHTS_BYTES`), so a restart checks the memory
+without the network, and it checks before stopping the server, so a refusal leaves it running.
 There is no pg_ctl: the server is started detached (its own session on POSIX, a detached process
 group on Windows) with its output in a file, its pid and start time recorded, so a later
 process given the same pid is never taken for it; psutil stops it and its children on every

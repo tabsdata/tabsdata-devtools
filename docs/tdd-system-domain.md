@@ -163,8 +163,12 @@ stores and Kafka take any generated model but only append.
 
 `llamacpp` runs llama.cpp's `llama-server` on this machine, serving one model over the OpenAI-compatible API, so
 Tabby and the evals can run without a cloud key. The server downloads the model on its first start (into the Hugging
-Face cache, `~/.cache/huggingface/hub` unless `HF_HOME` or `LLAMA_CACHE` say otherwise, kept when the system is
-destroyed), so create waits until it is loaded.
+Face cache, `.cache/huggingface/hub` in the home folder unless `LLAMA_CACHE`, `HF_HUB_CACHE`, `HF_HOME` or
+`XDG_CACHE_HOME` say otherwise, kept when the system is destroyed), so create waits until it is loaded. Create and
+restart first check that the model fits: its weights, 2 GB, and the context of every slot (it grows with `--ctx`
+and `--parallel`) within three quarters of the machine's memory, and its download (when not cached) + 5 GB on the
+cache's disk; a model that does not is refused before anything is downloaded (`--fit-check off` skips it).
+Restart reuses the size create found, so it needs no network, and a refusal leaves the server running.
 
 ```
 tdd system create --type llamacpp                                        # gpt-oss-20b, ~12 GB
