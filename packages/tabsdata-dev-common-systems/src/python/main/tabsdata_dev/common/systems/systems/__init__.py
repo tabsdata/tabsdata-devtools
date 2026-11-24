@@ -66,6 +66,7 @@ _SLUGS: dict[str, tuple[str, str]] = {
     "admingcp": ("admingcp", "AdminGcp"),
     "adminsnowflake": ("adminsnowflake", "AdminSnowflake"),
     "awsglue": ("awsglue", "AwsGlue"),
+    "llamacpp": ("llamacpp", "Llamacpp"),
 }
 
 
@@ -79,8 +80,8 @@ def all_slugs() -> list[str]:
 NO_SLOT = frozenset({"adminaws", "adminazure", "admingcp", "adminsnowflake"})
 
 
-# Types made only when named.
-NOT_IN_ALL: frozenset[str] = frozenset()
+# Types made only when named: llamacpp pulls a model of several gigabytes.
+NOT_IN_ALL = frozenset({"llamacpp"})
 
 
 def slugs_for_all() -> list[str]:

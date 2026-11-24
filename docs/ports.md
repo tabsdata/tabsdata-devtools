@@ -75,6 +75,7 @@ domains and nothing of theirs listens (`systems.NO_SLOT`).
 | `postgrespgvector` | 23300-23399 | container |
 | `postgresnativepgvector` | 23400-23499 | native |
 | `awsglue` | 23500-23599 | no ports |
+| `llamacpp` | 23600-23699 | native |
 
 ## Where in the code
 

@@ -13,6 +13,9 @@ import types
 import pytest
 from tabsdata_dev.common.systems import systems
 from tabsdata_dev.common.systems.errors import TdxError
+from tabsdata_dev.common.systems.systems._common.hosting.container.ports import (
+    system_port_range,
+)
 from tabsdata_dev.common.systems.systems.awsglue.backend import glue_database
 
 CONFIG = {
@@ -109,7 +112,7 @@ def test_awsglue_is_a_remote_object_store_that_holds_no_models():
     )
     assert not (cls.supports_models or cls.supports_data or cls.supports_changes)
     assert cls.supports_purge
-    assert systems.slot_order()[-1] == "awsglue"
+    assert system_port_range("awsglue") == (23500, 23599)
 
 
 def test_the_system_descriptor_carries_the_1x_catalog_definition():

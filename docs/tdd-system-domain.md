@@ -23,6 +23,8 @@ starts from these two.
   adminazure, admingcp, adminsnowflake: an account's administrator credentials, created from `tdd env set --secrets
   --vault @admin` and run with by `tdd admin aws|az|gcloud|snow`; they hold no domains and take no port slot; setup in
   the [admin tool's README](../packages/tabsdata-dev-tool-admin/README.md)).
+  3 run natively, from binaries tdd downloads: postgresnative, postgresnativepgvector and llamacpp, a local LLM
+  (see [Local LLM](#local-llm)).
 - **Domain**: an isolated container inside one system: a database, schema, folder, prefix, topic or dataset, whichever
   that system calls it. A domain has its own owner and credentials, one model and its data. Its name inside the system
   is `d_<user>_<build>_<domain>` unless you pass `--name-in-system`.
@@ -44,8 +46,8 @@ Setup takes a running docker, a signed-in 1Password CLI (`op`) and four commands
    1Password vault `dev_xp` (for example `S3__BUCKET`, `SNOWFLAKE__PAT`). Once a system exists they live in its
    descriptor, so daily use needs `--crypto` alone.
 3. Create the systems you need: `tdd system create --type postgres` makes one named `postgres`.
-   `--type mysql,postgres,fs` makes several; `--type ALL` makes all 28, and the remote ones fail unless their secrets
-   are loaded. `tdd system fetch-bin --type T` pre-pulls images.
+   `--type mysql,postgres,fs` makes several; `--type ALL` makes every type but llamacpp, which is made only by name,
+   and the remote ones fail unless their secrets are loaded. `tdd system fetch-bin --type T` pre-pulls images.
 4. Check: `tdd system list`, then `tdd system status --sys ALL`.
 
 Container systems get fixed host ports (a 100-port slot per type from 20000; see `docs/ports.md`). Remote systems read
@@ -151,11 +153,32 @@ only · **-** = not supported. Systems with identical support share a column.
 commands: modify-data appends a fresh batch of the model's rows (no `--ops`; bronze's next inserts instead),
 create takes `--registry` and `--message-format`, create-model `--up-to-partitions`, create-data `--entity` and
 `--schema-changes`. ⁴ a datasource fills on ingestion, so there is no create-data. ⁵ size 1
-only. Not listed: mongodb, bigquery, awsglue, anthropic, openai, typesafe, dev and the four admin types take no models.
+only. Not listed: mongodb, bigquery, awsglue, anthropic, openai, typesafe, dev, llamacpp and the four admin types take no models.
 
 SQL systems take a model when they have DDL for it, which is why clickhouse and starrocks stop at world and mssqlserver,
 oracle, snowflake and databricks skip employeescdc, and why no SQL system takes revops, a model made for files. Object
 stores and Kafka take any generated model but only append.
+
+## Local LLM
+
+`llamacpp` runs llama.cpp's `llama-server` on this machine, serving one model over the OpenAI-compatible API, so
+Tabby and the evals can run without a cloud key. The server downloads the model on its first start (into the Hugging
+Face cache, `~/.cache/huggingface/hub` unless `HF_HOME` or `LLAMA_CACHE` say otherwise, kept when the system is
+destroyed), so create waits until it is loaded.
+
+```
+tdd system create --type llamacpp                                        # gpt-oss-20b, ~12 GB
+tdd system create --type llamacpp --sys llama120 --llm ggml-org/gpt-oss-120b-GGUF
+eval "$(tdd system info --sys llamacpp --format export --prefix LOCAL_LLM)"
+curl -H "Authorization: Bearer $LOCAL_LLM__API_KEY" "$LOCAL_LLM__API_BASE/models"
+```
+
+The model always answers to the name `local`. `--ctx` is the context of each request (default 65536) and
+`--parallel` how many requests run at once (default 2); `--accel vulkan` takes the Vulkan build on Linux and Windows
+(macOS arm64 always uses Metal). The Linux builds are llama.cpp's Ubuntu ones, which a distribution with an older C
+library may not run. `info` gives `API_BASE`, `API_KEY`, `MODEL` and `CTX`, what a client needs. Two
+systems loaded at once share the machine's memory: `stop` the one not in use (it keeps its model for `restart`), or
+`restart` only the one in use after a reboot.
 
 ## Gotchas
 
