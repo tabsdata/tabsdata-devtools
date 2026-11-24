@@ -15,12 +15,12 @@ The server is the system; a domain is a copy of its credentials, as with the
     server.json         the running server's pid and start time
 
 The model is pulled by the server itself (``-hf``) into the Hugging Face cache
-llama.cpp shares with ``huggingface_hub`` (``LLAMA_CACHE``, else ``HF_HUB_CACHE``,
-else ``HF_HOME/hub``, else ``~/.cache/huggingface/hub``), never into the system's
-directory: a model of several gigabytes outlives the system, and one pulled by
-hand is reused.
+llama.cpp shares with ``huggingface_hub`` (:func:`.fit.cache_dir`), never into the
+system's directory: a model of several gigabytes outlives the system, and one
+pulled by hand is reused.
 That download is also why the type is in ``NOT_IN_ALL``: ``--type ALL`` never
-creates it. It is served under the alias ``local``, so a client names the same
+creates it, and why every start first checks that the model fits the machine's
+memory and the cache's disk (:mod:`.fit`; ``--fit-check off`` skips it). It is served under the alias ``local``, so a client names the same
 model whichever one the system runs.
 """
 
@@ -46,7 +46,7 @@ from tabsdata_dev.common.systems.systems._common.hosting.native._base import (
 from tabsdata_dev.common.systems.systems._common.nature.credential.ai import (
     AiProvider,
 )
-from tabsdata_dev.common.systems.systems.llamacpp import binaries
+from tabsdata_dev.common.systems.systems.llamacpp import binaries, fit
 
 #: The model id the server answers to, whichever model it runs.
 ALIAS = "local"
@@ -58,17 +58,18 @@ TREE = "llama.cpp"
 KEY_FILE = "api-key"
 SERVER_LOG = "llama-server.log"
 PID_FILE = "server.json"
+WEIGHTS = "WEIGHTS_BYTES"
 
 #: The server always runs on this machine.
 PROBE_HOST = "127.0.0.1"
 _POLL_SECONDS = 2
 _PROGRESS_SECONDS = 30
 _STOP_TIMEOUT = 30
-
-
 #: How far a process's start time may stray from the one recorded: Linux
 #: derives it from a boot time that clock adjustments can move.
 _START_TOLERANCE = 1.0
+
+
 class Llamacpp(NativeHosting, AiProvider):
     slug = "llamacpp"
     label = "llama.cpp server"
@@ -105,6 +106,12 @@ class Llamacpp(NativeHosting, AiProvider):
                 f"cpu ({' or '.join(binaries.ACCELERATORS)}; macOS arm64 always has Metal)",
             ),
             options.Option(
+                "FIT_CHECK",
+                "fit-check",
+                options.SYNTH,
+                "on (refuse a model the machine's memory or disk cannot hold)",
+            ),
+            options.Option(
                 "BUILD",
                 "build",
                 options.SYNTH,
@@ -118,6 +125,7 @@ class Llamacpp(NativeHosting, AiProvider):
             "CTX": DEFAULT_CTX,
             "PARALLEL": DEFAULT_PARALLEL,
             "ACCEL": "cpu",
+            "FIT_CHECK": "on",
             "BUILD": binaries.PINNED_BUILD,
         }[name]
 
@@ -269,6 +277,26 @@ class Llamacpp(NativeHosting, AiProvider):
             f"{self.label} was not ready after {self.ready_timeout}s", self._tail(root)
         )
 
+    @staticmethod
+    def _fits(meta: dict[str, str], *, warn: bool = True) -> dict[str, str]:
+        """Refuse a model this machine cannot hold, before anything is
+        downloaded or loaded; ``--fit-check off`` (``FIT_CHECK``) skips it.
+        Returns the weights' size for the descriptor."""
+        if meta.get("FIT_CHECK", "on") == "off":
+            print(">>> fit check off: not checking the machine's memory and disk")
+            return {}
+        known = meta.get(WEIGHTS)
+        found = fit.check(
+            meta["LLM"],
+            ctx=int(meta["CTX"]),
+            parallel=int(meta["PARALLEL"]),
+            weights=int(known) if known else None,
+        )
+        if warn:
+            for warning in found.warnings:
+                print(f">>> warning: {warning}")
+        return {WEIGHTS: str(found.weights)}
+
     def _start(self, root: Path, meta: dict[str, str]) -> None:
         process = self._launch(root, meta)
         try:
@@ -318,6 +346,7 @@ class Llamacpp(NativeHosting, AiProvider):
             "CTX": o.get("CTX") or DEFAULT_CTX,
             "PARALLEL": o.get("PARALLEL") or DEFAULT_PARALLEL,
             "ACCEL": o.get("ACCEL") or "cpu",
+            "FIT_CHECK": o.get("FIT_CHECK") or "on",
             "BUILD": o.get("BUILD") or binaries.PINNED_BUILD,
             NATIVE_DIR_KEY: str(self.native_dir(name)),
         }
@@ -326,6 +355,8 @@ class Llamacpp(NativeHosting, AiProvider):
                 raise TdxError(
                     f"--{key.lower()} takes a positive number, not {meta[key]!r}"
                 )
+        if meta["FIT_CHECK"] not in ("on", "off"):
+            raise TdxError(f"--fit-check takes on or off, not {meta['FIT_CHECK']!r}")
         binaries.asset_name(meta["BUILD"], meta["ACCEL"])
         return meta
 
@@ -346,13 +377,14 @@ class Llamacpp(NativeHosting, AiProvider):
             self._stop(root)
             self.remove_dir(root)
             print(f">>> --force: removed {root}")
+        extra = self._fits(meta)
         root.mkdir(parents=True)
         binaries.expand(binaries.archive(meta["BUILD"], meta["ACCEL"]), root / TREE)
         key = root / KEY_FILE
         key.write_text(meta["API_KEY"] + "\n", encoding="utf-8")
         key.chmod(0o600)
         self._start(root, meta)
-        return {}
+        return extra
 
     def destroy_system(self, meta: dict[str, str]) -> None:
         root = self._root(meta)
@@ -381,12 +413,14 @@ class Llamacpp(NativeHosting, AiProvider):
         root = self._root(meta)
         if not self._program(root).is_file():
             raise TdxError(f"{root} holds no {self.label}")
-        if self._process(root) is not None:
+        running = self._process(root) is not None
+        # Before the stop, so a refusal leaves a running server running; the
+        # memory it holds would make a warning about free memory wrong.
+        self._fits(meta, warn=not running)
+        if running:
             self._stop(root)
-            self._start(root, meta)
-            return "restarted"
         self._start(root, meta)
-        return "started"
+        return "restarted" if running else "started"
 
     def stop_system(self, meta: dict[str, str]) -> str:
         """Stop the server and keep its binaries and model: `restart` starts it

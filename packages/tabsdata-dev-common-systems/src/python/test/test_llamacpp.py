@@ -11,6 +11,7 @@ import socket
 import sys
 import tarfile
 import zipfile
+from pathlib import Path
 
 import psutil
 import pytest
@@ -18,9 +19,10 @@ from tabsdata_dev.common.core.ports import PORT_RANGE, find_free_port
 from tabsdata_dev.common.systems import systems
 from tabsdata_dev.common.systems.errors import TdxError
 from tabsdata_dev.common.systems.systems.llamacpp import backend as llama
-from tabsdata_dev.common.systems.systems.llamacpp import binaries
+from tabsdata_dev.common.systems.systems.llamacpp import binaries, fit
 
 SLUG = "llamacpp"
+WEIGHTS = 12_100_000_000
 
 
 @pytest.fixture
@@ -219,6 +221,7 @@ def fake(tdd_dir, monkeypatch, resource_folder):
         lambda self, root, meta: [sys.executable, str(script), "--port", meta["PORT"]],
     )
     monkeypatch.setattr(llama, "_POLL_SECONDS", 0.1)
+    monkeypatch.setattr(fit, "check", lambda llm, **_: fit.Fit(WEIGHTS, ()))
     backend = systems.get(SLUG)
     backend.ready_timeout = 30
     return backend
@@ -228,7 +231,7 @@ def test_create_restart_status_and_destroy_drive_one_server(fake):
     meta = fake.plan_system("fake1", {"PORT": _free_port()})
     root = fake._root(meta)
     try:
-        assert fake.provision_system(meta) == {}
+        assert fake.provision_system(meta) == {llama.WEIGHTS: str(WEIGHTS)}
         assert (root / llama.KEY_FILE).read_text(encoding="utf-8").strip() == meta[
             "API_KEY"
         ]
@@ -313,6 +316,26 @@ def test_a_server_it_may_not_inspect_is_unknown_not_stopped(tmp_path, monkeypatc
     assert str(root / llama.PID_FILE) in raised.value.details
 
 
+def test_a_restart_the_fit_refuses_leaves_the_server_running(fake, monkeypatch):
+    meta = fake.plan_system("fake7", {"PORT": _free_port()})
+    try:
+        meta.update(fake.provision_system(meta))
+        running = fake._process(fake._root(meta))
+        asked = []
+
+        def refused(llm, **kwargs):
+            asked.append(kwargs)
+            raise TdxError(f"{llm} does not fit")
+
+        monkeypatch.setattr(fit, "check", refused)
+        with pytest.raises(TdxError, match="does not fit"):
+            fake.restart_system(meta)
+        assert fake._process(fake._root(meta)).pid == running.pid
+        assert asked == [{"ctx": 65536, "parallel": 2, "weights": WEIGHTS}]
+    finally:
+        fake.destroy_system(meta)
+
+
 def test_health_reports_nothing_answering_as_zero():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -358,3 +381,190 @@ def test_create_takes_the_models_options_and_info_exports_what_a_client_needs(
     lines = descriptor.info_render(info, "export", "LOCAL_LLM", "linux").splitlines()
     for key in ("API_BASE", "API_KEY", "MODEL", "CTX", "LLM"):
         assert any(line.startswith(f"export LOCAL_LLM__{key}=") for line in lines), key
+
+
+# ---- whether a model fits the machine -----------------------------------------
+
+GPT_OSS_20B = [
+    fit.ModelFile("eagle3-gpt-oss-20b-BF16.gguf", 1_700_000_000),
+    fit.ModelFile("eagle3-gpt-oss-20b-Q8_0.gguf", 900_000_000),
+    fit.ModelFile("gpt-oss-20b-MXFP4.gguf", 12_100_000_000),
+    fit.ModelFile("README.md", 1_000),
+]
+QWEN = [
+    fit.ModelFile("BF16/Qwen3-Coder-Next-BF16-00001-of-00002.gguf", 49_000_000_000),
+    fit.ModelFile("BF16/Qwen3-Coder-Next-BF16-00002-of-00002.gguf", 49_400_000_000),
+    fit.ModelFile("Q5_K_M/Qwen3-Coder-Next-Q5_K_M-00001-of-00003.gguf", 10_000_000),
+    fit.ModelFile("Q5_K_M/Qwen3-Coder-Next-Q5_K_M-00002-of-00003.gguf", 49_600_000_000),
+    fit.ModelFile("Q5_K_M/Qwen3-Coder-Next-Q5_K_M-00003-of-00003.gguf", 7_200_000_000),
+    fit.ModelFile("Qwen3-Coder-Next-F16.gguf", 160_000_000_000),
+    fit.ModelFile("Qwen3-Coder-Next-Q4_K_M.gguf", 48_500_000_000),
+    fit.ModelFile("Qwen3-Coder-Next-Q4_K_M.imatrix.gguf", 1_000_000),
+    fit.ModelFile("mmproj-Qwen3-Coder-Next-F16.gguf", 900_000_000),
+]
+
+
+TWO_64K = {"ctx": 65536, "parallel": 2}
+
+
+def _names(files):
+    return [f.path for f in files]
+
+
+def test_the_files_are_the_ones_hf_would_download():
+    assert _names(fit.model_files(GPT_OSS_20B, "")) == ["gpt-oss-20b-MXFP4.gguf"]
+    assert _names(fit.model_files(QWEN, "")) == ["Qwen3-Coder-Next-Q4_K_M.gguf"]
+    assert _names(fit.model_files(QWEN, "q5_k_m")) == [
+        f"Q5_K_M/Qwen3-Coder-Next-Q5_K_M-0000{i}-of-00003.gguf" for i in (1, 2, 3)
+    ]
+    assert _names(fit.model_files(QWEN, "F16")) == ["Qwen3-Coder-Next-F16.gguf"]
+    assert fit.model_files(QWEN, "Q3_K_S") == []
+    assert fit.split_repo("ggml-org/gpt-oss-20b-GGUF:MXFP4") == (
+        "ggml-org/gpt-oss-20b-GGUF",
+        "MXFP4",
+    )
+
+
+def test_the_cache_is_where_llama_cpp_puts_it(tmp_path):
+    home = tmp_path / "home"
+    assert fit.cache_dir({}, home) == home / ".cache" / "huggingface" / "hub"
+    assert fit.cache_dir({"XDG_CACHE_HOME": "x"}, home) == Path(
+        "x", "huggingface", "hub"
+    )
+    assert fit.cache_dir({"HF_HOME": "h", "XDG_CACHE_HOME": "x"}, home) == Path(
+        "h", "hub"
+    )
+    assert fit.cache_dir({"HUGGINGFACE_HUB_CACHE": "u", "HF_HOME": "h"}, home) == Path(
+        "u"
+    )
+    assert fit.cache_dir({"HF_HUB_CACHE": "c", "HUGGINGFACE_HUB_CACHE": "u"}, home) == (
+        Path("c")
+    )
+    assert fit.cache_dir({"LLAMA_CACHE": "l", "HF_HUB_CACHE": "c"}, home) == Path("l")
+
+    snapshot = (
+        tmp_path / "hub" / "models--ggml-org--gpt-oss-20b-GGUF" / "snapshots" / "abc"
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "gpt-oss-20b-MXFP4.gguf").write_bytes(b"")
+    hub = tmp_path / "hub"
+    assert fit.cached(hub, "ggml-org/gpt-oss-20b-GGUF", "gpt-oss-20b-MXFP4.gguf")
+    assert not fit.cached(hub, "ggml-org/gpt-oss-120b-GGUF", "gpt-oss-120b-MXFP4.gguf")
+
+
+class _Memory:
+    def __init__(self, total_gb, available_gb):
+        self.total = total_gb * fit.GB
+        self.available = available_gb * fit.GB
+
+
+class _Disk:
+    def __init__(self, free_gb):
+        self.free = free_gb * fit.GB
+
+
+@pytest.fixture
+def machine(tmp_path, monkeypatch):
+    """A machine of the test's size, with an empty cache."""
+    monkeypatch.setenv("LLAMA_CACHE", str(tmp_path / "cache"))
+
+    def size(memory_gb, free_gb, available_gb=None):
+        monkeypatch.setattr(
+            fit.psutil,
+            "virtual_memory",
+            lambda: _Memory(
+                memory_gb, memory_gb if available_gb is None else available_gb
+            ),
+        )
+        monkeypatch.setattr(fit.shutil, "disk_usage", lambda path: _Disk(free_gb))
+
+    return size
+
+
+def test_a_model_the_memory_cannot_hold_is_refused(machine):
+    machine(memory_gb=16, free_gb=500)
+    with pytest.raises(
+        TdxError, match="needs about 16.5 GB of memory.*--fit-check off"
+    ):
+        fit.check("ggml-org/gpt-oss-20b-GGUF", **TWO_64K, files=GPT_OSS_20B)
+    machine(memory_gb=32, free_gb=500)
+    assert (
+        fit.check("ggml-org/gpt-oss-20b-GGUF", **TWO_64K, files=GPT_OSS_20B).warnings
+        == ()
+    )
+
+
+def test_a_download_the_disk_cannot_take_is_refused_unless_it_is_cached(
+    machine, tmp_path
+):
+    machine(memory_gb=128, free_gb=15)
+    with pytest.raises(TdxError, match="downloads 12.1 GB.*15.0 GB free"):
+        fit.check("ggml-org/gpt-oss-20b-GGUF", **TWO_64K, files=GPT_OSS_20B)
+    snapshot = (
+        tmp_path / "cache" / "models--ggml-org--gpt-oss-20b-GGUF" / "snapshots" / "abc"
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "gpt-oss-20b-MXFP4.gguf").write_bytes(b"")
+    assert (
+        fit.check("ggml-org/gpt-oss-20b-GGUF", **TWO_64K, files=GPT_OSS_20B).warnings
+        == ()
+    )
+
+
+def test_the_memory_grows_with_the_slots_and_their_context(machine):
+    machine(memory_gb=24, free_gb=500)
+    two = fit.check("ggml-org/gpt-oss-20b-GGUF", **TWO_64K, files=GPT_OSS_20B)
+    assert two.warnings == ()
+    with pytest.raises(TdxError, match="needs about 23.8 GB.*8 slots of 65536"):
+        fit.check("ggml-org/gpt-oss-20b-GGUF", ctx=65536, parallel=8, files=GPT_OSS_20B)
+    assert fit.memory_needed(WEIGHTS, 8192, 1) < fit.memory_needed(WEIGHTS, 65536, 2)
+
+
+def test_a_known_size_checks_the_memory_without_asking_hugging_face(
+    machine, monkeypatch
+):
+    machine(memory_gb=128, free_gb=0)
+
+    def offline(repo):
+        raise TdxError("offline")
+
+    monkeypatch.setattr(fit, "repo_files", offline)
+    found = fit.check("ggml-org/gpt-oss-20b-GGUF", **TWO_64K, weights=WEIGHTS)
+    assert found == fit.Fit(WEIGHTS, ())
+    machine(memory_gb=16, free_gb=0)
+    with pytest.raises(TdxError, match="needs about 16.5 GB"):
+        fit.check("ggml-org/gpt-oss-20b-GGUF", **TWO_64K, weights=WEIGHTS)
+
+
+def test_memory_in_use_now_is_a_warning_not_a_refusal(machine):
+    machine(memory_gb=128, free_gb=500, available_gb=8)
+    (warning,) = fit.check(
+        "ggml-org/gpt-oss-20b-GGUF", **TWO_64K, files=GPT_OSS_20B
+    ).warnings
+    assert "8.0 GB is free now" in warning
+
+
+def test_a_tag_the_repository_lacks_is_refused(machine):
+    machine(memory_gb=128, free_gb=500)
+    with pytest.raises(TdxError, match="no GGUF model file tagged Q3_K_S"):
+        fit.check("unsloth/Qwen3-Coder-Next-GGUF:Q3_K_S", **TWO_64K, files=QWEN)
+
+
+def test_create_checks_the_fit_first_and_fit_check_off_skips_it(fake, monkeypatch):
+    def too_big(llm, **_):
+        raise TdxError(f"{llm} does not fit")
+
+    monkeypatch.setattr(fit, "check", too_big)
+    meta = fake.plan_system("fake4", {"PORT": _free_port()})
+    with pytest.raises(TdxError, match="does not fit"):
+        fake.provision_system(meta)
+    assert not fake._root(meta).exists()
+
+    meta = fake.plan_system("fake5", {"PORT": _free_port(), "FIT_CHECK": "off"})
+    try:
+        fake.provision_system(meta)
+        assert fake.system_status(meta)[0]
+    finally:
+        fake.destroy_system(meta)
+    with pytest.raises(TdxError, match="--fit-check takes on or off"):
+        fake.plan_system("fake6", {"PORT": "1", "FIT_CHECK": "maybe"})
