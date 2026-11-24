@@ -146,7 +146,7 @@ def test_a_plan_records_the_endpoint_a_client_needs(tdd_dir):
     backend = systems.get(SLUG)
     meta = backend.plan_system("local1", {"PORT": "23555", "API_KEY": "k"})
     assert meta["API_BASE"] == "http://127.0.0.1:23555/v1"
-    assert (meta["API_KEY"], meta["MODEL"]) == ("k", "local")
+    assert (meta["API_KEY"], meta["MODEL"]) == ("k", "gpt-oss-20b")
     assert (meta["LLM"], meta["CTX"], meta["PARALLEL"]) == (
         llama.DEFAULT_LLM,
         llama.DEFAULT_CTX,
@@ -161,6 +161,19 @@ def test_a_plan_records_the_endpoint_a_client_needs(tdd_dir):
         backend.plan_system("x", {"PORT": "1", "CTX": "0"})
 
 
+@pytest.mark.parametrize(
+    "llm, name",
+    [
+        ("ggml-org/gpt-oss-120b-GGUF", "gpt-oss-120b"),
+        ("unsloth/Qwen3-Coder-Next-GGUF:Q8_0", "Qwen3-Coder-Next:Q8_0"),
+        ("someone/plain-model", "plain-model"),
+        ("someone/tiny.gguf", "tiny"),
+    ],
+)
+def test_the_server_answers_to_the_models_own_name(llm, name):
+    assert llama.served_name(llm) == name
+
+
 def test_the_key_comes_from_a_file_and_each_slot_gets_the_whole_context(tdd_dir):
     backend = systems.get(SLUG)
     meta = backend.plan_system("s", {"PORT": "23555", "CTX": "32768", "PARALLEL": "4"})
@@ -169,7 +182,7 @@ def test_the_key_comes_from_a_file_and_each_slot_gets_the_whole_context(tdd_dir)
     assert meta["API_KEY"] not in args
     assert args[args.index("--api-key-file") + 1] == str(root / llama.KEY_FILE)
     assert args[args.index("--host") + 1] == "127.0.0.1"
-    assert args[args.index("--alias") + 1] == "local"
+    assert args[args.index("--alias") + 1] == meta["MODEL"]
     assert args[args.index("--parallel") + 1] == "4"
     assert "--kv-unified" in args
     assert args[args.index("--kv-unified-per-slot") + 1] == "32768"

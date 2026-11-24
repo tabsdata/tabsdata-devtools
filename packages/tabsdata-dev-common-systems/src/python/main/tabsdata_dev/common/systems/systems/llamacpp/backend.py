@@ -20,14 +20,17 @@ system's directory: a model of several gigabytes outlives the system, and one
 pulled by hand is reused.
 That download is also why the type is in ``NOT_IN_ALL``: ``--type ALL`` never
 creates it, and why every start first checks that the model fits the machine's
-memory and the cache's disk (:mod:`.fit`; ``--fit-check off`` skips it). It is served under the alias ``local``, so a client names the same
-model whichever one the system runs.
+memory and the cache's disk (:mod:`.fit`; ``--fit-check off`` skips it); create
+records the weights' size as ``WEIGHTS_BYTES``, so a restart checks without the
+network. It is served under the model's own name (:func:`served_name`), which
+``info`` gives as ``MODEL``.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -48,8 +51,6 @@ from tabsdata_dev.common.systems.systems._common.nature.credential.ai import (
 )
 from tabsdata_dev.common.systems.systems.llamacpp import binaries, fit
 
-#: The model id the server answers to, whichever model it runs.
-ALIAS = "local"
 DEFAULT_LLM = "ggml-org/gpt-oss-20b-GGUF"
 DEFAULT_CTX = "65536"
 DEFAULT_PARALLEL = "2"
@@ -159,7 +160,7 @@ class Llamacpp(NativeHosting, AiProvider):
             "--hf-repo",
             meta["LLM"],
             "--alias",
-            ALIAS,
+            meta["MODEL"],
             "--jinja",
             "--no-mmproj",
             "--parallel",
@@ -341,7 +342,7 @@ class Llamacpp(NativeHosting, AiProvider):
             "PORT": port,
             "API_KEY": o.get("API_KEY") or self.generate_password(),
             "API_BASE": f"http://{_url_host(host)}:{port}/v1",
-            "MODEL": ALIAS,
+            "MODEL": served_name(o.get("LLM") or DEFAULT_LLM),
             "LLM": o.get("LLM") or DEFAULT_LLM,
             "CTX": o.get("CTX") or DEFAULT_CTX,
             "PARALLEL": o.get("PARALLEL") or DEFAULT_PARALLEL,
@@ -440,6 +441,16 @@ class Llamacpp(NativeHosting, AiProvider):
         if not present:
             return present, why
         return self.system_status(domain_meta)
+
+
+def served_name(llm: str) -> str:
+    """The name the server answers to: ``llm``'s model without its user and
+    its ``-GGUF`` suffix, with its tag, e.g. ``gpt-oss-20b`` for
+    ``ggml-org/gpt-oss-20b-GGUF`` and ``Qwen3-Coder-Next:Q8_0`` for
+    ``unsloth/Qwen3-Coder-Next-GGUF:Q8_0``."""
+    repo, tag = fit.split_repo(llm)
+    name = re.sub(r"[-_.]gguf$", "", repo.rsplit("/", 1)[-1], flags=re.IGNORECASE)
+    return f"{name}:{tag}" if tag else name
 
 
 def _url_host(host: str) -> str:

@@ -480,8 +480,9 @@ without it.
 **`llamacpp`** (`llamacpp/`, `NativeHosting` + `AiProvider`) is a local LLM: llama.cpp's
 `llama-server` serving **one model** over the OpenAI-compatible API, so Tabby and the evals run
 without a cloud key. A domain is the credential copy every `AiProvider` makes; several models are
-several systems. The server answers to the alias `local` whatever it runs, so a client's model
-name never follows the model, and it carries a generated key (`--api-key-file`, never argv): with
+several systems. The server answers to the model's own name (`gpt-oss-20b` for
+`ggml-org/gpt-oss-20b-GGUF`, the tag kept), exported as `MODEL`; it serves its one model
+whatever name a request gives, so the name only labels it. It carries a generated key (`--api-key-file`, never argv): with
 `--sys-hostname` it listens on every address. `--ctx` is per request slot: `--parallel P
 --kv-unified --kv-unified-per-slot CTX` sizes one pool of P x CTX and caps each slot, so `CTX` is
 exactly the context window a client may assume. The build is one llama.cpp release
