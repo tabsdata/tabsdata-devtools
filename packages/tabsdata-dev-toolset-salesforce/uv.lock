@@ -1006,6 +1006,7 @@ name = "tabsdata-dev-common-systems"
 source = { editable = "../tabsdata-dev-common-systems" }
 dependencies = [
     { name = "cryptography" },
+    { name = "psutil" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -1013,6 +1014,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", specifier = ">=42" },
+    { name = "psutil", specifier = ">=7" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6" },
 ]

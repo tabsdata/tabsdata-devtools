@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 # toolsets, each of which pins these to what its own drivers allow.
 dependencies = [
     "cryptography>=42",
+    "psutil>=7",
     "pydantic>=2",
     "pyyaml>=6",
 ]
