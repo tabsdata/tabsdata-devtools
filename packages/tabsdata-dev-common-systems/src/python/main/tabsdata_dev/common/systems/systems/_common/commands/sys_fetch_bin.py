@@ -33,7 +33,7 @@ def _fetches(slug: str) -> bool:
 def _slugs(ctx: cli.Context) -> list[str]:
     raw = ctx.args.type
     if raw and raw.upper() == constants.TARGET_ALL:
-        return [s for s in systems.all_slugs() if _fetches(s)]
+        return [s for s in systems.slugs_for_all() if _fetches(s)]
     if raw and "," in raw:
         return [n.strip() for n in raw.split(",") if n.strip()]
     return [ctx.slug]

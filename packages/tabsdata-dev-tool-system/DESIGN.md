@@ -108,6 +108,11 @@ connection details kept as encrypted descriptors.
   teardown run whether or not its setup created everything, where an entry the store lacks is
   already destroyed: a warning, left out of the batch, not a failure. Parallel
   creates cannot compete for ports: every type owns a fixed slot, and `--ports` pins them.
+- **`ALL` is every type that may be made without naming it** (`systems.slugs_for_all()`), for
+  `create` and `fetch-bin` alike: a type in the registry's `NOT_IN_ALL` is left out, because
+  creating it costs what nobody should pay by accident -- `llamacpp` downloads a model of several
+  gigabytes.
+  Named alone or in a comma list, it is created as any other.
 - The long verbs (`create`, `destroy`, `purge`) take `--latch FILE` so a background run is
   waitable, and their chatty detail goes to `<temp>/tdd-system-<verb>-...` while the console keeps
   to brief progress. A verb that re-dispatches to another toolset's tool hands that child the

@@ -211,7 +211,7 @@ def _expand(tool: str, verb: str, rest: list[str]) -> list[Task]:
     if verb == constants.V_CREATE and tool == constants.SYS_TOOL:
         prefix = cli.peek(rest, constants.OPT_SYS_PREFIX)
         sel = cli.peek(rest, constants.OPT_TYPE) or ""
-        types = _systems.all_slugs() if _is_all(sel) else _names(sel)
+        types = _systems.slugs_for_all() if _is_all(sel) else _names(sel)
         passthrough = _strip(
             rest,
             {constants.OPT_TYPE, constants.OPT_SYS, constants.OPT_PORTS, *_BATCH_VALUE},

@@ -161,6 +161,28 @@ def test_every_system_type_owns_a_disjoint_port_slot_documented_in_docs_ports_md
         )
 
 
+def test_type_all_leaves_out_a_type_made_only_by_name(monkeypatch):
+    from tabsdata_dev.common.systems import batch
+    from tabsdata_dev.common.systems.systems._common.commands import sys_fetch_bin
+
+    monkeypatch.setattr(systems, "NOT_IN_ALL", frozenset({"fs", "postgresnative"}))
+    assert "fs" in systems.all_slugs() and "fs" not in systems.slugs_for_all()
+    tasks = batch._expand(constants.SYS_TOOL, constants.V_CREATE, ["--type", "ALL"])
+    names = {task.name for task in tasks}
+    assert "fs" not in names and "dev" in names
+    tasks = batch._expand(constants.SYS_TOOL, constants.V_CREATE, ["--type", "fs"])
+    assert [task.name for task in tasks] == ["fs"]
+
+    class Args:
+        type = "ALL"
+
+    class Ctx:
+        args = Args()
+        slug = "fs"
+
+    assert "postgresnative" not in sys_fetch_bin._slugs(Ctx())
+
+
 def test_port_range_mixin_walks_its_slot_without_repeating_or_leaving_it():
     import socket
 
