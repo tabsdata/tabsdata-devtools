@@ -121,6 +121,10 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         "Expr conditionals (when/then/otherwise, chained, without otherwise).",
         ["tf_expr_when"],
     ),
+    "expr_horizontal": (
+        "Expr row-wise functions (coalesce/struct/concat_list/any_horizontal/all_horizontal/len/int_range).",
+        ["tf_expr_horizontal"],
+    ),
     "dtypes": (
         "Datatype coverage: cast to narrow/parametric/nested dtypes (UInt8/Int16/Int32/"
         "Float32/Boolean/Decimal/Categorical/Map) and carry Struct/List, with dtype-asserting "
