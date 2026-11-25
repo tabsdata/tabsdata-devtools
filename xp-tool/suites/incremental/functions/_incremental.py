@@ -33,15 +33,18 @@ from tabsdatak.tableframe.functions import concat
 ENTITY = "accounts"
 PATH = f"parquet/{ENTITY}_*.parquet"
 
-_SYSTEM = "$td."
-
 
 def handed(frames):
     """`(data, seen)` for the frames a run was handed."""
     frames = [frame for frame in (frames or []) if frame is not None]
     columns = [
-        [[name, str(dtype)] for name, dtype in zip(frame.columns, frame.dtypes)
-         if not name.startswith(_SYSTEM)]
+        [
+            [name, str(dtype)]
+            for name, dtype in zip(
+                frame.get_columns(with_meta_columns=True),
+                frame.get_dtypes(with_meta_columns=True),
+            )
+        ]
         for frame in frames
     ]
     seen = TableFrame.from_dict(
