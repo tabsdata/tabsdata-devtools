@@ -129,6 +129,10 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         "Expr window functions (over with partition and order, shift/cum_sum/forward_fill, sort_by in an aggregation).",
         ["tf_expr_window"],
     ),
+    "expr_nested": (
+        "Expr namespaces (list.len/eval/any/drop_nulls, struct.field/json_encode, bin.encode, str.strptime).",
+        ["tf_expr_nested"],
+    ),
     "dtypes": (
         "Datatype coverage: cast to narrow/parametric/nested dtypes (UInt8/Int16/Int32/"
         "Float32/Boolean/Decimal/Categorical/Map) and carry Struct/List, with dtype-asserting "
