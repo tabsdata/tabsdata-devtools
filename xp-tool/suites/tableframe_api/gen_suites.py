@@ -137,6 +137,10 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         "Frame inspection: is_empty, on a frame and after filter/sort/group_by.",
         ["tf_is_empty"],
     ),
+    "expr_digest": (
+        "Expr digest (sha256 of strings, binary values and whole rows), checked against hashlib.",
+        ["tf_expr_sha256"],
+    ),
     "dtypes": (
         "Datatype coverage: cast to narrow/parametric/nested dtypes (UInt8/Int16/Int32/"
         "Float32/Boolean/Decimal/Categorical/Map) and carry Struct/List, with dtype-asserting "
