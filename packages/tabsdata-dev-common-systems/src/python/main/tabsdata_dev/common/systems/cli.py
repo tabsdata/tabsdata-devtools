@@ -201,6 +201,17 @@ def add_brief(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_admin(parser: argparse.ArgumentParser, selects: str) -> None:
+    """Declare ``--admin`` -- see :func:`add_report` on why it is needed: like
+    the other batch flags it is peeked off raw argv and never reaches a child."""
+    parser.add_argument(
+        constants.OPT_ADMIN,
+        action="store_true",
+        help=f"admin systems only: {selects} selects them and nothing else, and "
+        f"a named target must be one (default: {selects} leaves them out)",
+    )
+
+
 def add_domain_dir(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         constants.OPT_DOMAIN_DIR,

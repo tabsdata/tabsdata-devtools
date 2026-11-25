@@ -21,6 +21,7 @@ from tabsdata_dev.common.systems.systems._common.hosting.endpoint import (
 
 
 class Server:
+    is_admin: bool = False
     supports_purge: bool = True
     supports_table_capture: bool = False
 

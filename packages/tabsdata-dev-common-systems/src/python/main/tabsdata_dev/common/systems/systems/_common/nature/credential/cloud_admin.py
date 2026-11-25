@@ -28,5 +28,8 @@ EXPIRES_ON = "EXPIRES_ON"
 
 class CloudAdmin(CredentialAccount):
     nature: str = "cloud_admin"
+    # Root of a cloud account: kept out of `create --type ALL` / `destroy --sys
+    # ALL` unless `--admin` (see ``protocols.Backend.is_admin``).
+    is_admin: bool = True
     optional_creds = frozenset({EXPIRES_ON})
     supports_domains: bool = False

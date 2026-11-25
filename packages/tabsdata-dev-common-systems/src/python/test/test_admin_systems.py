@@ -173,3 +173,103 @@ def test_tdd_admin_defaults_to_these_systems():
     ).read_text(encoding="utf-8")
     for slug in FIELDS:
         assert f'"{slug}"' in admin, slug
+
+
+# ---- the admin flag: `create --type ALL` / `destroy --sys ALL` leave them out
+
+
+@pytest.fixture
+def mixed_store(small_store, capsys, monkeypatch):
+    """small_store (dev1, fs1) plus the admin system adminaws; what a batch
+    would have started is recorded, not started."""
+    from tabsdata_dev.common.systems import constants
+    from test_systems import _run_json
+
+    for key in FIELDS["adminaws"]:
+        monkeypatch.setenv(f"ADMINAWS__{key.upper()}", "v")
+    rc, events = _run_json(
+        capsys, constants.SYS_TOOL, constants.V_CREATE, "--type", "adminaws"
+    )
+    assert rc == 0, events
+    return small_store
+
+
+def _batch(capsys, *argv):
+    from tabsdata_dev.common.systems import constants
+    from test_systems import _run_json
+
+    return _run_json(capsys, constants.SYS_TOOL, *argv)
+
+
+def _error(events):
+    return next(e for e in events if e["event"] == "error")["message"]
+
+
+def test_exactly_the_cloud_admin_systems_are_admin():
+    admin = {s for s in systems.all_slugs() if systems.get_class(s).is_admin}
+    assert admin == set(FIELDS)
+    for slug in systems.all_slugs():
+        assert isinstance(systems.get_class(slug).is_admin, bool), slug
+
+
+def test_types_says_which_types_are_admin(capsys):
+    rc, events = _batch(capsys, "types")
+    assert rc == 0
+    types = next(e for e in events if e["event"] == "ok")["types"]
+    assert {t["type"] for t in types if t["admin"]} == set(FIELDS)
+
+
+def test_create_all_leaves_the_admin_types_out_and_admin_selects_only_them(
+    small_store, capsys
+):
+    rc, events = _batch(capsys, "create", "--type", "ALL")
+    assert rc == 0, events
+    created = {step[2] for step in small_store}
+    assert created == set(systems.slugs_for_all()) - set(FIELDS)
+    small_store.clear()
+    rc, events = _batch(capsys, "create", "--type", "ALL", "--admin")
+    assert rc == 0, events
+    assert {step[2] for step in small_store} == set(FIELDS)
+    assert all("--admin" not in step for step in small_store)
+
+
+def test_destroy_all_leaves_the_admin_systems_out_and_admin_selects_only_them(
+    mixed_store, capsys
+):
+    for sel in ("ALL", "*"):
+        rc, events = _batch(capsys, "destroy", "--sys", sel)
+        assert rc == 0, events
+        assert [step[2] for step in mixed_store] == ["dev1", "fs1"]
+        mixed_store.clear()
+        rc, events = _batch(capsys, "destroy", "--sys", sel, "--admin")
+        assert rc == 0, events
+        assert mixed_store == [["destroy", "--sys", "adminaws"]]
+        mixed_store.clear()
+
+
+def test_a_named_admin_system_needs_no_flag(mixed_store, capsys):
+    rc, events = _batch(capsys, "destroy", "--sys", "dev1,adminaws")
+    assert rc == 0, events
+    assert [step[2] for step in mixed_store] == ["dev1", "adminaws"]
+
+
+def test_with_admin_a_named_other_system_is_refused_before_anything_runs(
+    mixed_store, capsys
+):
+    for argv in (
+        ("destroy", "--sys", "dev1", "--admin"),
+        ("destroy", "--sys", "adminaws,fs1", "--admin"),
+        ("create", "--type", "dev", "--admin"),
+    ):
+        rc, events = _batch(capsys, *argv)
+        assert rc == 1 and mixed_store == [], argv
+        assert "is not an admin system" in _error(events), argv
+    rc, events = _batch(capsys, "destroy", "--sys", "adminaws", "--admin")
+    assert rc == 0, events
+    assert mixed_store == [["destroy", "--sys", "adminaws"]]
+
+
+def test_only_create_and_destroy_take_admin(mixed_store, capsys):
+    rc, events = _batch(capsys, "status", "--sys", "ALL", "--admin")
+    assert rc == 1 and mixed_store == []
+    assert "unrecognized arguments: --admin" in _error(events)

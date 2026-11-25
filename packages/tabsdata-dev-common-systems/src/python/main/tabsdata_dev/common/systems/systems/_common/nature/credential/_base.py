@@ -19,6 +19,7 @@ from tabsdata_dev.common.systems import constants, options
 
 
 class CredentialAccount:
+    is_admin: bool = False
     supports_purge: bool = False
     supports_models: bool = False
     supports_data: bool = False

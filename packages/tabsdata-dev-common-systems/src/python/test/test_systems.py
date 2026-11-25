@@ -162,14 +162,19 @@ def test_every_system_type_owns_a_disjoint_port_slot_documented_in_docs_ports_md
 
 
 def test_type_all_leaves_out_a_type_made_only_by_name(monkeypatch):
-    from tabsdata_dev.common.systems import batch
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.common.systems import batch, console
     from tabsdata_dev.common.systems.systems._common.commands import sys_fetch_bin
 
+    # ALL also leaves the admin types out and says so: a renderer of this test's
+    # own, not one an earlier test left bound to a stream since closed.
+    monkeypatch.setattr(console, "_OUT", render.Renderer("systems"))
     monkeypatch.setattr(systems, "NOT_IN_ALL", frozenset({"fs", "postgresnative"}))
     assert "fs" in systems.all_slugs() and "fs" not in systems.slugs_for_all()
     tasks = batch._expand(constants.SYS_TOOL, constants.V_CREATE, ["--type", "ALL"])
     names = {task.name for task in tasks}
     assert "fs" not in names and "dev" in names
+    assert not any(systems.get_class(name).is_admin for name in names)
     tasks = batch._expand(constants.SYS_TOOL, constants.V_CREATE, ["--type", "fs"])
     assert [task.name for task in tasks] == ["fs"]
 
@@ -1388,33 +1393,6 @@ def test_db2cdc_deregisters_before_a_forced_recreate_drops_the_tables(monkeypatc
     b.provision_domain({}, "d", {})
     b.install_schema({}, "employees")
     assert order == ["provision force=False", "install force=False"]
-
-
-@pytest.fixture
-def small_store(tmp_path, monkeypatch):
-    """A tdd dir holding two container-free systems, dev1 and fs1, and a batch
-    runner that records what it would have started instead of starting it."""
-    from tabsdata_dev.common.core import batch as core_batch
-    from tabsdata_dev.common.systems import main
-
-    monkeypatch.chdir(tmp_path)  # an fs root is relative to the cwd
-    monkeypatch.setenv("TDD_DIR", str(tmp_path / "tdd"))
-    monkeypatch.setenv("_TDD_CRYPTO_KEY", "a-key-for-the-test-only")
-    monkeypatch.delenv("_TDD_TOOL", raising=False)
-    for slug, name in (("dev", "dev1"), ("fs", "fs1")):
-        rc = main.run(
-            constants.SYS_TOOL,
-            [constants.V_CREATE, "--type", slug, "--sys", name, "--format", "json"],
-        )
-        assert rc == 0, (slug, name)
-    started: list[list[str]] = []
-
-    def execute(label, tasks, spawn, out, **kwargs):
-        started.extend(step for task in tasks for step in task.steps)
-        return 0
-
-    monkeypatch.setattr(core_batch, "execute", execute)
-    return started
 
 
 def _run_json(capsys, tool, *argv):

@@ -70,6 +70,7 @@ class FileStore:
     nature: str = "file_store"
 
     # ---- capability flags ----
+    is_admin: bool = False
     supports_purge: bool = True
     supports_models: bool = True
     supports_data: bool = True

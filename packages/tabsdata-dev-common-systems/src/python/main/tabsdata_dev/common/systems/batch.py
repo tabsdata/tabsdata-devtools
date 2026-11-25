@@ -10,8 +10,10 @@ named after it), and ``--sys`` / ``--domain`` for every other verb (each stored
 system / domain). Each accepts a single name, a comma-separated list, or ``ALL``,
 and on ``destroy`` a name ending in ``*`` selects every stored target with that prefix;
 ``--sys-prefix P`` / ``--domain-prefix P`` prepends ``P_`` to the created names.
-Any list / ALL (or a lone ``--report`` / ``--fail-fast``) puts the verb in batch
-mode: each target runs as its own child process through ``tdd-exe`` -- full
+A system ``create`` / ``destroy`` leaves the admin systems (``is_admin``: a cloud
+account's root credentials) out of ``ALL`` and ``P*``; ``--admin`` selects them
+and nothing else. Any list / ALL (or a lone ``--report`` / ``--fail-fast`` /
+``--admin``) puts the verb in batch mode: each target runs as its own child process through ``tdd-exe`` -- full
 isolation, safe with the fork-/thread-unsafe native DB clients, and each child
 lands in the toolset *it* needs -- with bounded concurrency, heaviest ``weight``
 first (see :mod:`tabsdata_dev.common.core.batch`). A system ``create`` batch also
@@ -101,19 +103,75 @@ def _has_pattern(sel: str) -> bool:
     return any(PATTERN in n for n in _names(sel))
 
 
+#: The verbs whose broad selectors (ALL, P*) leave the admin systems out.
+_ADMIN_VERBS = frozenset({constants.V_CREATE, constants.V_DESTROY})
+
+
+def _takes_admin(tool: str, verb: str) -> bool:
+    return tool == constants.SYS_TOOL and verb in _ADMIN_VERBS
+
+
+def is_admin_type(slug: str) -> bool:
+    """Whether `slug` is an admin system type; an unknown one is not (its
+    child reports it)."""
+    try:
+        return bool(getattr(_systems.get_class(slug), "is_admin", False))
+    except TdxError:
+        return False
+
+
+def _admin_select(
+    picked: list[tuple[str, str | None, bool]], admin: bool, selector: str
+) -> list[str]:
+    """The names to run from `picked` -- (name, its type or None when unknown,
+    whether a broad selector chose it) -- for a system create / destroy.
+
+    Admin systems hold the root credentials of a cloud account, so ``ALL`` and
+    ``P*`` must not create or destroy them by the way: without `admin` a broad
+    pick of one is left out (and said); with it, only admin systems run, a
+    broad pick of anything else is left out and a named one is refused before
+    anything starts. A name picked without `admin` runs whatever it is -- it
+    was asked for. `picked` names a type for each create target, and for each
+    stored destroy target."""
+    out: list[str] = []
+    skipped: list[str] = []
+    for name, typ, broad in picked:
+        is_admin = typ is not None and is_admin_type(typ)
+        # A name the store lacks has no type to judge: its child reports it.
+        if admin and not is_admin and not broad and typ is not None:
+            raise TdxError(
+                f"{constants.OPT_ADMIN}: {selector} {name} is not an admin system; "
+                f"{constants.OPT_ADMIN} touches admin systems only"
+            )
+        if broad and is_admin != admin:
+            if is_admin:
+                skipped.append(name)
+            continue
+        out.append(name)
+    if skipped:
+        console.out(
+            f"left out the admin system(s) {', '.join(skipped)}: "
+            f"{constants.OPT_ADMIN} selects them"
+        )
+    return list(dict.fromkeys(out))
+
+
 #: A selector name ending in it matches every stored target with that prefix.
 PATTERN = "*"
 
 
-def _matching(sel: str, stored: list[str], verb: str, selector: str) -> list[str]:
-    """The names `sel` selects: each plain name as given, each ``P*`` every
-    stored name starting with ``P``, in store order, each name once.
+def _matching(
+    sel: str, stored: list[str], verb: str, selector: str
+) -> list[tuple[str, bool]]:
+    """The names `sel` selects, each with whether a prefix chose it: each
+    plain name as given, each ``P*`` every stored name starting with ``P``, in
+    store order, each name once (a name both named and matched is named).
 
     Only ``destroy`` takes a pattern: it is how a run's leftovers (``sm_aks*``)
     go in one command, and every other verb has ALL or a list for many targets.
     A ``*`` anywhere but at the end is refused rather than read as a name no
     target can have."""
-    out: list[str] = []
+    out: dict[str, bool] = {}
     for name in _names(sel):
         if PATTERN in name:
             if verb != constants.V_DESTROY:
@@ -126,10 +184,12 @@ def _matching(sel: str, stored: list[str], verb: str, selector: str) -> list[str
                 raise TdxError(
                     f"{selector} {name}: '*' is allowed only once, at the end (PREFIX*)"
                 )
-            out.extend(s for s in stored if s.startswith(prefix))
+            for s in stored:
+                if s.startswith(prefix):
+                    out.setdefault(s, True)
         else:
-            out.append(name)
-    return list(dict.fromkeys(out))
+            out[name] = False
+    return list(out.items())
 
 
 def is_batch(tool: str, verb: str, rest: list[str]) -> bool:
@@ -140,6 +200,10 @@ def is_batch(tool: str, verb: str, rest: list[str]) -> bool:
     if sel is None:
         return False
     if len(_names(sel)) > 1 or _is_all(sel) or _has_pattern(sel):
+        return True
+    # --admin goes through here even for one name, which must then be an
+    # admin system: the check lives in one place, and no child sees the flag.
+    if _takes_admin(tool, verb) and constants.OPT_ADMIN in rest:
         return True
     return cli.peek(rest, constants.OPT_REPORT) is not None or any(
         flag in rest for flag in (constants.OPT_FAIL_FAST, constants.OPT_BRIEF)
@@ -208,14 +272,20 @@ _BATCH_VALUE = {constants.OPT_REPORT, constants.OPT_FORMAT}
 def _expand(tool: str, verb: str, rest: list[str]) -> list[Task]:
     """The per-target Tasks for a batch verb (each carries the child's argv)."""
     tasks: list[Task] = []
+    admin = constants.OPT_ADMIN in rest
     if verb == constants.V_CREATE and tool == constants.SYS_TOOL:
         prefix = cli.peek(rest, constants.OPT_SYS_PREFIX)
         sel = cli.peek(rest, constants.OPT_TYPE) or ""
-        types = _systems.slugs_for_all() if _is_all(sel) else _names(sel)
+        picked = (
+            [(t, t, True) for t in _systems.slugs_for_all()]
+            if _is_all(sel)
+            else [(t, t, False) for t in _names(sel)]
+        )
+        types = _admin_select(picked, admin, constants.OPT_TYPE)
         passthrough = _strip(
             rest,
             {constants.OPT_TYPE, constants.OPT_SYS, constants.OPT_PORTS, *_BATCH_VALUE},
-            _BATCH_ONLY,
+            {*_BATCH_ONLY, constants.OPT_ADMIN},
         )
         # No ports are handed down: every system type owns a fixed port slot
         # (systems._common.hosting.container.ports), so parallel creates cannot compete.
@@ -265,9 +335,23 @@ def _expand(tool: str, verb: str, rest: list[str]) -> list[Task]:
     role = (
         constants.ROLE_DOMAIN if tool == constants.DOM_TOOL else constants.ROLE_SYSTEM
     )
-    passthrough = _strip(rest, {selector, *_BATCH_VALUE}, _BATCH_ONLY)
-    stored = [i.name for i in _stored(role)]
-    target_names = stored if _is_all(sel) else _matching(sel, stored, verb, selector)
+    infos = _stored(role)
+    stored = [i.name for i in infos]
+    picked = (
+        [(name, True) for name in stored]
+        if _is_all(sel)
+        else _matching(sel, stored, verb, selector)
+    )
+    if _takes_admin(tool, verb):
+        types = {i.name: i.system for i in infos}
+        target_names = _admin_select(
+            [(name, types.get(name), broad) for name, broad in picked], admin, selector
+        )
+        bool_flags = {*_BATCH_ONLY, constants.OPT_ADMIN}
+    else:
+        target_names = [name for name, _ in picked]
+        bool_flags = _BATCH_ONLY
+    passthrough = _strip(rest, {selector, *_BATCH_VALUE}, bool_flags)
     for name in target_names:
         tasks.append(
             Task(
