@@ -113,6 +113,17 @@ connection details kept as encrypted descriptors.
   creating it costs what nobody should pay by accident -- `llamacpp` downloads a model of several
   gigabytes.
   Named alone or in a comma list, it is created as any other.
+- **Admin systems are out of reach of the broad selectors.** `is_admin` (a class flag every
+  type has; true on the `cloud_admin` nature: `adminaws`, `adminazure`, `admingcp`,
+  `adminsnowflake`, a cloud account's root credentials) keeps them out of `create --type ALL`
+  and `destroy --sys ALL|PREFIX*`, with one line naming what was left out. `--admin` flips it:
+  `ALL`/`PREFIX*` select the admin systems and nothing else, and a target *named* with `--admin`
+  must be one, or the batch is refused before any child starts. A name without `--admin` runs
+  whatever it is -- it was asked for. The flag is peeked and stripped like `--fail-fast` (it puts
+  even one name in batch mode, so the check lives in one place); `types` shows it. Only `create`
+  and `destroy` take it: `status`, `stop`, `restart` and `info` over an admin system touch
+  nothing, and `purge`/`fetch-bin` have nothing there. Rejected: a per-system flag in the
+  descriptor (it is a property of the type, and the store's type is enough to find it).
 - The long verbs (`create`, `destroy`, `purge`) take `--latch FILE` so a background run is
   waitable, and their chatty detail goes to `<temp>/tdd-system-<verb>-...` while the console keeps
   to brief progress. A verb that re-dispatches to another toolset's tool hands that child the

@@ -46,8 +46,10 @@ Setup takes a running docker, a signed-in 1Password CLI (`op`) and four commands
    1Password vault `dev_xp` (for example `S3__BUCKET`, `SNOWFLAKE__PAT`). Once a system exists they live in its
    descriptor, so daily use needs `--crypto` alone.
 3. Create the systems you need: `tdd system create --type postgres` makes one named `postgres`.
-   `--type mysql,postgres,fs` makes several; `--type ALL` makes every type but llamacpp, which is made only by name,
-   and the remote ones fail unless their secrets are loaded. `tdd system fetch-bin --type T` pre-pulls images.
+   `--type mysql,postgres,fs` makes several; `--type ALL` makes every type but llamacpp (made only by name) and
+   the admin ones (`adminaws`, `adminazure`, `admingcp`, `adminsnowflake`: a cloud account's root credentials); the
+   remote ones fail unless their secrets are loaded. `--type ALL --admin` makes the admin ones and nothing
+   else; `destroy --sys ALL` leaves them alone the same way. `tdd system fetch-bin --type T` pre-pulls images.
 4. Check: `tdd system list`, then `tdd system status --sys ALL`.
 
 Container systems get fixed host ports (a 100-port slot per type from 20000; see `docs/ports.md`). Remote systems read

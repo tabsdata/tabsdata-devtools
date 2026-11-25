@@ -27,6 +27,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_dry_run(parser)
     cli.add_latch(parser)
     cli.add_manifest(parser, "destroy")
+    cli.add_admin(parser, "--sys ALL or PREFIX*")
 
 
 def _domains_of(sys_uuid: str) -> list[tuple[descriptor.DomainInfo, Path]]:

@@ -9,8 +9,8 @@
     tdd system manifest [--out FILE]          # YAML manifest of the store
     tdd system info --sys NAME|list|ALL | --manifest FILE [--format export|unset|1p] [--prefix P] [--key K]
     tdd system create  --type TYPE [--sys NAME] [--sys-prefix P] [--ports P,..] [--sys-hostname HOST]
-    tdd system create  --type ALL|t1,t2 [--sys-prefix P]         # one per type
-    tdd system destroy --sys NAME|s1,s2|ALL | --manifest FILE [--force] [--dry-run]
+    tdd system create  --type ALL|t1,t2 [--sys-prefix P] [--admin]   # one per type
+    tdd system destroy --sys NAME|s1,s2|ALL | --manifest FILE [--force] [--dry-run] [--admin]
     tdd system status  --sys NAME|list|ALL | --manifest FILE
     tdd system purge   --sys NAME|list|ALL --external-prefix PREFIX [--force]
     tdd system restart --sys NAME|list|ALL | --manifest FILE
@@ -50,7 +50,10 @@ Batch: the multi-target selector is ``--type`` for a system ``create`` (one
 system per type, named after it), ``--sys`` for a domain ``create`` (one domain
 per system, named after it), and ``--sys`` / ``--domain`` for every other verb.
 Each accepts a single name, a comma list, or ``ALL``; ``--sys-prefix P`` /
-``--domain-prefix P`` prepends ``P_`` to the created name(s). Multiple targets
+``--domain-prefix P`` prepends ``P_`` to the created name(s). A system
+``create`` / ``destroy`` leaves the admin systems (a cloud account's root
+credentials, ``is_admin``) out of ``ALL`` and ``P*``, and ``--admin`` selects
+them and nothing else. Multiple targets
 run in parallel, heaviest ``weight`` first (``$TDD_PARALLELISM`` bounds
 concurrency), each in its own child process through ``tdd-exe``; system creates
 cannot compete for ports, every type owning a fixed slot (``--ports`` pins them).
@@ -574,16 +577,20 @@ def _parser_types(tool: str) -> ArgumentParser:
 def _cmn_types(tool: str, rest: list[str]) -> int:
     p = _parser_types(tool)
     p.parse_args(rest)
-    rows = [("TYPE", "LABEL", "WEIGHT", "SYS-TOOLSET", "DOM-TOOLSET", "IMAGE(S)")]
+    rows = [
+        ("TYPE", "LABEL", "WEIGHT", "ADMIN", "SYS-TOOLSET", "DOM-TOOLSET", "IMAGE(S)")
+    ]
     types: list[dict] = []
     for slug in systems.all_slugs():
         sysobj = systems.get(slug)
         imgs = [i for i, _ in sysobj.docker_images()]
+        admin = bool(getattr(sysobj, "is_admin", False))
         rows.append(
             (
                 slug,
                 str(getattr(sysobj, "label", slug)),
                 str(getattr(sysobj, "weight", 1)),
+                "yes" if admin else "-",
                 getattr(sysobj, "sys_toolset", constants.TOOLSET_SYSTEMS),
                 getattr(sysobj, "dom_toolset", constants.TOOLSET_SYSTEMS),
                 ", ".join(imgs) or "-",
@@ -594,17 +601,16 @@ def _cmn_types(tool: str, rest: list[str]) -> int:
                 "type": slug,
                 "label": rows[-1][1],
                 "weight": int(rows[-1][2]),
-                "sys_toolset": rows[-1][3],
-                "dom_toolset": rows[-1][4],
+                "admin": admin,
+                "sys_toolset": rows[-1][4],
+                "dom_toolset": rows[-1][5],
                 "images": imgs,
             }
         )
-    widths = [max(len(r[i]) for r in rows) for i in range(5)]
-    for type_, label, weight, sys_ts, dom_ts, imgs in rows:
-        console.out(
-            f"  {type_:<{widths[0]}}  {label:<{widths[1]}}  {weight:<{widths[2]}}  "
-            f"{sys_ts:<{widths[3]}}  {dom_ts:<{widths[4]}}  {imgs}"
-        )
+    widths = [max(len(r[i]) for r in rows) for i in range(6)]
+    for row in rows:
+        cells = "  ".join(f"{cell:<{widths[i]}}" for i, cell in enumerate(row[:-1]))
+        console.out(f"  {cells}  {row[-1]}")
     console.result({"types": types})
     console.good(f"{len(types)} system types")
     return 0

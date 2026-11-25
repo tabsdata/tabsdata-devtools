@@ -30,6 +30,10 @@ class Backend(Protocol):
     max_entity_name_length: int
     weight: int  # 1..3 scheduling weight; batch runs the heaviest targets first
     exclusive: bool
+    # An administrator's credentials for a whole account (root access, say),
+    # not a system to test against: `create --type ALL` and `destroy --sys
+    # ALL|PREFIX*` leave these out unless `--admin`, which selects only them.
+    is_admin: bool
 
     # Managed venvs (see ``_venv``): the env a verb re-execs into. ``sys_toolset``
     # covers the verbs that only touch the system from the outside (create /

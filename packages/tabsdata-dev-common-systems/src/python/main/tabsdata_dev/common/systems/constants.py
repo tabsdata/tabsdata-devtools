@@ -102,6 +102,9 @@ OPT_EXTERNAL_PREFIX = "--external-prefix"
 OPT_REPORT = "--report"
 OPT_FAIL_FAST = "--fail-fast"
 OPT_BRIEF = "--brief"
+OPT_ADMIN = (
+    "--admin"  # system create/destroy: ALL / PREFIX* select the admin systems only
+)
 OPT_SYS_PREFIX = "--sys-prefix"
 OPT_SYS_HOSTNAME = "--sys-hostname"
 OPT_DOMAIN_PREFIX = "--domain-prefix"
