@@ -117,6 +117,10 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
         "Expr wildcards (col of a star / a regex / a datatype, all): user and meta columns, never the internal columns.",
         ["tf_expr_wildcard"],
     ),
+    "expr_conditional": (
+        "Expr conditionals (when/then/otherwise, chained, without otherwise).",
+        ["tf_expr_when"],
+    ),
     "dtypes": (
         "Datatype coverage: cast to narrow/parametric/nested dtypes (UInt8/Int16/Int32/"
         "Float32/Boolean/Decimal/Categorical/Map) and carry Struct/List, with dtype-asserting "
