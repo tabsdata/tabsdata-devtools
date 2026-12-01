@@ -170,7 +170,8 @@ def new() -> tuple[str, str]:
         prune(now)
         while True:
             while now <= _last:
-                sleep(_last + 1 - clock())
+                # The clock may pass _last + 1 between the test and here.
+                sleep(max(0.0, _last + 1 - clock()))
                 now = int(clock())
             _last = now
             made = make(user, build, now, _slot)
