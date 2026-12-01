@@ -291,6 +291,7 @@ CUSTOMER_COLUMNS = [
     Column("default_currency", "char(3)"),
     Column("is_active", "boolean"),
     Column("created_at", "datetime"),
+    Column("updated_at", "datetime"),
 ]
 PAYMENT_METHOD_COLUMNS = [
     Column("payment_method_id", "bigint", auto=True),
@@ -304,6 +305,7 @@ PAYMENT_METHOD_COLUMNS = [
     Column("is_default", "boolean"),
     Column("is_active", "boolean"),
     Column("created_at", "datetime"),
+    Column("updated_at", "datetime"),
 ]
 SUBSCRIPTION_COLUMNS = [
     Column("subscription_id", "bigint", auto=True),
@@ -329,6 +331,7 @@ SUBSCRIPTION_COLUMNS = [
     Column("cancel_at_period_end", "boolean"),
     Column("payment_method_id", "bigint", nullable=True),
     Column("created_at", "datetime"),
+    Column("updated_at", "datetime"),
 ]
 EVENT_COLUMNS = [
     Column("event_id", "bigint", auto=True),
@@ -386,6 +389,7 @@ def _build_tables(accounts: list[dict], subs_per_customer: int) -> list[Table]:
                 "default_currency": "USD",
                 "is_active": rng.random() > 0.05,
                 "created_at": _to_naive_utc(_parse_sf_dt(a["CreatedDate"])),
+                "updated_at": _to_naive_utc(_parse_sf_dt(a["CreatedDate"])),
             }
         )
         customer_ids.append(idx)
@@ -404,6 +408,7 @@ def _build_tables(accounts: list[dict], subs_per_customer: int) -> list[Table]:
             last_four = f"{rng.randint(0, 9999):04d}" if method == "CARD" else None
             exp_m = rng.randint(1, 12) if method == "CARD" else None
             exp_y = rng.randint(2026, 2031) if method == "CARD" else None
+            created = _to_naive_utc(NOW - timedelta(days=rng.randint(30, 700)))
             pm_rows.append(
                 {
                     "payment_method_id": pm_id,
@@ -416,9 +421,8 @@ def _build_tables(accounts: list[dict], subs_per_customer: int) -> list[Table]:
                     "billing_country": country,
                     "is_default": (i == 0),
                     "is_active": True,
-                    "created_at": _to_naive_utc(
-                        NOW - timedelta(days=rng.randint(30, 700))
-                    ),
+                    "created_at": created,
+                    "updated_at": created,
                 }
             )
             if i == 0:
@@ -522,6 +526,17 @@ def _build_tables(accounts: list[dict], subs_per_customer: int) -> list[Table]:
                     "cancel_at_period_end": cancel_at_period_end,
                     "payment_method_id": default_pm.get(cid),
                     "created_at": _to_naive_utc(started),
+                    # its last change by finance's frozen now (never before
+                    # it started; every one before CHANGE_EPOCH)
+                    "updated_at": _to_naive_utc(
+                        max(
+                            started,
+                            min(
+                                NOW,
+                                max(t for t in (started, canceled_at, ended_at) if t),
+                            ),
+                        )
+                    ),
                 }
             )
 
@@ -627,8 +642,6 @@ def current_subscriptions(accounts: list[dict]) -> dict[str, dict]:
     }
 
 
-_TS = datetime(2020, 1, 1, 0, 0, 0)
-
 # Every change is stamped from here on, a second apart: after finance's frozen
 # now and every account's creation (some came that afternoon), so an ended_at
 # never precedes its started_at, and each run's stamps follow the last run's.
@@ -702,7 +715,11 @@ class _FinanceEntity(Entity):
         return self._model.state
 
 
-class _Customers(Entity):
+class _Customers(_FinanceEntity):
+    """An INSERT adds a customer, an UPDATE renames one; both stamp
+    ``updated_at`` (and an INSERT ``created_at``) from the change clock, so a
+    cursor on ``updated_at`` sees them."""
+
     table = "customers"
     columns: ClassVar[list[Column]] = [
         Column("customer_id", "bigint", nullable=False, auto=True),
@@ -717,13 +734,14 @@ class _Customers(Entity):
     rows_per_set = 1
 
     def new_row(self, rng: random.Random, i: int) -> dict:
+        now = self.st.tick()
         return {
             "external_id": f"chg-cust-{i:010d}",
             "name": f"Change Customer {i}"[:255],
             "email": f"chg{i}@example.com"[:320],
             "is_active": 1,
-            "created_at": _TS,
-            "updated_at": _TS,
+            "created_at": now,
+            "updated_at": now,
         }
 
     def target(self, i: int, existing: int) -> dict:
@@ -734,6 +752,7 @@ class _Customers(Entity):
         return {
             "name": f"Updated Customer {i}"[:255],
             "email": f"upd{i}@example.com"[:320],
+            "updated_at": self.st.tick(),
         }
 
 
@@ -942,7 +961,7 @@ class _Finance(Model):
 
     def __init__(self) -> None:
         self.entities = [
-            _Customers(),
+            _Customers(self),
             _PaymentMethods(self),
             _Subscriptions(self),
             _SubscriptionEvents(self),
