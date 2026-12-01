@@ -132,12 +132,33 @@ def test_every_subscription_change_is_recorded_by_an_event_in_order(seed):
 
 def test_stamps_follow_one_another_across_runs(seed):
     stamps = []
-    for txns in _runs(seed, 3, entities=[PMS, SUBS]):
+    for txns in _runs(seed, 3, entities=[CUSTOMERS, PMS, SUBS]):
         for t in txns:
             for c in t:
                 stamps.append((c.row or c.set_values)["updated_at"])
     assert stamps == sorted(stamps) and len(set(stamps)) == len(stamps)
     assert stamps[0] > finance.CHANGE_EPOCH
+
+
+def test_every_customer_change_stamps_updated_at(seed):
+    """A cursor on updated_at sees every insert and every update."""
+    changes = _changes(_runs(seed, 3, entities=[CUSTOMERS]), CUSTOMERS)
+    assert {c.kind for c in changes} == {OpKind.INSERT, OpKind.UPDATE}
+    for c in changes:
+        values = c.row or c.set_values
+        assert values["updated_at"] > finance.CHANGE_EPOCH
+        if c.kind is OpKind.INSERT:
+            assert values["created_at"] == values["updated_at"]
+
+
+def test_the_seed_is_stamped_before_every_change(seed):
+    """The seed carries its own updated_at, not the load's clock: every
+    change after it is newer, whenever the domain was loaded."""
+    for table in (CUSTOMERS, PMS, SUBS):
+        stamps = [r["updated_at"] for r in seed[table].rows]
+        assert stamps and all(s is not None for s in stamps), table
+        assert max(stamps) < finance.CHANGE_EPOCH, table
+        assert all(r["updated_at"] >= r["created_at"] for r in seed[table].rows), table
 
 
 def test_payment_methods_never_retire_a_default(seed):
