@@ -1333,22 +1333,27 @@ def test_every_tdk_and_xp_call_runs_on_the_run_s_own_profile():
 
 def test_the_default_cloud_connectors_follow_the_tabsdata_version(resource_folder):
     """Before 2.4.0, which has no AWS Glue connector, a script's default suites
-    name every cloud-connectors suite but awsglue; from 2.4.0 the dir itself --
-    the same answer in both families, and the three scripts with the dir in
-    their default ask for it."""
+    name every cloud-connectors suite but awsglue and the Redshift ones; before
+    2.5.0, which has no Redshift connector, every one but the Redshift ones; from
+    2.5.0 the dir itself -- the same answer in both families, and the three
+    scripts with the dir in their default ask for it."""
     import shutil
     import subprocess
 
     root = smoke.scripts_dir()
-    # Spelled out, not read from the suites dir: the list is closed -- a suite
-    # added since awsglue is for a newer tabsdata too.
+    # Spelled out, not read from the suites dir: each list is closed -- a suite
+    # added since is for a newer tabsdata too.
     before_glue = ("az", "bigquery", "databricks", "gcs", "s3", "snowflake")
     older = ",".join(f"cloud-connectors/{s}" for s in before_glue)
+    before_redshift = ("awsglue", *before_glue)
+    glue = ",".join(f"cloud-connectors/{s}" for s in before_redshift)
     pwsh = shutil.which("pwsh")
     for version, expected in (
         ("2.2.1", older),
         ("2.3.9", older),
-        ("2.4.0", "cloud-connectors"),
+        ("2.4.0", glue),
+        ("2.4.3", glue),
+        ("2.5.0", "cloud-connectors"),
         ("2.10.0", "cloud-connectors"),
         ("3.0.0", "cloud-connectors"),
     ):

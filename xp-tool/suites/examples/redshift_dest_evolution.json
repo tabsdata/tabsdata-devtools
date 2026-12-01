@@ -1,0 +1,89 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "EXAMPLE · Redshift destination / SCHEMA EVOLUTION — what happens when the frame no longer matches the table. A target is created from a NARROW frame (sku, name) and then appended to with a WIDER one (sku, name, price, category), twice: with evolution ALLOWED (schema_evolution=\"update\", which has the connector ALTER the target before the load, adding the columns as nullable (Redshift alters no type but a VARCHAR's length, so a wider type is taken only when its values fit)) the new columns are added and the earlier rows read back NULL there; with it REFUSED (\"strict\") the write would fail, so write_wider_conformed CONFORMS the frame with a .select() — the real answer at a strict boundary, and what keeps this suite green (delete the select and re-run to see the refusal). Every table destination takes the same two values, \"strict\" (the default) and \"update\", which adds a column and widens a type; on Redshift too the default is \"strict\" — every sink here spells the value out all the same. Evolution only grows a table: a dropped, renamed or narrowed column is a migration, not evolution. The schema-evolution suites hold every table destination to the whole policy. v1 uses `replace` so the example is repeatable and v2 uses `append` so there is something to evolve; ordering comes from TWO supporting publishers with the narrow trigger declared `detached: false` as a GATE. One function per file under functions/redshift_dest_evolution/. Run: `tdd xp one-shot --suite examples/redshift_dest_evolution --keep`."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        },
+        {
+          "name": "${xp:name(out)}",
+          "system": "redshiftprovisioned"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "gen",
+        "type": "datagen_in",
+        "group": "sources",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "warehouse",
+        "type": "redshift_bulk_out_provisioned",
+        "group": "destinations",
+        "connection_template": "connection-file:connections/redshift_bulk_out_provisioned.yaml",
+        "domains": {
+          "D0": "${xp:name(out)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "gen",
+        "functionpath": "functions/redshift_dest_evolution/supporting_generate_narrow.py::generate_narrow"
+      },
+      {
+        "collection": "gen",
+        "functionpath": "functions/redshift_dest_evolution/supporting_generate_wide.py::generate_wide"
+      },
+      {
+        "collection": "warehouse",
+        "functionpath": "functions/redshift_dest_evolution/write_narrow_first.py::write_narrow_first"
+      },
+      {
+        "collection": "warehouse",
+        "functionpath": "functions/redshift_dest_evolution/write_wider_evolving.py::write_wider_evolving"
+      },
+      {
+        "collection": "warehouse",
+        "functionpath": "functions/redshift_dest_evolution/write_narrow_locked.py::write_narrow_locked"
+      },
+      {
+        "collection": "warehouse",
+        "functionpath": "functions/redshift_dest_evolution/write_wider_conformed.py::write_wider_conformed"
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "gen",
+        "function": "generate_narrow",
+        "detached": false
+      },
+      {
+        "collection": "gen",
+        "function": "generate_wide",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  }
+]

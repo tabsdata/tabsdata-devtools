@@ -656,12 +656,16 @@ function common_resolve_uv_index {
 }
 
 # common_cloud_connectors TD_VERSION -- the cloud-connectors selectors a script's
-# DEFAULT suites take for that tabsdata: the dir, or before 2.4.0, which has no
-# AWS Glue connector, the suites it held before awsglue (see _common.sh).
+# DEFAULT suites take for that tabsdata: the dir, or before 2.5.0, which has no
+# Redshift connector, the suites it held before the Redshift ones, and before
+# 2.4.0, which has no AWS Glue connector, those before awsglue (see _common.sh).
 function common_cloud_connectors {
     param([string]$Version)
     if ($Version -match '^(1\.|2\.0\.|2\.1\.|2\.2\.|2\.3\.)') {
         return 'cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake'
+    }
+    if ($Version -match '^2\.4\.') {
+        return 'cloud-connectors/awsglue,cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake'
     }
     'cloud-connectors'
 }

@@ -23,7 +23,10 @@ The connection is the domain's own, from ``tdd domain info --format json`` --
 the event stream's ``ok`` event carries the descriptor. A SQL system is reached
 through SQLAlchemy over the descriptor's credential-bearing URI, with the driver
 the step's ``reqs`` provide; a warehouse through its own client, and AWS Glue
-through the pyiceberg catalog the descriptor defines. Each is imported only for
+through the pyiceberg catalog the descriptor defines. Redshift is read as the
+system's administrator, whose credentials the descriptor carries: on a
+serverless workgroup the tables belong to the database user the access key maps
+to (``IAM:<name>``), which the domain's own user can neither read nor drop. Each is imported only for
 the lane asked for.
 """
 
@@ -241,11 +244,49 @@ class GlueDb(Db):
         raise NotImplementedError("the awsglue lane runs no SQL: its writes create the tables")
 
 
+class RedshiftDb(Db):
+    """The domain's database, as the system's administrator. The connector
+    lower-cases every name, so the tables are ``evo_...`` in the connection's
+    schema; it creates them, 32-bit columns as INTEGER."""
+
+    def __init__(self, meta):
+        import psycopg2
+
+        self.conn = psycopg2.connect(
+            host=meta["HOST"],
+            port=int(meta["PORT"]),
+            dbname=meta["DATABASE"],
+            user=meta["SYS_ADMIN_USER"],
+            password=meta["SYS_ADMIN_PASSWORD"],
+            sslmode="require",
+            connect_timeout=30,
+        )
+        self.conn.autocommit = True
+        self.schema = meta.get("SCHEMA") or "public"
+
+    def read(self, table):
+        with self.conn.cursor() as cursor:
+            cursor.execute(f'SELECT * FROM "{self.schema}"."{table}"')
+            return [column[0] for column in cursor.description], cursor.fetchall()
+
+    def drop(self, table):
+        self.execute(f'DROP TABLE IF EXISTS "{self.schema}"."{table}"')
+
+    def execute(self, sql):
+        with self.conn.cursor() as cursor:
+            cursor.execute(sql)
+
+    def close(self):
+        self.conn.close()
+
+
 WAREHOUSES = {
     "bigquery": BigQueryDb,
     "snowflake": SnowflakeDb,
     "databricks": DatabricksDb,
     "awsglue": GlueDb,
+    "redshiftprovisioned": RedshiftDb,
+    "redshiftserverless": RedshiftDb,
 }
 
 
@@ -301,7 +342,7 @@ def _say(state: plan.State) -> str:
 def check_tables(lane: str, db: Db, phase: int) -> list[str]:
     problems = []
     for c, table in plan.tables(lane):
-        accepted = (c.seeded,) if phase == 1 else c.final
+        accepted = (c.seeded,) if phase == 1 else plan.final(lane, c)
         try:
             columns, rows = db.read(table)
         except Exception as e:  # the client's own: no table, no access, ...
@@ -345,15 +386,15 @@ def check_runs(lane: str, proj: str, coll: str) -> list[str]:
     one failed with the refusal."""
     problems = []
     for c, table in plan.tables(lane):
-        if not plan.may_fail(c):
+        if not plan.may_fail(lane, c):
             continue
         fn = plan.subscriber(c, 2)
         found = workers(proj, coll, fn)
         if not found or not all(w.get("final") for w in found):
             problems.append(f"{fn} ({c.what}): did not run to the end -- {_status(found) or 'no worker'}")
-        elif c.refused and not any(is_status(w, FAILED) for w in found):
+        elif plan.refused(lane, c) and not any(is_status(w, FAILED) for w in found):
             problems.append(f"{fn} ({c.what}): was not refused -- {_status(found)}")
-        elif c.refused:
+        elif plan.refused(lane, c):
             logs = worker_logs(found)
             if not any(plan.REFUSAL_CODE in log or plan.REFUSAL_TEXT in log for log in logs):
                 problems.append(
@@ -394,7 +435,7 @@ def trigger(lane: str, publisher: str, proj: str, source: str, coll: str) -> int
             problems.append(f"{fn}: did not run to the end -- {_status(found) or 'no worker'}")
         elif any(is_status(w, FAILED) for w in found):
             failed += 1
-            if not plan.may_fail(c):
+            if not plan.may_fail(lane, c):
                 problems.append(f"{fn} ({c.what}): failed -- {_status(found)}")
     if problems or not fed:
         print(f"trigger {publisher}:", file=sys.stderr)

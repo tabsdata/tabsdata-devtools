@@ -156,8 +156,11 @@ def cmd_list_systems(args) -> tuple[str, dict]:
     ]
     missing = [r["name"] for r in rows if not r["present"]]
     width = max([len(r["name"]) for r in rows] + [6])
+    # As wide as the longest type, so one as long as `redshiftprovisioned` does
+    # not run into its status.
+    kind = max([len(r["type"] or "-") for r in rows] + [10])
     lines = [
-        f"  {r['name']:<{width}}  {(r['type'] or '-'):<12}"
+        f"  {r['name']:<{width}}  {(r['type'] or '-'):<{kind}}  "
         f"{'ok     ' if r['present'] else 'MISSING'}  {', '.join(r['suites'])}"
         for r in rows
     ]

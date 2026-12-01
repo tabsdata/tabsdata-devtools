@@ -287,11 +287,12 @@ passes `--<system>-key KEY`, which `common_display` masks. The cluster scripts n
 option: they fill the `${{secret:<system>-key?}}` placeholder in `aiagent.yaml`.
 
 **The default suites follow `--td-version`** for `cloud-connectors`, in smoke-km, smoke-eks and
-smoke-gke (`common_cloud_connectors`, both families): the whole dir from 2.4.0, and before it
-the six suites the dir held before `awsglue` -- az, bigquery, databricks, gcs, s3, snowflake --
-by name, one stage each. The AWS Glue connector came with 2.4.0, so an older tabsdata cannot
-register that suite's functions, and the dir run as one selector would hold a failed lane in every
-such run. The list is closed: a suite added to the dir since is for a newer tabsdata too. Only
+smoke-gke (`common_cloud_connectors`, both families): the whole dir from 2.5.0; on 2.4 the seven
+suites it held before the Redshift ones (the six below and awsglue); before 2.4.0 the six it held
+before `awsglue` -- az, bigquery, databricks, gcs, s3, snowflake -- by name, one stage each. The
+AWS Glue connector came with 2.4.0 and the Redshift one with 2.5.0, so an older tabsdata cannot
+register those suites' functions, and the dir run as one selector would hold a failed lane in every
+such run. Each list is closed: a suite added to the dir since is for a newer tabsdata too. Only
 the default is touched; a `--xp-suites` the user gives runs as given, `ALL` included. smoke-aks
 runs `cloud-connectors/az` alone and needs nothing. Rejected: asking the installed tabsdata for
 the connector, which only answers after the install stage, when the stages have been announced

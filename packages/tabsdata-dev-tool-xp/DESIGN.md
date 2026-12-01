@@ -26,14 +26,27 @@ times the phases, `--dry-run` prints the commands.
   the smoke scripts and the shell package's assets.
 - tabsdata-xp's `connectors` dir is split here into `container-connectors` (docker/local
   systems) and `cloud-connectors` (lanes needing a cloud store or warehouse: awsglue, az,
-  bigquery, databricks, gcs, s3, snowflake). The awsglue lane writes Iceberg tables into its
+  bigquery, databricks, gcs, redshiftprovisioned, redshiftserverless, s3, snowflake). The awsglue lane writes Iceberg tables into its
   domain's Glue database -- append, replace, a function returning None, two tables from one
   function, a column added by `schema_evolution="update"` -- and, the connector only
   writing and tabsdata having no Glue source, `scripts/verify_awsglue.py` reads them back
   with pyiceberg over the domain descriptor's `CATALOG_DEFINITION` after each of three
   phases: the triggers, a second `caps_rows` (appended tables hold the rows twice, the
   replaced one once), `caps_evo_v2`. Its trigger steps pass `--wait`: the connector came
-  with tdk 2.4, whose `fn trigger` in a machine run waits only when told to. The bigquery, databricks and snowflake lanes also drive
+  with tdk 2.4, whose `fn trigger` in a machine run waits only when told to. **The Redshift
+  connector is one connector on two systems, and its lanes split its settings so each runs
+  once**: `redshiftprovisioned` writes in a transaction (a replace DELETEs), stamps a
+  `watermark_column` and returns None, `redshiftserverless` writes with `transactional=False`
+  (a replace TRUNCATEs) and two tables from one function; `scripts/verify_redshift.py` reads them
+  back, as awsglue's check does, after the triggers and after a second `caps_rows`, and fails on
+  anything left in the domain's staging prefix. Both run the twelve merge batches below, the
+  provisioned lane with `redshift.merge_mode` at `"redshift"` (one MERGE, which does not tell an
+  insert from an update) and the serverless one at `"sql"`: the plan never inserts a key that is
+  there nor updates one that is not, so both must leave its rows. Every Redshift check reads as
+  the system's administrator, whose credentials the domain descriptor carries: on a serverless
+  workgroup the tables belong to `IAM:<name>`, the database user the access key maps to, which
+  the domain's own user can neither read nor drop. The examples split the same way:
+  `redshift_dest_modes` on the workgroup, `redshift_dest_evolution` on the cluster. The bigquery, databricks, redshift and snowflake lanes also drive
   `if_table_exists="merge"` through twelve CDC batches, `functions/_merge_plan.py` -- changes,
   an initial load over stale rows, a truncate, a load then a truncate mid-batch, a load of
   an empty table, and on targets of their own a load and a bare truncate as the first write;
@@ -122,7 +135,7 @@ times the phases, `--dry-run` prints the commands.
   check imports `dataquality/trends/scripts/verify_dq_trends.py` across the tree rather than
   carrying a copy. `schema-evolution` (written by its `gen_suites.py`) holds every table
   destination -- postgres, mysql, mssql, oracle, db2, clickhouse, starrocks, databricks,
-  snowflake, bigquery, awsglue, one lane each -- to the `schema_evolution` policy: the cases of
+  snowflake, bigquery, awsglue, one lane each, and redshift on two -- to the `schema_evolution` policy: the cases of
   tabsdata-os' shared schema policy itests (strict refuses a new column or a wider type,
   yet takes a wider integer whose values fit a 32-bit column, update adds and widens, a column the batch lacks is NULL, a merge keeps it), in
   `functions/_evo_plan.py`, standard library only, so the publishers, the generated
@@ -137,7 +150,10 @@ times the phases, `--dry-run` prints the commands.
   alone because its subscriber never ran is not a refusal. A setup step drops the lane's
   tables first, and creates StarRocks' (it cannot create its target). No monitor stage:
   the refused writes fail their transactions on purpose. BigQuery's and Snowflake's append
-  cases run under both engines, side by side. A directory of its own for now, outside the
+  cases run under both engines, side by side. Redshift's two lanes split the cases
+  (`Destination.only`): strict on the provisioned cluster, update on the serverless workgroup.
+  Redshift alters no type but a VARCHAR's length, so its `update_wider_type` is refused
+  (`Destination.widens`, the case's `widening`) and leaves the table as seeded. A directory of its own for now, outside the
   connector type dirs the smoke runs take. `regressions` holds a suite per server bug that only
   a run shows, each failing on a server without the fix.
   `regressions/subscriber_committed_dependencies_execution` (OS-5796, a subscriber starts only on committed
