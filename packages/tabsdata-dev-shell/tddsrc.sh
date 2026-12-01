@@ -323,8 +323,9 @@ _tdd_apply_defaults() {
     # No file, no work: the common case is not worth a subprocess.
     [ -f "$_tdd_dd" ] || return 1
     _tdd_derr="$(mktemp)"
-    _tdd_dout="$(tdd-exe --defaults "$@" 2>"$_tdd_derr")"
-    if [ $? -ne 0 ]; then
+    # In the condition, not tested after: under the caller's `set -e` a failing
+    # assignment would end the script before the error below is said.
+    if ! _tdd_dout="$(tdd-exe --defaults "$@" 2>"$_tdd_derr")"; then
         _tdd_cmd_reset
         _TDD_CMD="$1"
         _tdd_error "invalid default options for $1 in $_tdd_dd" "$(cat "$_tdd_derr")"
@@ -487,8 +488,10 @@ tdd() {
             ;;
     esac
 
-    _tdd_apply_defaults "$@"
-    _tdd_drc=$?
+    # 1 ("none apply") is no failure: taken as a bare statement, it would end a
+    # caller running under `set -e` on the spot, and without a word.
+    _tdd_drc=0
+    _tdd_apply_defaults "$@" || _tdd_drc=$?
     if [ "$_tdd_drc" -eq 2 ]; then
         unset _tdd_drc
         return 1

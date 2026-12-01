@@ -21,9 +21,10 @@
 #   MFA_CODE   the code, for a run with no terminal to ask on
 #   MFA_SECONDS how long the session lasts (default 14400: 4 hours)
 
-# The tdd function is not written for `set -e` (an internal step returns 1 when
-# no default option applies), so it runs in a subshell without it; its own
-# status still stops the script.
+# The tdd function of a tdd dir installed before it was made safe under `set -e`
+# ends such a script when no default option applies (tdd-source.sh is
+# generated, so only a reinstall brings the fix), so it runs in a subshell
+# without it; its own status still stops the script.
 tdd_() { (set +e; tdd "$@"); }
 
 _session_id="" _session_secret="" _session_token=""
