@@ -3716,3 +3716,79 @@ def test_mysqlcdc_domain_has_a_user_refused_the_global_read_lock():
     assert cdc.delete_domain_sql("d_x")[0] == "DROP USER IF EXISTS 'd_x_nolock'@'%'"
     meta = cdc.domain_meta({"HOST": "h", "PORT": "3306"}, "d_x", "pw")
     assert meta["NO_LOCK_USER"] == "d_x_nolock"
+
+
+def _destroy_with_one_domain(tmp_path, monkeypatch, system):
+    """`system destroy --force` over a db2cdc system with one domain; returns
+    the domain's descriptor path."""
+    import argparse
+
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.common.systems import cli, console, descriptor
+    from tabsdata_dev.common.systems.systems._common.commands import sys_destroy
+
+    console.bind(render.Renderer(constants.SYS_TOOL))
+    monkeypatch.setenv("_TDD_CRYPTO_KEY", "a-test-secret-long-enough")
+    monkeypatch.setenv(constants.ENV_DOMAIN_DIR, str(tmp_path / "domain"))
+    (tmp_path / "domain").mkdir()
+    sys_path = tmp_path / "sys"
+    info = descriptor.write_system(
+        sys_path, "db2cdc", "sys", {"DOCKER_CONTAINER_NAME": "tdd_sys"}
+    )
+    dom_path = tmp_path / "domain" / "dom"
+    descriptor.write_domain(
+        dom_path,
+        "db2cdc",
+        "dom",
+        sys_name="sys",
+        sys_uuid=info.uuid,
+        external_name="D",
+        meta={"DB": "D"},
+    )
+    ctx = cli.Context(
+        tool=constants.SYS_TOOL,
+        verb="destroy",
+        slug="db2cdc",
+        system=system,
+        args=argparse.Namespace(force=True, dry_run=False),
+        name="sys",
+        info=descriptor.load(sys_path),
+        path=sys_path,
+        store_dir=tmp_path,
+    )
+    assert sys_destroy.run(ctx) == 0
+    assert not sys_path.exists()
+    return dom_path
+
+
+def test_system_destroy_drops_a_container_systems_domains_without_teardown(
+    tmp_path, monkeypatch
+):
+    """The container goes, and its domains with it: tearing each one down first
+    is work on a database about to be deleted (minutes per db2cdc domain)."""
+    system = systems.get("db2cdc")
+    torn_down, removed = [], []
+    monkeypatch.setattr(
+        type(system), "destroy_domain", lambda self, meta: torn_down.append(meta)
+    )
+    monkeypatch.setattr(
+        type(system), "destroy_system", lambda self, meta: removed.append(meta)
+    )
+    dom_path = _destroy_with_one_domain(tmp_path, monkeypatch, system)
+    assert not dom_path.exists()
+    assert torn_down == [] and len(removed) == 1
+
+
+def test_system_destroy_tears_down_the_domains_of_a_system_that_stays(
+    tmp_path, monkeypatch
+):
+    system = systems.get("db2cdc")
+    torn_down = []
+    monkeypatch.setattr(type(system), "domains_die_with_system", False)
+    monkeypatch.setattr(
+        type(system), "destroy_domain", lambda self, meta: torn_down.append(meta)
+    )
+    monkeypatch.setattr(type(system), "destroy_system", lambda self, meta: None)
+    dom_path = _destroy_with_one_domain(tmp_path, monkeypatch, system)
+    assert not dom_path.exists()
+    assert [meta["DB"] for meta in torn_down] == ["D"]

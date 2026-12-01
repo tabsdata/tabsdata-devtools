@@ -108,6 +108,10 @@ connection details kept as encrypted descriptors.
   teardown run whether or not its setup created everything, where an entry the store lacks is
   already destroyed: a warning, left out of the batch, not a failure. Parallel
   creates cannot compete for ports: every type owns a fixed slot, and `--ports` pins them.
+- **`destroy --force` over a container system does not tear its domains down**: they live in
+  the container being removed, so only their descriptors go (`domains_die_with_system`).
+  Tearing down first was minutes per db2cdc domain, spent on a database about to be deleted.
+  A tunnelled system and one that outlives the command still get the per-domain teardown.
 - **`ALL` is every type that may be made without naming it** (`systems.slugs_for_all()`), for
   `create` and `fetch-bin` alike: a type in the registry's `NOT_IN_ALL` is left out, because
   creating it costs what nobody should pay by accident -- `llamacpp` downloads a model of several
