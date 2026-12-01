@@ -2,6 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
+import argparse
 import json
 import pathlib
 import re
@@ -793,6 +794,33 @@ def test_scratch_root_is_honoured_only_from_a_parent_xp(monkeypatch, tmp_path, c
     assert dest == stale / "lane"
     assert capsys.readouterr().err == ""
     state.run.scratch = None
+
+
+def test_list_systems_keeps_a_long_type_apart_from_its_status(xp_root, monkeypatch, capsys):
+    """A type as long as `redshiftprovisioned` used to run into `ok`."""
+    from tabsdata_dev.tool.xp import project
+
+    long_type = "redshiftprovisioned"
+    monkeypatch.setattr(project, "_store_systems", lambda: _AllPresent(long_type))
+    text, _ = project.cmd_list_systems(
+        argparse.Namespace(suite="demo/one", suites_dir=str(xp_root / "suites"))
+    )
+    rows = text.splitlines()[1:]
+    assert rows and all(f"{long_type}  ok" in row for row in rows), text
+
+
+class _AllPresent(dict):
+    """A system store holding every name asked for, all of one type."""
+
+    def __init__(self, kind: str):
+        super().__init__()
+        self.kind = kind
+
+    def __contains__(self, name) -> bool:
+        return True
+
+    def get(self, name, default=None):
+        return self.kind
 
 
 def test_list_systems_reports_each_required_system_and_fails_on_a_missing_one(

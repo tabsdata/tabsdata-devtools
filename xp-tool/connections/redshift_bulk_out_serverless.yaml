@@ -1,0 +1,45 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# Connection template for: redshift-bulk-out (dest) -- a serverless workgroup
+# Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').
+# A '$secret:' value is resolved on the client when the source/destination is created or updated with this connection.
+#
+# Every value is the redshiftserverless domain's own (D0): its database and the
+# staging prefix the domain keeps under the system's bucket, which destroying the
+# domain clears. The login is IAM: the driver asks the workgroup for temporary
+# credentials with the access key, and Redshift maps the key's IAM user to the
+# database user IAM:<name>, which the domain granted its database to. The host
+# (*.redshift-serverless.amazonaws.com) is what tells the connector it is
+# serverless, so cluster_identifier and db_user are left out.
+kind: connectionDef
+apiVersion: '1.0'
+type: tabsdatak.conn.redshift:RedshiftDestConn
+spec:
+
+  host: '$secret:D0__HOST'
+  port: '$secret:D0__PORT'
+  database: '$secret:D0__DATABASE'
+  credentials:
+    kind: awsAccessSecretKeyCredentials
+    apiVersion: '1.0'
+    type: tabsdatak.conn.common.types:AwsAccessSecretKey
+    spec:
+      access_key_id: '$secret:D0__ACCESS_KEY'
+      secret_access_key: '$secret:D0__SECRET_KEY'
+  staging:
+    kind: redshiftS3Location
+    apiVersion: '1.0'
+    type: tabsdatak.conn.redshift:S3Location
+    spec:
+      bucket: '$secret:D0__BUCKET'
+      region: '$secret:D0__REGION'
+      # The descriptor's STAGING_PATH has no leading '/', which base_path needs.
+      base_path: '/${D0__STAGING_PATH}'
+  copy_role: '$secret:D0__COPY_ROLE_ARN'
+  schema: '$secret:D0__SCHEMA'
+  # entity_whitelist  (optional, default: none) -- a list
+  # entity_whitelist: []
+  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
+  # conn_cfg: {}

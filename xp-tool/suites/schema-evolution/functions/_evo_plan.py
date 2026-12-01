@@ -112,6 +112,9 @@ class Case(NamedTuple):
     final: tuple[State, ...]
     #: Whether the phase-2 write must be refused (with REFUSAL_CODE).
     refused: bool = False
+    #: Whether ``final`` needs a column widened to a wider type: on a database
+    #: that widens none (``Destination.widens``) the write is refused instead.
+    widening: bool = False
 
 
 _SEEDED = State((ID, NAME, SCORE), ((1, "one", 10),))
@@ -197,6 +200,7 @@ CASES: tuple[Case, ...] = (
         Write("evo_wide", APPEND, UPDATE),
         _SEEDED,
         (_WIDENED,),
+        widening=True,
     ),
     Case(
         "merge_strict_missing_column",
@@ -257,6 +261,14 @@ class Destination(NamedTuple):
     #: the narrow tables with DDL and their seeds append into them, as the
     #: tabsdata-os widening itests do; otherwise "wider" would compare equals.
     narrow_ddl: bool = False
+    #: Whether ``update`` widens a column's type. Redshift alters only a
+    #: VARCHAR's length, so it refuses a wider integer that does not fit
+    #: (``SQL_COMMON_10``) under either setting.
+    widens: bool = True
+    #: The cases the lane runs, by name; None: every case it can (``merge``).
+    #: Two systems of one connector split the cases between them, so each runs
+    #: once.
+    only: tuple[str, ...] | None = None
 
 
 #: lane -> what the destination does. The lane name is the system's family name
@@ -275,6 +287,19 @@ DESTINATIONS: dict[str, Destination] = {
     # Iceberg tables: a created one keeps a 32-bit column 32-bit, and there is no
     # merge.
     "awsglue": Destination(),
+    # One connector on two systems, the cases split between them: strict on the
+    # provisioned cluster, update on the serverless workgroup. A created table
+    # keeps a 32-bit column INTEGER, and no engine is named: the connector always
+    # evolves the table itself and refuses one.
+    "redshiftprovisioned": Destination(merge=True, widens=False, only=(
+        "created_exact", "strict_new_column", "strict_missing_column",
+        "strict_wider_type", "strict_fitting_type",
+        "merge_strict_missing_column", "merge_strict_new_column",
+    )),
+    "redshiftserverless": Destination(merge=True, widens=False, only=(
+        "update_new_column", "update_missing_column", "update_wider_type",
+        "merge_update_missing_column", "merge_update_new_column",
+    )),
 }
 
 
@@ -287,7 +312,7 @@ def engine(lane: str, w: Write) -> str | None:
 
 def tables(lane: str) -> list[tuple[Case, str]]:
     """Every (case, table) of a lane."""
-    return [(c, table(c)) for c in cases(DESTINATIONS[lane].merge)]
+    return [(c, table(c)) for c in cases(lane)]
 
 
 def case(name: str) -> Case:
@@ -297,10 +322,25 @@ def case(name: str) -> Case:
     raise KeyError(name)
 
 
-def cases(merge: bool) -> tuple[Case, ...]:
-    """The cases a destination runs: every append case, and the merge cases when
-    it merges."""
-    return tuple(c for c in CASES if merge or not c.merge)
+def cases(lane: str) -> tuple[Case, ...]:
+    """The cases a lane runs: every append case, and the merge cases when its
+    destination merges -- or the ones it names."""
+    d = DESTINATIONS[lane]
+    return tuple(
+        c for c in CASES
+        if (d.merge or not c.merge) and (d.only is None or c.name in d.only)
+    )
+
+
+def refused(lane: str, c: Case) -> bool:
+    """Whether the case's phase-2 write must be refused on the lane."""
+    return c.refused or (c.widening and not DESTINATIONS[lane].widens)
+
+
+def final(lane: str, c: Case) -> tuple[State, ...]:
+    """The case's table after phase 2 on the lane: as seeded where a refused
+    widening leaves it."""
+    return (c.seeded,) if c.widening and not DESTINATIONS[lane].widens else c.final
 
 
 def table(c: Case) -> str:
@@ -313,19 +353,19 @@ def subscriber(c: Case, phase: int) -> str:
     return f"{table(c)}_{'seed' if phase == 1 else 'write'}"
 
 
-def may_fail(c: Case) -> bool:
-    """Whether the case's phase-2 write may fail: it must, or the database
-    decides."""
-    return c.refused or len(c.final) > 1
+def may_fail(lane: str, c: Case) -> bool:
+    """Whether the case's phase-2 write may fail on the lane: it must, or the
+    database decides."""
+    return refused(lane, c) or len(final(lane, c)) > 1
 
 
-def publishers(phase: int, merge: bool) -> list[str]:
+def publishers(phase: int, lane: str) -> list[str]:
     """The phase's publishers, in trigger order: the ones whose writes succeed,
     then the ones whose writes may fail -- a failed transaction is never ahead
     of one that has to succeed."""
     writes = [
-        (c.seed if phase == 1 else c.write, phase == 2 and may_fail(c))
-        for c in cases(merge)
+        (c.seed if phase == 1 else c.write, phase == 2 and may_fail(lane, c))
+        for c in cases(lane)
     ]
     out: list[str] = []
     for failing in (False, True):

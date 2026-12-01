@@ -773,14 +773,17 @@ common_fill_pem() {
 }
 
 # common_cloud_connectors TD_VERSION -- print the cloud-connectors selectors a
-# script's DEFAULT suites take for that tabsdata. The dir holds an awsglue suite,
-# and the AWS Glue connector came with 2.4.0: an older tabsdata cannot register
-# that suite's functions, so it gets the suites the dir held before it, by name --
-# a closed list, a suite added since being for a newer tabsdata too. One stage
-# each then, where the dir is one. A --xp-suites the user gives is run as given.
+# script's DEFAULT suites take for that tabsdata. The dir holds suites of
+# connectors newer than some tabsdata: AWS Glue came with 2.4.0 and Redshift with
+# 2.5.0, and a tabsdata without the connector cannot register a suite's
+# functions. So an older one gets the suites the dir held before the next
+# connector, by name -- each a closed list, a suite added since being for a newer
+# tabsdata too. One stage each then, where the dir is one. A --xp-suites the user
+# gives is run as given.
 common_cloud_connectors() {
     case "$1" in
         1.* | 2.0.* | 2.1.* | 2.2.* | 2.3.*) printf '%s' "cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake" ;;
+        2.4.*) printf '%s' "cloud-connectors/awsglue,cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake" ;;
         *) printf '%s' "cloud-connectors" ;;
     esac
 }

@@ -108,10 +108,10 @@ schema registry and its wire format), live with the other Kafka suites in
 | `<c>_dest_formats` | the four writer formats and the CSV writer options; `None` (no file) versus an empty frame (a file without rows). `localfile`, `s3`, `gcs`, `az` |
 | `<c>_dest_tokens` | `${TRX_ID}` / `${EXEC_PLAN_ID}` / `${EXEC_PLAN_TS}`: one file per run instead of overwriting one |
 | `<c>_dest_modes` | `append` vs `replace` (neither is an upsert), multi-table writes, `transactional`, when types are decided. `postgres`, `mysql`, `mssql`, `oracle`, `db2` |
-| `<w>_dest_modes` | the same shape plus the staging hop a bulk loader adds. `snowflake`, `databricks`, `clickhouse`, `bigquery` |
+| `<w>_dest_modes` | the same shape plus the staging hop a bulk loader adds. `snowflake`, `databricks`, `clickhouse`, `bigquery`, `redshift` (on a serverless workgroup) |
 | `starrocks_dest_modes` | the destination that CANNOT create its target, so its targets are seeded tables and its Primary Key model decides which mode goes where |
 | `mongodb_dest_modes` | the destination that writes DOCUMENTS: `collections_with_ids`, `if_collection_exists`, and the only idempotent upsert sink in the set |
-| `<w>_dest_evolution` | schema evolution — and that the values *and the defaults* differ per connector. `databricks`, `bigquery`, `clickhouse` |
+| `<w>_dest_evolution` | schema evolution — and that the values *and the defaults* differ per connector. `databricks`, `bigquery`, `clickhouse`, `redshift` (on a provisioned cluster) |
 
 ### Features
 
@@ -178,16 +178,16 @@ example onto another connector.
 | `trigger_by=TablesTrigger/AllTablesTrigger` | `@transformer` and `@subscriber` |
 | `tables` + `if_table_exists` | every SQL and warehouse destination — except `mongodb`, which takes `collections_with_ids` + `if_collection_exists` |
 | an upsert | `mongodb` alone (`update_existing=True`) |
-| `schema_evolution` = `strict` (default) \| `update` | every table destination: `databricks`, `bigquery`, `snowflake`, `clickhouse`, `starrocks`, `postgres`, `mysql`, `mssql`, `oracle`, `db2` |
+| `schema_evolution` = `strict` (default) \| `update` | every table destination: `databricks`, `bigquery`, `snowflake`, `redshift`, `clickhouse`, `starrocks`, `postgres`, `mysql`, `mssql`, `oracle`, `db2` |
 | `<system>.schema_evolution_engine` = `iceberg` (default) \| `native` | `bigquery`, `snowflake` (a merge refuses `native`) |
 | no `schema_evolution` at all | `mongodb`, `druid` -- schemaless |
 | create-on-write | everything except `starrocks` |
-| a staging area on the connection | `snowflake` (stage), `databricks` (volume), `clickhouse` / `starrocks` / `bigquery` (object store) |
+| a staging area on the connection | `snowflake` (stage), `databricks` (volume), `clickhouse` / `starrocks` / `bigquery` / `redshift` (object store) |
 | CDC via a replication slot | `postgrescdc` |
 | CDC via a `server_id` replica | `mysqlcdc` |
 | CDC via ASN CD tables | `db2cdc` |
 | source only, no destination | `kafka`, `salesforce`, every CDC connector |
-| destination only, no source | `snowflake`, `clickhouse`, `starrocks`, `bigquery`, `mongodb`, `druid` — there is no `SnowflakeSrc` to pair with `SnowflakeDest` |
+| destination only, no source | `snowflake`, `redshift`, `clickhouse`, `starrocks`, `bigquery`, `mongodb`, `druid` — there is no `SnowflakeSrc` to pair with `SnowflakeDest` |
 
 `druid` has no example: there is no connection template for it in `connections/`.
 It is shape-identical to `<c>_dest_modes`.

@@ -10,7 +10,8 @@ so `price` and `category` are ADDED to the table, and the two rows written befor
 them read back NULL there.
 
 THE SAME TWO VALUES ON EVERY TABLE DESTINATION — Databricks, BigQuery,
-Snowflake, ClickHouse, StarRocks, PostgreSQL, MySQL, SQL Server, Oracle, Db2:
+Snowflake, Redshift, ClickHouse, StarRocks, PostgreSQL, MySQL, SQL Server,
+Oracle, Db2:
 
     "strict"  (DEFAULT)  refuses a batch with a column the table lacks or a
                          wider type

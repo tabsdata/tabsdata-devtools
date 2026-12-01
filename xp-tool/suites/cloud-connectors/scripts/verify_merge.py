@@ -3,7 +3,7 @@
 #
 """Check a warehouse merge target against the batch just applied to it.
 
-    verify_merge.py --system bigquery|snowflake|databricks --domain DOMAIN --batch BATCH
+    verify_merge.py --system bigquery|snowflake|databricks|redshift --domain DOMAIN --batch BATCH
 
 Reads the batch's target straight from the warehouse -- not through tabsdata,
 which is what is under test -- and fails unless it holds exactly the rows
@@ -22,6 +22,11 @@ field of its ``ok`` event. Each system needs its client, which the step's
 
 Columns are matched without case: Snowflake folds the unquoted names the
 destination created to upper case.
+
+Redshift, provisioned or serverless, is read as the system's administrator,
+whose credentials the descriptor carries: on a serverless workgroup the tables
+belong to the database user the access key maps to (``IAM:<name>``), which the
+domain's own user cannot read.
 """
 
 from __future__ import annotations
@@ -106,7 +111,33 @@ def read_databricks(meta: dict[str, str], target: str) -> tuple[list[str], list[
         return [column[0] for column in cursor.description], [tuple(r) for r in cursor.fetchall()]
 
 
-READERS = {"bigquery": read_bigquery, "snowflake": read_snowflake, "databricks": read_databricks}
+def read_redshift(meta: dict[str, str], target: str) -> tuple[list[str], list[tuple]]:
+    import psycopg2
+
+    conn = psycopg2.connect(
+        host=meta["HOST"],
+        port=int(meta["PORT"]),
+        dbname=meta["DATABASE"],
+        user=meta["SYS_ADMIN_USER"],
+        password=meta["SYS_ADMIN_PASSWORD"],
+        sslmode="require",
+        connect_timeout=30,
+    )
+    try:
+        with conn.cursor() as cursor:
+            # The connector lower-cases every name, the schema the connection's.
+            cursor.execute(f'SELECT * FROM "{meta.get("SCHEMA") or "public"}"."{target}"')
+            return [column[0] for column in cursor.description], cursor.fetchall()
+    finally:
+        conn.close()
+
+
+READERS = {
+    "bigquery": read_bigquery,
+    "snowflake": read_snowflake,
+    "databricks": read_databricks,
+    "redshift": read_redshift,
+}
 
 
 def compare(columns: list[str], rows: list[tuple], expected: plan.State) -> list[str]:

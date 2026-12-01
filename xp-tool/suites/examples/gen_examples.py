@@ -2303,7 +2303,40 @@ WAREHOUSE_DESTS = {
             "    connection's `project` / `dataset`."
         ),
     },
+    # One connector, two systems: the write modes run on the serverless
+    # workgroup and redshift_dest_evolution on the provisioned cluster, so the
+    # examples cover both.
+    "redshift": {
+        "module": "tabsdatak.conn.redshift",
+        "dest": "RedshiftDest",
+        "tpl": "redshift_bulk_out_serverless.yaml",
+        "type": "redshift_bulk_out_serverless",
+        "system": "redshiftserverless",
+        "label": "Redshift",
+        "quote": lambda n: n,
+        "staging": "Redshift ingests from an S3 BUCKET named on the connection, in the   warehouse's own region: the frame is written there as parquet beside a manifest   listing the files, and `COPY` loads the manifest under the IAM role in   `copy_role`. The connection's one access key logs in and stages the files.",
+        "note": (
+            "Redshift lower-cases every name, quoted or not, so `Customers_Append`\n"
+            "    and `customers_append` are one table. The connection works the same on\n"
+            "    a provisioned cluster and a serverless workgroup -- this suite runs on\n"
+            "    a workgroup -- and only a cluster needs `cluster_identifier` and\n"
+            "    `db_user`. Every table of a subscriber is written in ONE transaction\n"
+            "    (`transactional=False` commits each statement instead), so the\n"
+            "    two-table sink below lands both tables or neither."
+        ),
+        "two_tables": (
+            "Two names, two input tables, two returned frames — positional. Each is staged and\n"
+            "loaded in turn, all in ONE transaction: readers see both tables as they were\n"
+            "until both are written, and a failed load leaves both as they were.\n"
+            "`transactional=False` trades that for a commit per statement."
+        ),
+    },
 }
+
+
+TWO_TABLES = """Two names, two input tables, two returned frames — positional. Each is staged and
+loaded in turn, so grouping them here mostly buys you one function to schedule and
+one place to fail, rather than the atomicity a transactional SQL destination gives."""
 
 
 def emit_warehouse_dest_modes(key: str, c: dict) -> tuple[str, dict]:
@@ -2371,9 +2404,7 @@ def write_replace(customers: TableFrameSpec) -> TableFrameSpec:
     w(d / "write_two_tables.py", COPYRIGHT + f'''
 """EXAMPLE — {c["label"]} destination: TWO TABLES from one subscriber.
 
-Two names, two input tables, two returned frames — positional. Each is staged and
-loaded in turn, so grouping them here mostly buys you one function to schedule and
-one place to fail, rather than the atomicity a transactional SQL destination gives.
+{c.get("two_tables", TWO_TABLES)}
 """
 from __future__ import annotations
 
@@ -2862,6 +2893,20 @@ EVOLUTION = {
         "mechanism": "has the connector ALTER the target before the load, adding the columns as Nullable",
         "staging_domain": "s3",
     },
+    # On the provisioned cluster; redshift_dest_modes runs on the serverless
+    # workgroup.
+    "redshift": {
+        "module": "tabsdatak.conn.redshift",
+        "dest": "RedshiftDest",
+        "tpl": "redshift_bulk_out_provisioned.yaml",
+        "type": "redshift_bulk_out_provisioned",
+        "system": "redshiftprovisioned",
+        "label": "Redshift",
+        "quote": lambda n: n,
+        "permissive": "update",
+        "default": "strict",
+        "mechanism": "has the connector ALTER the target before the load, adding the columns as nullable (Redshift alters no type but a VARCHAR's length, so a wider type is taken only when its values fit)",
+    },
 }
 
 
@@ -2873,7 +2918,8 @@ def emit_evolution(key: str, c: dict) -> tuple[str, dict]:
     mech_wrapped = textwrap.fill(c["mechanism"], width=78)
 
     matrix = f'''THE SAME TWO VALUES ON EVERY TABLE DESTINATION — Databricks, BigQuery,
-Snowflake, ClickHouse, StarRocks, PostgreSQL, MySQL, SQL Server, Oracle, Db2:
+Snowflake, Redshift, ClickHouse, StarRocks, PostgreSQL, MySQL, SQL Server,
+Oracle, Db2:
 
     "strict"  (DEFAULT)  refuses a batch with a column the table lacks or a
                          wider type
