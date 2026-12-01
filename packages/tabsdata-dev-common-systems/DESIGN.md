@@ -317,6 +317,57 @@ the system tool's [README](../tabsdata-dev-tool-system/README.md).
   make the domain a source nobody asked for. Rejected: pyiceberg in `deps-systems`, since every
   lifecycle call is plain Glue through boto3, already pinned.
 
+## redshiftprovisioned, redshiftserverless: Amazon Redshift as a destination
+
+Two types over one base (`redshift/backend.py`, `Redshift`: `ManagedHosting` + `SqlDatabase`):
+an endpoint tdd attaches to, administered as a superuser, an S3 staging area and one IAM access
+key. AWS-side setup, with `tdd admin aws`: the system tool's
+[README](../tabsdata-dev-tool-system/README.md).
+
+| Key (system) | Both | provisioned | serverless |
+|---|---|---|---|
+| from `<TYPE>__<KEY>` | `HOST`, `PORT` (5439), `DATABASE` (`dev`), `ADMIN_USER`, **`ADMIN_PASSWORD`**, `REGION`, **`ACCESS_KEY`**, **`SECRET_KEY`**, `BUCKET`, `SYS_PATH`, `COPY_ROLE_ARN` (`default`) | `CLUSTER_ID` | `WORKGROUP` |
+| derived at create | `DEPLOYMENT`, `STAGING_URI`, `STORAGE_OPTIONS`, `LOCATION`, `VERSION` | -- | `IAM_DB_USER` |
+
+A domain descriptor is what a test needs and nothing else: `DEPLOYMENT`, `HOST`, `PORT`,
+`DATABASE`, `SCHEMA` (`public`), the owner's `USER`/`PASSWORD`, `DB_USER` (who the access key
+signs in as), `CLUSTER_ID` or `WORKGROUP`, `REGION`, the key, `BUCKET`, `STAGING_PATH`
+(`<SYS_PATH>/<domain>`), `STAGING_URI`, `STORAGE_OPTIONS`, `COPY_ROLE_ARN`, `VERSION`, a
+`SQLALCHEMY_URI`/`URI` pair, and the `SYS_*` admin trio destroy uses.
+
+- **A domain is a database owned by a user of its name, who owns `public` too**, the schema a
+  test creates and drops tables in. The admin is a superuser because on Redshift only one creates
+  users (`CREATEUSER` *is* superuser); the cluster's or namespace's admin is that user.
+- **How the key becomes a database user is the one difference.** Provisioned:
+  `GetClusterCredentials` names the domain's own user (`AutoCreate` off), so `DB_USER` is
+  `USER`. Serverless: `GetCredentials` names no user -- the key's IAM user is `IAM:<name>`, one
+  for every domain -- so a system create asks the API who it is (`IAM_DB_USER`), and a domain
+  grants it `ALL` on its database (CREATE, TEMP) and on `public`. The first sign-in is what
+  creates that user, so the grants follow one. Destroy drops the database, and its grants with
+  it; the IAM user is the system's and stays. Rejected: an IAM user per domain (the system would
+  need `iam:*`, an admin's power, for every domain create).
+- **A create ends by signing in with the key**, as a test does, and creating, filling, altering
+  and dropping a table and a temporary one. A policy or a grant that does not work fails the
+  create, naming the statement, instead of the first test. A system create checks the key too:
+  `DescribeClusters` (and that the endpoint is `HOST`) or `GetCredentials`.
+- **Names are lower case** (`lowercase_names`, which `domain create` honours): Redshift folds
+  identifiers, and `GetClusterCredentials` takes a lower-case user and database only. At most
+  63 characters: the API takes 64.
+- **psycopg2 directly, not SQLAlchemy**: Redshift speaks the PostgreSQL 8.0 protocol, the
+  postgresql dialect asks a new connection things Redshift does not answer, and nothing here needs
+  more than a cursor. Every connection is `sslmode=require`. `DROP DATABASE ... FORCE` (no `IF
+  EXISTS` there, so it is asked first) ends sessions a test left open.
+- **Round trips are the cost, so a command makes few.** From a laptop in Buenos Aires a connection to
+  eu-west-1 took 1.6 s (TLS and the sign-in) and a statement 0.3 s, against which Redshift's own work
+  is small; a create was 16 s. A backend keeps every connection it opens until the command ends,
+  so the listing `domain create` makes shares the maintenance database's connection with the
+  create (and serves its existence check); the admin's connection into the new database and the
+  key's credentials and sign-in run side by side, as do the listing's database and S3 halves; the
+  key's checks go as one query in one transaction, rolled back; an owner is granted nothing it
+  owns. A create is 8-9 s from there, most of it three connections and a process start.
+- **No models**: a destination, as awsglue is. Nothing listens here, but each type owns a
+  port slot, as every type with domains does.
+
 ## The two backend bases
 
 All eight postgres types hand a new domain's owner the `public` schema of its own database

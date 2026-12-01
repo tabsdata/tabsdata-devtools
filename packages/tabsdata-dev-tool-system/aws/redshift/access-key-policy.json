@@ -1,0 +1,44 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ProvisionedCredentials",
+      "Effect": "Allow",
+      "Action": ["redshift:GetClusterCredentials"],
+      "Resource": [
+        "arn:aws:redshift:@REGION@:@ACCOUNT@:dbuser:@CLUSTER_ID@/*",
+        "arn:aws:redshift:@REGION@:@ACCOUNT@:dbname:@CLUSTER_ID@/*"
+      ]
+    },
+    {
+      "Sid": "NeverTheAdmin",
+      "Effect": "Deny",
+      "Action": ["redshift:GetClusterCredentials"],
+      "Resource": "arn:aws:redshift:@REGION@:@ACCOUNT@:dbuser:@CLUSTER_ID@/@ADMIN_USER@"
+    },
+    {
+      "Sid": "ProvisionedCluster",
+      "Effect": "Allow",
+      "Action": ["redshift:DescribeClusters"],
+      "Resource": "arn:aws:redshift:@REGION@:@ACCOUNT@:cluster:@CLUSTER_ID@"
+    },
+    {
+      "Sid": "ServerlessCredentials",
+      "Effect": "Allow",
+      "Action": ["redshift-serverless:GetCredentials", "redshift-serverless:GetWorkgroup"],
+      "Resource": "@WORKGROUP_ARN@"
+    },
+    {
+      "Sid": "StagingBucket",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::@BUCKET@"
+    },
+    {
+      "Sid": "StagingObjects",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::@BUCKET@/@SYS_PATH@/*"
+    }
+  ]
+}

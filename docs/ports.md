@@ -76,6 +76,8 @@ domains and nothing of theirs listens (`systems.NO_SLOT`).
 | `postgresnativepgvector` | 23400-23499 | native |
 | `awsglue` | 23500-23599 | no ports |
 | `llamacpp` | 23600-23699 | native |
+| `redshiftprovisioned` | 23700-23799 | no ports |
+| `redshiftserverless` | 23800-23899 | no ports |
 
 ## Where in the code
 
