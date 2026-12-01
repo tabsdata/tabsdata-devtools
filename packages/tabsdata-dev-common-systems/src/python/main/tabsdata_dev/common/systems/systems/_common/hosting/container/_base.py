@@ -25,6 +25,12 @@ class ContainerHosting(PortRangeMixin, HostMixin):
     supports_restart: bool = True
     fetches_binaries: bool = True
     advertises_host: bool = True
+    # Everything a domain owns lives inside the container (and its volume), so
+    # removing the system removes its domains: `system destroy --force` drops
+    # their descriptors without tearing each one down first. That teardown is
+    # work on a database about to be deleted, and it can be long -- a db2cdc
+    # domain waits up to five minutes for asncap to take its CAPSTOPs.
+    domains_die_with_system: bool = True
 
     slug: str = ""
     label: str = ""

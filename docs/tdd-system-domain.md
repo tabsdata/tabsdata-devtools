@@ -83,7 +83,8 @@ tdd domain destroy      --domain pg1
 - **Housekeeping**: `tdd domain list`, `tdd domain status --domain ALL`, `tdd system restart --sys ALL` after a docker
   or laptop restart, `tdd system stop --sys ALL` to stop every container and native server and keep them for `restart` (a
   no-op for cloud and credential systems), `tdd system clean-docker --yes` to sweep stray `tdd_*` containers and volumes. `tdd system destroy --sys X`
-  refuses while the system has domains; `--force` destroys them first. On `destroy` a quoted `"PREFIX*"` selects every
+  refuses while the system has domains; `--force` destroys them first (a local container's
+  domains simply go with it, their descriptors removed). On `destroy` a quoted `"PREFIX*"` selects every
   stored system or domain with that prefix: `tdd domain destroy --domain "sm_aks*"` clears a smoke run's domains.
 - **On failure**: every command prints one line and writes the full log to `<temp>/tdd-<tool>-<verb>-*.log`.
 

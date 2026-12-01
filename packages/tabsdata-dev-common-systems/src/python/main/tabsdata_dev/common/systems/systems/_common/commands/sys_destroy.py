@@ -6,7 +6,9 @@
 
 A system with domains is not torn down implicitly: ``destroy`` fails and lists
 them, and ``-f`` destroys those domains first (each from its own self-contained
-descriptor) and then the system.
+descriptor) and then the system. The domains of a container system this command
+removes are not torn down one by one: they go with the container, and only
+their descriptors are removed.
 
 A *connected* system (see ``sys_connect``) is torn down by closing its tunnel:
 the container itself belongs to the far host and is not ours to remove."""
@@ -93,10 +95,21 @@ def run(ctx: cli.Context) -> int:
             f"system '{ctx.name}' has {len(domains)} domain(s) ({names}); "
             f"use --force to destroy them and the system"
         )
+    tunnelled = ssh.is_tunnelled(ctx.info.meta)
+    # A tunnelled system's container stays on the far host, so its domains are
+    # torn down for real; so are those of a system that outlives this command
+    # (cloud, credentials). Only a container removed here takes them with it.
+    with_system = not tunnelled and getattr(
+        ctx.system, "domains_die_with_system", False
+    )
     for info, path in domains:
+        if with_system:
+            path.unlink(missing_ok=True)
+            console.good(f"  - domain '{info.name}' (removed with the system)")
+            continue
         _destroy_domain(info, path, force=ctx.args.force)
         console.good(f"  - domain '{info.name}'")
-    if ssh.is_tunnelled(ctx.info.meta):
+    if tunnelled:
         # The container belongs to the far host; all this machine owns is the
         # tunnel, and closing it is the whole teardown.
         pid = int(ctx.info.meta[ssh.TUNNEL_PID])
