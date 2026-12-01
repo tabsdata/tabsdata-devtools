@@ -89,6 +89,10 @@ def run(ctx: cli.Context) -> int:
         entity = naming.fit_entity_name(
             naming.external_name(domain), sysobj.max_entity_name_length, existing
         )
+    # A system that folds names to lower case (Redshift) is handed the name it
+    # will report back, so the descriptor, its listing and its APIs agree.
+    if getattr(sysobj, "lowercase_names", False):
+        entity = entity.lower()
     password = sysobj.new_domain_password()
     dmeta = sysobj.domain_meta(sys_meta, entity, password)
     dmeta["SYSTEM_KIND"] = sysobj.kind

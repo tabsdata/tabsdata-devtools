@@ -224,3 +224,93 @@ for v in $(aws iam list-policy-versions --policy-arn arn:aws:iam::$ACCOUNT:polic
 aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/$NAME
 aws s3 rb "s3://<bucket>" --force
 ```
+
+## redshiftprovisioned, redshiftserverless: preparing the AWS account
+
+Two Amazon Redshift endpoints in one account, Ireland (`eu-west-1`) by default: a provisioned cluster and a
+serverless workgroup. A tdd domain in either is a database owned by a user of its name (who owns its `public` schema),
+a staging prefix `s3://<bucket>/<sys_path>/<domain>`, and the access key and COPY role every domain hands a test.
+What each descriptor holds: the [design doc](../tabsdata-dev-common-systems/DESIGN.md).
+
+Everything is made by [aws/redshift/redshift-setup.sh](aws/redshift/redshift-setup.sh), every AWS call through
+`tdd admin aws` (as the `adminaws` system: see the [admin tool's README](../tabsdata-dev-tool-admin/README.md)), with
+these files beside it:
+
+| File | What it is |
+|---|---|
+| `access-key-policy.json` | the IAM user's policy: `redshift:GetClusterCredentials` on the cluster's `dbuser`/`dbname` (never the admin's `dbuser`), `redshift:DescribeClusters`, `redshift-serverless:GetCredentials`/`GetWorkgroup` on the workgroup, `s3:ListBucket` on the bucket, `s3:PutObject`/`GetObject`/`DeleteObject` under the staging root |
+| `copy-role-trust.json`, `copy-role-policy.json` | the COPY role: assumed by `redshift` and `redshift-serverless`, lists the bucket and gets its objects under the staging root |
+| `redshiftprovisioned-1p.template.json`, `redshiftserverless-1p.template.json` | the 1Password items (`tdd system 1p-template --type ...`) the script fills in |
+| `redshift-teardown.sh` | removes everything the setup made |
+
+**The bucket, region and key are the `s3` system's** (`FROM_SYS=s3`, the default): read from its descriptor (so the
+crypto key must be set), and the IAM user owning the key looked up -- today `dev-ci@tabsdata.com`, whose `developer`
+group already has S3 full access. The policy is attached to that user; no user, key or bucket is created, and the
+shared bucket's settings are left alone. The staging root is `redshift/`, beside the s3 system's `xp-s3/`, never under
+it: that system's purge would take a prefix there for one of its domains. `FROM_SYS=` (empty) makes a bucket
+(`$NAME-<account>-<region>`, private, `redshift/` expiring after 14 days) and an IAM user `tabsdata-dev-redshift`
+with a new key instead.
+
+It makes, in order: the COPY role; a security group in the default VPC opening 5439 to `ALLOW_CIDR` (default: this
+machine's public IP) and a cluster subnet group over the default VPC's subnets; the cluster, one `ra3.large` node;
+the namespace and workgroup, 4 RPU; the policy, attached to the key's user; the two items. Both endpoints are publicly accessible and use
+the COPY role as their default, so `COPY ... IAM_ROLE default` works as well as the ARN.
+
+**The node type.** DC2 is retired: AWS stopped creating DC2 clusters on 2025-05-15, and DC2 reached its end of life in
+April 2026. `ra3.large` single-node (2 vCPU, 16 GiB) is the smallest node a cluster can be created with;
+`NODE_TYPE=...` picks another.
+
+### Run it
+
+```sh
+tdd admin aws --status                                   # the administrator reaches AWS
+cd packages/tabsdata-dev-tool-system/aws/redshift
+OUT=~/redshift-items ./redshift-setup.sh                 # 10-20 minutes: it waits for both endpoints
+```
+
+Variables, all optional: `FROM_SYS` (`s3`), `REGION` (`FROM_SYS`'s, else `eu-west-1`), `ADMIN_SYS` (`adminaws`),
+`NAME` (`tabsdata-dev-redshift`: the policy, both groups, the cluster, the namespace and the workgroup), `ROLE`
+(`$NAME-copy`), `SYS_PATH` (`redshift`: the provisioned system stages under `redshift/provisioned`, the serverless one
+under `redshift/serverless`), `DB` (`dev`), `ADMIN_USER` (`tdd_admin`), `NODE_TYPE` (`ra3.large`), `BASE_RPU` (`4`),
+`ALLOW_CIDR`, `OUT` (the current directory). It needs bash and jq. It is safe to run again: what exists is kept (and,
+without `FROM_SYS`, a new access key is added: IAM allows two per user). The admin passwords are generated when the cluster and the namespace are created, and
+are in the items that run writes, and nowhere else: a later run leaves `admin_password` blank.
+
+**MFA.** An account whose policy denies what was not signed with MFA (as `EnforceMFA` does) lets a plain access key
+through but not what Redshift does on its behalf: creating a subnet group, a cluster or a workgroup makes EC2 calls
+that carry the MFA flag as false, and they are denied. So when the admin system's user has an MFA device, both scripts
+first ask for a code and run in an `sts get-session-token` session ([redshift-aws.sh](aws/redshift/redshift-aws.sh):
+`MFA=auto|on|off`, `MFA_SERIAL`, `MFA_CODE`, `MFA_SECONDS`). The device must be the admin user's own: AWS takes a code
+only from the device of the user whose key asks.
+
+The serverless database user is `IAM:<the key's user>` (`IAM:dev-ci@tabsdata.com` with the s3 key), made by Redshift
+at the key's first sign-in; a domain create grants it its database and schema.
+
+### Create the systems
+
+```sh
+tdd _1p push --vault 1p:dev_xp --entry ~/redshift-items/redshiftprovisioned-1p.json
+tdd _1p push --vault 1p:dev_xp --entry ~/redshift-items/redshiftserverless-1p.json
+rm -r ~/redshift-items
+tdd env set --crypto --secrets            # exports REDSHIFTPROVISIONED__*, REDSHIFTSERVERLESS__*
+tdd system create --type redshiftprovisioned,redshiftserverless
+tdd domain create --sys redshiftserverless --domain rs1
+tdd domain info --domain rs1              # HOST, DATABASE, SCHEMA, DB_USER, WORKGROUP, STAGING_URI, COPY_ROLE_ARN, ...
+tdd domain destroy --domain rs1           # drops the database, its owner and the staging prefix
+```
+
+A system create checks the admin reaches the endpoint and the key reaches the bucket and the cluster or workgroup; a
+domain create signs in with the key and creates, alters and drops a table, so a policy that does not work fails there.
+A new access key can take a few seconds to be accepted: if the first create says the key is denied, run it again.
+
+### Tear it down
+
+```sh
+tdd system purge --sys redshiftprovisioned,redshiftserverless --external-prefix '' --force
+tdd system destroy --sys redshiftprovisioned,redshiftserverless
+packages/tabsdata-dev-tool-system/aws/redshift/redshift-teardown.sh
+```
+
+A cluster bills by the hour while it exists. To stop paying without deleting it, pause it:
+`tdd admin aws --region eu-west-1 redshift pause-cluster --cluster-identifier tabsdata-dev-redshift` (and
+`resume-cluster`). A workgroup bills only for the RPU-seconds it computes, plus storage.

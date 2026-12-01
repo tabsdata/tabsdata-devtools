@@ -135,8 +135,10 @@ def test_an_archive_without_the_server_leaves_no_tree(tmp_path):
 # ---- the descriptor and the command line ------------------------------------
 
 
-def test_the_type_is_registered_out_of_all_and_owns_the_last_slot():
-    assert systems.slot_order()[-1] == SLUG
+def test_the_type_is_registered_out_of_all_and_owns_its_slot():
+    # appended after awsglue; the types after it keep every slot before theirs
+    order = systems.slot_order()
+    assert order[order.index("awsglue") + 1] == SLUG
     assert SLUG in systems.all_slugs() and SLUG not in systems.slugs_for_all()
     backend = systems.get(SLUG)
     assert (backend.hosting, backend.nature) == ("native", "ai_provider")

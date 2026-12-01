@@ -67,6 +67,8 @@ _SLUGS: dict[str, tuple[str, str]] = {
     "adminsnowflake": ("adminsnowflake", "AdminSnowflake"),
     "awsglue": ("awsglue", "AwsGlue"),
     "llamacpp": ("llamacpp", "Llamacpp"),
+    "redshiftprovisioned": ("redshiftprovisioned", "RedshiftProvisioned"),
+    "redshiftserverless": ("redshiftserverless", "RedshiftServerless"),
 }
 
 

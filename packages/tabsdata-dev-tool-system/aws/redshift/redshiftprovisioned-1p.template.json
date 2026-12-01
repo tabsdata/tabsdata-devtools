@@ -1,0 +1,84 @@
+{
+  "title": "REDSHIFTPROVISIONED",
+  "category": "API_CREDENTIAL",
+  "fields": [
+    {
+      "id": "host",
+      "label": "host",
+      "type": "STRING",
+      "value": "@PROVISIONED_HOST@"
+    },
+    {
+      "id": "port",
+      "label": "port",
+      "type": "STRING",
+      "value": "5439"
+    },
+    {
+      "id": "database",
+      "label": "database",
+      "type": "STRING",
+      "value": "@DB@"
+    },
+    {
+      "id": "admin_user",
+      "label": "admin_user",
+      "type": "STRING",
+      "value": "@ADMIN_USER@"
+    },
+    {
+      "id": "admin_password",
+      "label": "admin_password",
+      "type": "CONCEALED",
+      "value": "@PROVISIONED_ADMIN_PASSWORD@"
+    },
+    {
+      "id": "cluster_id",
+      "label": "cluster_id",
+      "type": "STRING",
+      "value": "@CLUSTER_ID@"
+    },
+    {
+      "id": "region",
+      "label": "region",
+      "type": "STRING",
+      "value": "@REGION@"
+    },
+    {
+      "id": "access_key",
+      "label": "access_key",
+      "type": "CONCEALED",
+      "value": "@ACCESS_KEY@"
+    },
+    {
+      "id": "secret_key",
+      "label": "secret_key",
+      "type": "CONCEALED",
+      "value": "@SECRET_KEY@"
+    },
+    {
+      "id": "bucket",
+      "label": "bucket",
+      "type": "STRING",
+      "value": "@BUCKET@"
+    },
+    {
+      "id": "sys_path",
+      "label": "sys_path",
+      "type": "STRING",
+      "value": "@SYS_PATH@/provisioned"
+    },
+    {
+      "id": "copy_role_arn",
+      "label": "copy_role_arn",
+      "type": "STRING",
+      "value": "@ROLE_ARN@"
+    },
+    {
+      "id": "expires",
+      "label": "expires",
+      "type": "DATE",
+      "value": "2099-12-31"
+    }
+  ]
+}

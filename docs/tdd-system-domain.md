@@ -16,7 +16,9 @@ starts from these two.
   mssqlserver, oracle, db2, starrocks, clickhouse, the three `*cdc` variants, mongodb, redpanda, redpandasasl, druid,
   and the local twins of the object stores: s3local, served by RustFS, azurebloblocal, served by Azurite, and
   gcslocal, served by cloudburrow, built here from a pinned commit plus our patch).
-  20 are remote: managed Postgres (aws, gcp, az), warehouses (snowflake, databricks, bigquery), object stores (s3, gcs,
+  22 are remote: managed Postgres (aws, gcp, az), warehouses (snowflake, databricks, bigquery, and Amazon Redshift as
+  redshiftprovisioned and redshiftserverless, where a domain is a database, its owner and an S3 staging prefix; AWS
+  setup in the system tool's [README](../packages/tabsdata-dev-tool-system/README.md)), object stores (s3, gcs,
   azureblob, plus a local `fs`), a lakehouse catalog (awsglue: an S3 bucket and its region's Glue catalog, where a
   domain is a Glue database; AWS setup in the system tool's [README](../packages/tabsdata-dev-tool-system/README.md)),
   credential-only services (anthropic, openai, typesafe, salesforce, dev) and the cloud admin accounts (adminaws,
@@ -156,7 +158,7 @@ only · **-** = not supported. Systems with identical support share a column.
 commands: modify-data appends a fresh batch of the model's rows (no `--ops`; bronze's next inserts instead),
 create takes `--registry` and `--message-format`, create-model `--up-to-partitions`, create-data `--entity` and
 `--schema-changes`. ⁴ a datasource fills on ingestion, so there is no create-data. ⁵ size 1
-only. Not listed: mongodb, bigquery, awsglue, anthropic, openai, typesafe, dev, llamacpp and the four admin types take no models.
+only. Not listed: mongodb, bigquery, awsglue, redshiftprovisioned, redshiftserverless, anthropic, openai, typesafe, dev, llamacpp and the four admin types take no models.
 
 SQL systems take a model when they have DDL for it, which is why clickhouse and starrocks stop at world and mssqlserver,
 oracle, snowflake and databricks skip employeescdc, and why no SQL system takes revops, a model made for files. Object
