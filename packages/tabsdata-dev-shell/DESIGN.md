@@ -62,6 +62,11 @@ tdd dir, always, because which shell someone will open is not the installer's to
   `--help` excepted), else `tdd-exe` through a wrapper that keeps that env off `PATH`. It applies
   `<tdd_dir>/<command>.toml` via `tdd-exe --defaults`, warns off and unsets a `_TDD_TOOL` found in the shell,
   and recomputes `_TDD_COMMON_SH` when `--dir`/`TDD_DIR` changed.
+- **`tdd` is safe under `set -e`**: a script calling it stops when the command fails and only
+  then. A helper's status that is not a failure ("no defaults apply", 1) is taken in a condition,
+  never as a bare statement, which `set -e` would turn into the script's silent end before the
+  command ran; so is the capture of `tdd-exe --defaults`, whose error is said before the stop. A
+  test runs the loader under `set -e` in bash and zsh.
 - Aliases: sourcing also defines the aliases section -- currently `gsx` for `tdd gsx` -- as
   functions, since a shell alias is not expanded in a non-interactive shell; the command keeps
   every option, default and event.

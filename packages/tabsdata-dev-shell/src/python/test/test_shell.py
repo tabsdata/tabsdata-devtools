@@ -2,6 +2,9 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
+import sys
+
+import pytest
 from tabsdata_dev import shell
 
 
@@ -1522,3 +1525,75 @@ def test_env_sets_an_ai_key_from_its_system_and_fetches_the_crypto_key_it_needs(
             "0|fetched-crypto-key|unset|unset",
             "bad 1",
         ], (shell_bin, done.stdout, done.stderr)
+
+
+def _scratch_tdd_dir(tmp_path, resource_folder):
+    """A tdd dir with the real loader and just enough behind it: the shells env
+    (this interpreter, which has the shell package) and a stub tdd-exe."""
+    import shutil
+
+    tdd_dir = tmp_path / "tdd"
+    for env in ("shells", "tdd"):
+        python = tdd_dir / "tdd-venvs" / env / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        shutil.copy(resource_folder / "fake_python.sh", python)
+        python.chmod(0o755)
+    exe = tdd_dir / "tdd-venvs" / "tdd" / "bin" / "tdd-exe"
+    shutil.copy(resource_folder / "fake_tdd_exe_defaults.sh", exe)
+    exe.chmod(0o755)
+    loader = tdd_dir / "tdd-source.sh"
+    loader.write_text(shell.source_template(), encoding="utf-8")
+    return tdd_dir, loader
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the POSIX loader; PowerShell's carries status in $_TDD_RC (known gap: "
+    "Git Bash on Windows is not exercised)",
+)
+@pytest.mark.parametrize("config", ["none", "empty", "invalid"])
+def test_a_set_e_script_runs_tdd_and_stops_only_on_a_failure(
+    tmp_path, resource_folder, config
+):
+    """`tdd` in a `set -e` script: a call that succeeds lets it go on, one that
+    fails stops it. Resolving the defaults returns 1 for "none apply" -- no
+    <command>.toml, or one that sets nothing -- and that status, taken as a
+    bare statement, used to end the calling script on the spot and without a
+    word, before the command ran. An invalid file must be said before the stop,
+    not lost to the assignment that captured it."""
+    import os
+    import shutil
+    import subprocess
+
+    tdd_dir, loader = _scratch_tdd_dir(tmp_path, resource_folder)
+    word = {"none": "mytool", "empty": "mytool", "invalid": "badtool"}[config]
+    if config != "none":
+        (tdd_dir / f"{word}.toml").write_text("[options]\n", encoding="utf-8")
+    calls = tmp_path / "calls"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("_TDD_")}
+    env.update(
+        TDD_DIR=str(tdd_dir),
+        FAKE_TDD_EXE_CALLS=str(calls),
+        FAKE_PYTHON=sys.executable,
+        NO_COLOR="1",
+    )
+    for shell_bin in [s for s in ("bash", "zsh") if shutil.which(s)]:
+        calls.unlink(missing_ok=True)
+        done = subprocess.run(
+            [shell_bin, resource_folder / "set_e_caller.sh", loader, word],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        said = (shell_bin, done.stdout, done.stderr)
+        assert done.returncode != 0, said
+        assert "after failure" not in done.stdout, said
+        ran = calls.read_text().splitlines() if calls.exists() else []
+        if config == "invalid":
+            assert ran == [], said
+            assert "invalid default options for badtool" in done.stderr, said
+            assert "after ok" not in done.stdout, said
+        else:
+            assert ran == [f"{word} run", f"{word} fail"], said
+            assert "after ok" in done.stdout, said
