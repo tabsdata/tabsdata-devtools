@@ -15,7 +15,7 @@ requires-python = ">=3.12,<3.13"
 # on them (the Db2 systems are unavailable there), as the product's Db2 connector does.
 dependencies = [
     "azure-storage-blob==12.31.1",
-    "boto3==1.43.123",
+    "boto3==1.44.17",
     "clickhouse-connect==1.11.0",
     "confluent-kafka==2.16.1",
     "cryptography==50.0.2",
