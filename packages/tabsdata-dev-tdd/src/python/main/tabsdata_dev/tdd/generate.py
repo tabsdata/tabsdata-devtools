@@ -143,10 +143,12 @@ def _check_common_floor(root: pathlib.Path, found: dict) -> list[str]:
     """Report shared dependencies that resolved differently across toolsets.
 
     Divergence is legitimate when a deps-* bundle pins it deliberately -- that
-    is the whole reason toolsets exist. What this catches is accidental drift:
-    a common-* range that resolved to different versions because the toolset
-    locks were generated at different times rather than in one pass.
-    `cargo make lock` puts them back in step.
+    is the whole reason toolsets exist -- and so is that of the pinned
+    package's direct dependencies, which it holds back with it (boto3 pins
+    botocore and s3transfer to its own release line). What this catches is
+    accidental drift: a common-* range that resolved to different versions
+    because the toolset locks were generated at different times rather than
+    in one pass. `cargo make lock` puts them back in step.
     """
     pinned: dict[str, set[str]] = {}
     resolved: dict[str, dict[str, str]] = {}
@@ -163,11 +165,18 @@ def _check_common_floor(root: pathlib.Path, found: dict) -> list[str]:
         lock = root / "packages" / (TOOLSET_PREFIX + toolset) / "uv.lock"
         if not lock.is_file():
             continue
+        held: set[str] = set()
         for package in tomllib.loads(lock.read_text()).get("package", []):
             name = package["name"].lower()
             if name.startswith("tabsdata-dev-"):
                 continue
             resolved.setdefault(name, {})[toolset] = package.get("version", "?")
+            if name in pinned.get(toolset, set()):
+                held.update(
+                    dep["name"].lower() for dep in package.get("dependencies", [])
+                )
+        if toolset in pinned:
+            pinned[toolset] |= held
 
     warnings = []
     for name, by_toolset in sorted(resolved.items()):
