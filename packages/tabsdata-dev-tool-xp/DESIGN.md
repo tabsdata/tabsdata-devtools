@@ -88,7 +88,27 @@ times the phases, `--dry-run` prints the commands.
   generated ones) is a connector's capability surface at scale: mysql.json's, over an
   airportdb domain at size 1000, so one table crosses the SQL reader's 100K-row chunk; for
   it `performance/functions/` carries copies of the shared `caps_datagen.py` and
-  `_srcmeta.py`. `dataquality/trends/mysqlcdc_airportdb` (hand-written, with its function
+  `_srcmeta.py`. `performance/volume/s3_booking_redshift` is one run over ~100 GB: a python
+  step (`scripts/gen_booking_files.py`) writes 16 parquet files of airportdb `booking` rows
+  (the file data plane's schema) into an s3 domain, each streamed to S3 a row group at a time
+  by a process of its own, until its bytes reach its share -- `create-data` builds a load in
+  memory, so a load this size cannot come from it, and the size, not a row count, is the
+  target (~10 bytes a row with zstd, so ~10 billion rows); one publisher reads them all in
+  one run, a transformer keeps every row and adds `fare_class`, and a subscriber replaces
+  `booking_fare` on a serverless workgroup (managed storage; a provisioned cluster's disks a
+  load this size can fill). The trigger is detached, the plan outlasting a gated trigger's
+  wait, under a 4h monitor; `scripts/verify_booking_redshift.py` counts the rows and distinct
+  ids in Redshift against the generator's manifest -- at billions of rows an aggregate is
+  what can be read back. `performance/volume/local_booking_file` is the same run with both
+  ends local, tabsdata alone: the generator writes into an fs domain's folder (it tells the
+  two apart by the descriptor's `BUCKET`), the transformer is the same one
+  (`functions/_booking.py`), and the subscriber writes `booking_fare.parquet` into a second
+  fs domain, whose footers `scripts/verify_booking_file.py` reads -- rows, columns,
+  `booking_id`'s range from the row-group statistics. A local instance only, since a local
+  file is the server's, and some 400 GB of disk: the input, the instance's two versions and
+  the output. A dir of its own, so neither `--suite performance` nor `ALL` takes them;
+  `--suite performance/volume` runs both side by side. The function pods need sizing for
+  the s3 lane first. `dataquality/trends/mysqlcdc_airportdb` (hand-written, with its function
   and `scripts/verify_dq_trends.py`) is the DQ summary's trend table over a live run: a
   mysqlcdc airportdb (xs) stream with an initial load, triggered once a minute
   (`batch_min_secs=60`, `batch_max_secs=60` and no `batch_idle_secs`, so a batch is staged

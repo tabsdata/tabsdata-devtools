@@ -1,0 +1,122 @@
+[
+  {
+    "_comment": "VOLUME suite: s3_booking_redshift's run over ~100 GB with both ends local files -- tabsdata alone, no upload and no warehouse. STAGES: (1) domain-manifest -- two fs domains, booking_src for the files and booking_dst for the output; (2) actions -- scripts/gen_booking_files.py writes 16 parquet files of airportdb booking rows (the file data plane's schema), 100 GB together (~10 billion rows), as booking/booking_<nn>.parquet in booking_src's folder, each by a process of its own, and lists them in ${xp:dir}/booking_files.json; (3) collections -- booking_in (local_file_in), booking_ops (transform), booking_out (local_file_out); (4) functions (functions/booking_volume_local.py) -- load_booking reads every file in one run into one version of booking, fare_booking keeps every row and adds fare_class (functions/_booking.py, shared with the s3 lane), booking_to_file writes booking_fare.parquet into booking_dst; (5) triggers -- load_booking, detached; (6) monitor, up to 4h; (7) actions -- scripts/verify_booking_file.py (tagged check) reads the output's parquet footers: its rows are the manifest's, its columns the booking's and fare_class, its booking_id range the generator's. LOCAL INSTANCE ONLY: a local file is the server's, so the instance must run on the machine that holds the fs system's folder. DISK: the 100 GB of input, the instance's storage of booking and booking_fare and the output -- some 400 GB free under the fs system's root and the instance's storage, together. Run: `tdd xp one-shot --suite performance/volume/local_booking_file`."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(booking_src)}",
+          "system": "fs"
+        },
+        {
+          "name": "${xp:name(booking_dst)}",
+          "system": "fs"
+        }
+      ]
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "generate",
+          "script": "scripts/gen_booking_files.py",
+          "params": [
+            "--domain",
+            "${xp:name(booking_src)}",
+            "--files",
+            "16",
+            "--total-gb",
+            "100",
+            "--manifest",
+            "${xp:dir}/booking_files.json"
+          ],
+          "reqs": [
+            "numpy==2.5.5",
+            "pyarrow==26.0.1"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "collections": [
+      {
+        "name": "booking_in",
+        "type": "local_file_in",
+        "connection_template": "connection-file:connections/local_file_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(booking_src)}"
+        }
+      },
+      {
+        "name": "booking_ops",
+        "type": "transform",
+        "group": "ops"
+      },
+      {
+        "name": "booking_out",
+        "type": "local_file_out",
+        "connection_template": "connection-file:connections/local_file_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(booking_dst)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "booking_in",
+        "functionpath": "functions/booking_volume_local.py::load_booking"
+      },
+      {
+        "collection": "booking_ops",
+        "functionpath": "functions/booking_volume_local.py::fare_booking"
+      },
+      {
+        "collection": "booking_out",
+        "functionpath": "functions/booking_volume_local.py::booking_to_file"
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "booking_in",
+        "function": "load_booking",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "4h"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "check",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_booking_file.py",
+          "params": [
+            "--domain",
+            "${xp:name(booking_dst)}",
+            "--manifest",
+            "${xp:dir}/booking_files.json"
+          ],
+          "reqs": [
+            "pyarrow==26.0.1"
+          ]
+        }
+      }
+    ]
+  }
+]
