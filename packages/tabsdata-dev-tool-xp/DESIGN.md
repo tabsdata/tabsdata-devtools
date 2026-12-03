@@ -108,7 +108,17 @@ times the phases, `--dry-run` prints the commands.
   file is the server's, and some 400 GB of disk: the input, the instance's two versions and
   the output. A dir of its own, so neither `--suite performance` nor `ALL` takes them;
   `--suite performance/volume` runs both side by side. The function pods need sizing for
-  the s3 lane first. `dataquality/trends/mysqlcdc_airportdb` (hand-written, with its function
+  the s3 lane first. `lifecycle/orders` is a project's history in twelve runs, every kind
+  of entry the UI shows: a `DataGenSrc` publisher hands each trigger the next run's rows
+  and shapes them as that run's schema (a column added, a type changed, a column dropped),
+  two runs publish an empty frame and one returns None, its DQ summary carries a trend over
+  defects that move run by run, and an audit transformer -- in a collection of its own, so
+  only its transaction stalls -- fails on two runs: the first plan is cancelled, the last
+  left Stalled. `functions/_orders_plan.py` (standard library only) is the whole plan;
+  `scripts/run_orders.py`, looped once per run, triggers without waiting and judges each
+  plan by its function runs' statuses, as a failure is the point and the trigger's exit is
+  not the verdict; no monitor stage, which a Stalled plan would fail.
+  `dataquality/trends/mysqlcdc_airportdb` (hand-written, with its function
   and `scripts/verify_dq_trends.py`) is the DQ summary's trend table over a live run: a
   mysqlcdc airportdb (xs) stream with an initial load, triggered once a minute
   (`batch_min_secs=60`, `batch_max_secs=60` and no `batch_idle_secs`, so a batch is staged

@@ -1,0 +1,101 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "LIFECYCLE of an orders feed over twelve runs: schema changes, versions with and without data, data quality summaries and their trend, and failed runs -- one of each kind a project's history and the UI show. functions/_orders_plan.py says what every run does. DOMAIN: dev (no system). COLLECTIONS orders_src (datagen_in): orders_feed, a DataGenSrc publisher of orders handing each trigger the next run's 200 rows, shaped as that run's schema -- channel added at run 4, amount from Int64 cents to Float64 dollars at run 7, created dropped at run 10; runs 5 and 11 publish an empty frame (a version with no rows), run 8 returns None (a version with no new data). Its DQ: customer_present, customer_email_valid, status_valid, amount_positive, discount_in_range, with defects in disjoint rows that improve, hold steady or go up and down run by run; Summary(trends=Trends()). orders_ops (transform): orders_daily, orders_clean (the valid orders, amount_usd whatever the run's schema; the schema changes flow on) with a Summary of two categorizers, amount_bucket and discount_bucket, and status_totals. orders_audit (transform, a collection of its own so its failure stalls only its own transaction): orders_audit raises on a discount past 100%, which runs 6 and 12 carry. STAGES: (1) domains; (2) collections; (3) functions; (4) actions, tagged live -- scripts/run_orders.py 12 times: trigger, wait for the plan to end, require feed and daily Committed and the audit Failed exactly on runs 6 and 12; run 6's plan is cancelled so the next audit does not queue behind it, run 12's is left Stalled; (5) actions, tagged check -- scripts/verify_orders.py: every orders version's schema, rows and data_changed; every summary's tallies against the plan; the trend's rows adding up (dataquality/trends/scripts/verify_dq_trends.py); orders_clean's categorizers and its latest schema. No monitor stage: the Stalled plan is the point. Run: `tdd xp one-shot --suite lifecycle/orders --keep`, and look at the project in the UI."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev",
+          "model": null,
+          "size": null
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "orders_src",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "orders_ops",
+        "type": "transform",
+        "group": "ops"
+      },
+      {
+        "name": "orders_audit",
+        "type": "transform",
+        "group": "ops"
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "orders_src",
+        "functionpath": "functions/orders_lifecycle.py::orders_feed"
+      },
+      {
+        "collection": "orders_ops",
+        "functionpath": "functions/orders_lifecycle.py::orders_daily"
+      },
+      {
+        "collection": "orders_audit",
+        "functionpath": "functions/orders_lifecycle.py::orders_audit"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "loop": {
+          "name": "runs",
+          "tags": [
+            "live"
+          ],
+          "repeat": 12,
+          "actions": [
+            {
+              "python": {
+                "name": "run",
+                "script": "scripts/run_orders.py",
+                "params": [
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "check",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_orders.py",
+          "params": [
+            "--time-out",
+            "10m",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]
