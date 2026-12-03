@@ -132,13 +132,16 @@ def add_domain(
     )
 
 
-def add_sys_dir(parser: argparse.ArgumentParser) -> None:
+def add_data_dir(parser: argparse.ArgumentParser) -> None:
+    """``--data-dir DIR``, on every verb of both tools. The dispatcher applies it
+    from raw argv before any parser runs (see ``store.use``); it is declared so
+    ``-h`` lists it and argparse accepts it."""
     parser.add_argument(
-        constants.OPT_SYS_DIR,
+        constants.OPT_DATA_DIR,
         default=None,
         metavar="DIR",
-        help="override $TDD_SYSTEM_DIR, else <tdd_dir>/data/system (the system "
-        "store dir)",
+        help=f"the store: systems in DIR/system, domains in DIR/domain "
+        f"(default: ${constants.ENV_DATA_DIR}, else <tdd_dir>/data)",
     )
 
 
@@ -212,16 +215,6 @@ def add_admin(parser: argparse.ArgumentParser, selects: str) -> None:
     )
 
 
-def add_domain_dir(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        constants.OPT_DOMAIN_DIR,
-        default=None,
-        metavar="DIR",
-        help="override $TDD_DOMAIN_DIR, else <tdd_dir>/data/domain (the domain "
-        "store dir)",
-    )
-
-
 def add_force(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         constants.OPT_FORCE,
@@ -231,10 +224,13 @@ def add_force(parser: argparse.ArgumentParser) -> None:
     )
 
 
+# The dests are the flags' own names: a `<command>.toml` default is keyed by
+# dest and passed back as `--<dest>`, so `name_prefix` became a `--name-prefix`
+# no verb takes.
 def add_sys_prefix(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         constants.OPT_SYS_PREFIX,
-        dest="name_prefix",
+        dest="sys_prefix",
         default=None,
         metavar="PREFIX",
         help="prepend PREFIX_ to the created system name(s)",
@@ -242,18 +238,34 @@ def add_sys_prefix(parser: argparse.ArgumentParser) -> None:
 
 
 def add_domain_prefix(parser: argparse.ArgumentParser) -> None:
+    """``--domain-prefix PREFIX``, on every domain verb. The dispatcher applies
+    it from raw argv to what ``--domain`` names (see ``dispatch._prefix_domains``)
+    and the store listings filter by it; a create prefixes the name it makes."""
     parser.add_argument(
         constants.OPT_DOMAIN_PREFIX,
-        dest="name_prefix",
+        dest="domain_prefix",
         default=None,
         metavar="PREFIX",
-        help="prepend PREFIX_ to the created domain name(s)",
+        help="the domains are PREFIX_<name>: a created or named domain gets "
+        "PREFIX_ prepended, and ALL, list and manifest take only the PREFIX_ ones",
     )
 
 
 def apply_prefix(name: str, prefix: str | None) -> str:
-    """``PREFIX_name`` when `prefix` is set, else `name` unchanged."""
-    return f"{prefix}_{name}" if prefix else name
+    """``PREFIX_name`` when `prefix` is set, else `name` unchanged.
+
+    A name that already starts with ``PREFIX_`` is left alone, so applying a
+    prefix twice is applying it once: a batch child is handed the full name and
+    may be handed the prefix again -- by its passthrough, or by a configured
+    default the dispatcher merges into every run."""
+    if not prefix or name.startswith(f"{prefix}_"):
+        return name
+    return f"{prefix}_{name}"
+
+
+def has_prefix(name: str, prefix: str | None) -> bool:
+    """Whether `name` is in the ``PREFIX_`` namespace (any name, without one)."""
+    return not prefix or name.startswith(f"{prefix}_")
 
 
 def add_ports(parser: argparse.ArgumentParser) -> None:

@@ -14,7 +14,6 @@ from tabsdata_dev.common.systems.shell import port_open
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_sys(parser)
-    cli.add_sys_dir(parser)
     cli.add_manifest(parser, "report on")
 
 

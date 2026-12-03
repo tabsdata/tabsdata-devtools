@@ -17,7 +17,6 @@ from tabsdata_dev.common.systems import cli, console, constants, naming
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_sys(parser)
-    cli.add_sys_dir(parser)
     # Required, with no default: the names in a system come from more than one
     # scheme (tdd domain's d_<user>_<build>_, xp's own), so no prefix is safe
     # to assume -- a purge says what it drops.

@@ -25,7 +25,6 @@ from tabsdata_dev.common.systems.errors import TdxError
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser)
-    cli.add_domain_dir(parser)
     parser.add_argument(
         constants.OPT_KEY,
         required=True,

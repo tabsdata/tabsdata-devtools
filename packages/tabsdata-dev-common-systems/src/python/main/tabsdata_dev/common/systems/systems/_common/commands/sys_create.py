@@ -40,7 +40,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_sys_prefix(parser)
     cli.add_ports(parser)
     cli.add_sys_hostname(parser)
-    cli.add_sys_dir(parser)
     cli.add_force(parser)
     cli.add_dry_run(parser)
     cli.add_descriptor_only(parser)
@@ -120,10 +119,10 @@ def _check_reachable(meta: dict[str, str], hostname: str) -> None:
 def run(ctx: cli.Context) -> int:
     a = ctx.args
     # default the system name to its type (`create --type mysql` -> system 'mysql')
-    name = cli.apply_prefix(a.sys or ctx.slug, a.name_prefix)
+    name = cli.apply_prefix(a.sys or ctx.slug, a.sys_prefix)
     descriptor.validate_name(name)
     sysobj = ctx.system
-    path = store.system_path(name, a.sys_dir)
+    path = store.system_path(name)
     if descriptor.is_descriptor(path) and not a.force:
         raise TdxError(f"system '{name}' already exists (use {constants.OPT_FORCE})")
     if a.dry_run:

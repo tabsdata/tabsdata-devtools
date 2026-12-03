@@ -39,7 +39,6 @@ from tabsdata_dev.common.systems.errors import TdxError
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser)
-    cli.add_domain_dir(parser)
     cli.add_size(parser)
     cli.add_defects(parser)
     cli.add_force(parser)

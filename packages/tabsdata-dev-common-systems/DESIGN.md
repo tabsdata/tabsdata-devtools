@@ -24,7 +24,25 @@ with per-system DDL. The tools `system`, `domain` and `domain-sf` are thin entry
 
 ## How it works
 
-- Descriptors under `<tdd_dir>/data/system` and `data/domain` are encrypted with
+- **One data dir holds both stores**: `<data_dir>/system` and `<data_dir>/domain`, where
+  `<data_dir>` is `--data-dir DIR` (every verb of both tools), else `$TDD_DATA_DIR`, else
+  `<tdd_dir>/data`. The dispatcher applies the flag once, before anything reads the store, by
+  setting `$TDD_DATA_DIR` (absolute) for the run (`store.use`): a verb reads both stores (a
+  domain create loads its system, a system destroy scans its domains), the batch weighs targets
+  from the store, and the children a batch or a toolset reroute spawns inherit the environment,
+  so no read anywhere in the run sees another store. Rejected: a flag per store (`--sys-dir`,
+  `--domain-dir`, as it was) -- half the verbs did not take one, and the reads no argument
+  reached (the domain scan of a system destroy, a batch's weights) used the default regardless;
+  threading the directory through as an argument, for the same reason.
+- **`--domain-prefix P`** is on every domain verb. `dispatch._prefix_domains` rewrites what
+  `--domain` names once, at entry (`n` -> `P_n`, `X*` -> `P_X*`); `ALL` stays, and the batch,
+  `info`, `list`, `manifest` and `upgrade` keep only the `P_` domains, since only the store knows
+  which those are. A create prefixes the name it makes; a manifest's entries are prefixed and a
+  `--sync` reconciles only the `P_` domains. `cli.apply_prefix` leaves a `P_` name alone, so the
+  flag reaching a batch child again (its passthrough, or a `domain.toml` default the dispatcher
+  merges into every run) names the same domain. Option dests are the flags' own names
+  (`domain_prefix`, `sys_prefix`, `data_dir`): a config default is passed back as `--<dest>`.
+- Descriptors are encrypted with
   `_TDD_CRYPTO_KEY` (`tdd env set --crypto`; 1Password field `TD_BACKENDS_CRYPTO_KEY`).
   A shell still exporting the old name is told what to run.
 - A backend names the toolset each plane needs (`sys_toolset`/`dom_toolset`); when a domain verb

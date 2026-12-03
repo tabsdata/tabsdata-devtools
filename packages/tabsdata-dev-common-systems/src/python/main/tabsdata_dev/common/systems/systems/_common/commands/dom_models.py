@@ -13,7 +13,6 @@ from tabsdata_dev.common.systems import cli, console, datagen
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser)
-    cli.add_domain_dir(parser)
 
 
 def run(ctx: cli.Context) -> int:

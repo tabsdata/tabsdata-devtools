@@ -43,7 +43,6 @@ from tabsdata_dev.common.systems.systems.redpanda.domain import create_data
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser)
-    cli.add_domain_dir(parser)
     cli.add_size(parser)
     create_data.add_entity(parser)
     create_data.add_schema_changes(parser)

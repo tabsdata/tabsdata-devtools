@@ -5,7 +5,7 @@
 """system / domain -- manager for external systems and the domains inside them.
 
     tdd system types                          # system types, toolsets, images
-    tdd system list [--sys-dir DIR]           # systems in the store
+    tdd system list                           # systems in the store
     tdd system manifest [--out FILE]          # YAML manifest of the store
     tdd system info --sys NAME|list|ALL | --manifest FILE [--format export|unset|1p] [--prefix P] [--key K]
     tdd system create  --type TYPE [--sys NAME] [--sys-prefix P] [--ports P,..] [--sys-hostname HOST]
@@ -18,13 +18,13 @@
     tdd system fetch-bin [--type TYPE|t1,t2|ALL]
     tdd system connect --remote-sys [user@]HOST:PATH --remote-secret-env VAR --sys NAME
                        [--ssh-port N] [--identity KEYFILE] [--force]
-    tdd system upgrade [--sys-dir DIR]        # convert legacy TDX2 descriptors
+    tdd system upgrade                        # convert legacy TDX2 descriptors
     tdd system 1p-template --type TYPE|list|ALL
     tdd system clean-docker [--yes]           # stop and delete every tdd_* docker container and volume
 
-    tdd domain list [--domain-dir DIR]
+    tdd domain list
     tdd domain manifest [--out FILE]
-    tdd domain upgrade [--domain-dir DIR]
+    tdd domain upgrade
     tdd domain info --domain NAME|list|ALL | --manifest FILE [--format ...]
     tdd domain create      --sys NAME [--domain NAME] [--domain-prefix P] [--force]
     tdd domain create      --sys ALL|s1,s2 [--domain-prefix P]   # one domain / system
@@ -42,7 +42,11 @@
     tdd domain delete-model --domain NAME     # drop the model's entities and data
 
 Every verb takes ``--format json|view`` and ``--verbose`` (docs/command-cli-
-guidelines.md). In json the data verbs' ``ok`` event carries the per-entity
+guidelines.md), and ``--data-dir DIR``: the store, ``DIR/system`` and
+``DIR/domain`` (default ``$TDD_DATA_DIR``, else ``<tdd_dir>/data``). Every
+domain verb takes ``--domain-prefix P``: the domains it creates or names are
+``P_<name>`` (a ``--domain`` list, a ``P*`` pattern, a manifest's entries), and
+``ALL``, ``list`` and ``manifest`` take only the ``P_`` ones. In json the data verbs' ``ok`` event carries the per-entity
 ``{insert, update, delete}`` counts that ``--out json`` used to print; ``info``
 carries the descriptor.
 
@@ -385,13 +389,7 @@ def _load_desc(
 def _resolve(tool: str, verb: str, rest: list[str]):
     """Pick (slug, name, info, path, store_dir) for a delegated verb, peeking raw
     argv for the target before argparse runs."""
-    sys_dir = cli.peek(rest, constants.OPT_SYS_DIR)
-    dom_dir = cli.peek(rest, constants.OPT_DOMAIN_DIR)
-    store_dir = (
-        store.domain_dir(dom_dir)
-        if _is_domain_tool(tool)
-        else store.system_dir(sys_dir)
-    )
+    store_dir = store.domain_dir() if _is_domain_tool(tool) else store.system_dir()
 
     if not _is_domain_tool(tool):
         if verb == constants.V_CONNECT:
@@ -409,7 +407,7 @@ def _resolve(tool: str, verb: str, rest: list[str]):
         name = cli.peek(rest, constants.OPT_SYS)
         if not name:
             raise TdxError(f"{tool} {verb}: {constants.OPT_SYS} NAME is required")
-        path = store.system_path(name, sys_dir)
+        path = store.system_path(name)
         info = _load_desc(path, constants.ROLE_SYSTEM, name)
         return info.system, name, info, path, store_dir
 
@@ -417,14 +415,12 @@ def _resolve(tool: str, verb: str, rest: list[str]):
         sname = cli.peek(rest, constants.OPT_SYS)
         if not sname:
             raise TdxError(f"{tool} create: {constants.OPT_SYS} NAME is required")
-        sinfo = _load_desc(
-            store.system_path(sname, sys_dir), constants.ROLE_SYSTEM, sname
-        )
+        sinfo = _load_desc(store.system_path(sname), constants.ROLE_SYSTEM, sname)
         return sinfo.system, None, sinfo, None, store_dir
     name = cli.peek(rest, constants.OPT_DOMAIN)
     if not name:
         raise TdxError(f"{tool} {verb}: {constants.OPT_DOMAIN} NAME is required")
-    path = store.domain_path(name, dom_dir)
+    path = store.domain_path(name)
     info = _load_desc(path, constants.ROLE_DOMAIN, name)
     return info.system, name, info, path, store_dir
 
@@ -532,7 +528,7 @@ def exclusive_type(slug: str) -> bool:
         return False
 
 
-def _list_store(store_dir: Path, role: str) -> None:
+def _list_store(store_dir: Path, role: str, prefix: str | None = None) -> None:
     rows: list[dict] = []
     if not store_dir.is_dir():
         console.result({f"{role}s": rows, "store": str(store_dir)})
@@ -540,7 +536,7 @@ def _list_store(store_dir: Path, role: str) -> None:
         return
     for name in sorted(p.name for p in store_dir.iterdir() if p.is_file()):
         path = store_dir / name
-        if not descriptor.is_descriptor(path):
+        if not cli.has_prefix(name, prefix) or not descriptor.is_descriptor(path):
             continue
         try:
             info = descriptor.load(path)
@@ -570,6 +566,7 @@ def _parser_types(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_TYPES}")
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p
 
@@ -635,6 +632,7 @@ def _parser_1p_template(tool: str) -> ArgumentParser:
         f"{constants.OPT_TYPE} s3 | tdd _1p push --vault 1p:dev_xp --entry -",
     )
     cli.add_type(p)
+    _add_store_options(tool, p)
     cli.add_verbose(p)
     return p
 
@@ -682,15 +680,15 @@ def _parser_sys_list(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_LIST}")
-    cli.add_sys_dir(p)
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p
 
 
 def _cmn_sys_list(tool: str, rest: list[str]) -> int:
     p = _parser_sys_list(tool)
-    a = p.parse_args(rest)
-    _list_store(store.system_dir(a.sys_dir), constants.ROLE_SYSTEM)
+    p.parse_args(rest)
+    _list_store(store.system_dir(), constants.ROLE_SYSTEM)
     return 0
 
 
@@ -704,17 +702,18 @@ def _add_info_manifest(p: ArgumentParser) -> None:
 
 
 def _info_targets(
-    tool: str, target: str | None, manifest_file: str | None, dir_opt: str | None
+    tool: str,
+    target: str | None,
+    manifest_file: str | None,
+    prefix: str | None = None,
 ):
     role = constants.ROLE_DOMAIN if _is_domain_tool(tool) else constants.ROLE_SYSTEM
-    store_dir = (
-        store.domain_dir(dir_opt)
-        if _is_domain_tool(tool)
-        else store.system_dir(dir_opt)
-    )
+    store_dir = store.domain_dir() if _is_domain_tool(tool) else store.system_dir()
     if manifest_file:
         entries = manifest.read(manifest_file)
-        return [str(e["name"]) for e in entries if e.get("name")], True
+        return [
+            cli.apply_prefix(str(e["name"]), prefix) for e in entries if e.get("name")
+        ], True
     selector = constants.OPT_DOMAIN if _is_domain_tool(tool) else constants.OPT_SYS
     if not target:
         raise TdxError(
@@ -722,14 +721,17 @@ def _info_targets(
         )
     names = [n.strip() for n in target.split(",") if n.strip()]
     if len(names) == 1 and names[0].upper() == constants.TARGET_ALL:
-        return [i.name for i in _store_infos(store_dir, role)], True
+        return [
+            i.name
+            for i in _store_infos(store_dir, role)
+            if cli.has_prefix(i.name, prefix)
+        ], True
     return names, len(names) > 1
 
 
 def _render_infos(
     tool: str,
     names: list[str],
-    dir_opt: str | None,
     fmt: str,
     prefix: str | None,
     is_batch: bool,
@@ -743,7 +745,7 @@ def _render_infos(
         )
     role = constants.ROLE_DOMAIN if _is_domain_tool(tool) else constants.ROLE_SYSTEM
     path_fn = store.domain_path if _is_domain_tool(tool) else store.system_path
-    infos = [_load_desc(path_fn(name, dir_opt), role, name) for name in names]
+    infos = [_load_desc(path_fn(name), role, name) for name in names]
     chunks = [
         descriptor.info_render(
             info, fmt, name.upper() if is_batch else prefix, platform, keys
@@ -769,7 +771,7 @@ def _parser_sys_info(tool: str) -> ArgumentParser:
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_INFO}")
     cli.add_sys(p, required=False)
-    cli.add_sys_dir(p)
+    _add_store_options(tool, p)
     _add_info_manifest(p)
     cli.add_prefix(p)
     cli.add_key(p)
@@ -781,11 +783,10 @@ def _parser_sys_info(tool: str) -> ArgumentParser:
 def _cmn_sys_info(tool: str, rest: list[str]) -> int:
     p = _parser_sys_info(tool)
     a = p.parse_args(rest)
-    names, is_batch = _info_targets(tool, a.sys, a.manifest, a.sys_dir)
+    names, is_batch = _info_targets(tool, a.sys, a.manifest)
     return _render_infos(
         tool,
         names,
-        a.sys_dir,
         _shape(a.format),
         a.prefix,
         is_batch,
@@ -798,7 +799,7 @@ def _parser_dom_list(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_LIST}")
-    cli.add_domain_dir(p)
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p
 
@@ -806,18 +807,18 @@ def _parser_dom_list(tool: str) -> ArgumentParser:
 def _cmn_dom_list(tool: str, rest: list[str]) -> int:
     p = _parser_dom_list(tool)
     a = p.parse_args(rest)
-    _list_store(store.domain_dir(a.domain_dir), constants.ROLE_DOMAIN)
+    _list_store(store.domain_dir(), constants.ROLE_DOMAIN, a.domain_prefix)
     return 0
 
 
-def _upgrade_store(store_dir: Path, role: str) -> int:
+def _upgrade_store(store_dir: Path, role: str, prefix: str | None = None) -> int:
     if not store_dir.is_dir():
         console.good(f"(no {role}s: {store_dir} does not exist)")
         return 0
     converted, current, failed = 0, 0, []
     for name in sorted(p.name for p in store_dir.iterdir() if p.is_file()):
         path = store_dir / name
-        if not descriptor.is_descriptor(path):
+        if not cli.has_prefix(name, prefix) or not descriptor.is_descriptor(path):
             continue
         try:
             if descriptor.upgrade(path):
@@ -841,22 +842,22 @@ def _parser_sys_upgrade(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_UPGRADE}")
-    cli.add_sys_dir(p)
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p
 
 
 def _cmn_sys_upgrade(tool: str, rest: list[str]) -> int:
     p = _parser_sys_upgrade(tool)
-    a = p.parse_args(rest)
-    return _upgrade_store(store.system_dir(a.sys_dir), constants.ROLE_SYSTEM)
+    p.parse_args(rest)
+    return _upgrade_store(store.system_dir(), constants.ROLE_SYSTEM)
 
 
 def _parser_dom_upgrade(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_UPGRADE}")
-    cli.add_domain_dir(p)
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p
 
@@ -864,7 +865,7 @@ def _parser_dom_upgrade(tool: str) -> ArgumentParser:
 def _cmn_dom_upgrade(tool: str, rest: list[str]) -> int:
     p = _parser_dom_upgrade(tool)
     a = p.parse_args(rest)
-    return _upgrade_store(store.domain_dir(a.domain_dir), constants.ROLE_DOMAIN)
+    return _upgrade_store(store.domain_dir(), constants.ROLE_DOMAIN, a.domain_prefix)
 
 
 def _parser_dom_info(tool: str) -> ArgumentParser:
@@ -872,7 +873,7 @@ def _parser_dom_info(tool: str) -> ArgumentParser:
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_INFO}")
     cli.add_domain(p, required=False)
-    cli.add_domain_dir(p)
+    _add_store_options(tool, p)
     _add_info_manifest(p)
     cli.add_prefix(p)
     cli.add_key(p)
@@ -884,11 +885,10 @@ def _parser_dom_info(tool: str) -> ArgumentParser:
 def _cmn_dom_info(tool: str, rest: list[str]) -> int:
     p = _parser_dom_info(tool)
     a = p.parse_args(rest)
-    names, is_batch = _info_targets(tool, a.domain, a.manifest, a.domain_dir)
+    names, is_batch = _info_targets(tool, a.domain, a.manifest, a.domain_prefix)
     return _render_infos(
         tool,
         names,
-        a.domain_dir,
         _shape(a.format),
         a.prefix,
         is_batch,
@@ -925,7 +925,7 @@ def _parser_sys_manifest(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_MANIFEST}")
-    cli.add_sys_dir(p)
+    _add_store_options(tool, p)
     _add_manifest_out(p)
     cli.add_format_verbose(p)
     return p
@@ -934,9 +934,7 @@ def _parser_sys_manifest(tool: str) -> ArgumentParser:
 def _cmn_sys_manifest(tool: str, rest: list[str]) -> int:
     p = _parser_sys_manifest(tool)
     a = p.parse_args(rest)
-    infos = _store_infos(
-        store.system_dir(a.sys_dir), constants.ROLE_SYSTEM, strict=True
-    )
+    infos = _store_infos(store.system_dir(), constants.ROLE_SYSTEM, strict=True)
     return _write_manifest(tool, a.out, [manifest.system_entry(i) for i in infos])  # type: ignore[arg-type]
 
 
@@ -944,7 +942,7 @@ def _parser_dom_manifest(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
     p = ArgumentParser(prog=f"tdd {tool} {constants.V_MANIFEST}")
-    cli.add_domain_dir(p)
+    _add_store_options(tool, p)
     _add_manifest_out(p)
     cli.add_format_verbose(p)
     return p
@@ -953,9 +951,8 @@ def _parser_dom_manifest(tool: str) -> ArgumentParser:
 def _cmn_dom_manifest(tool: str, rest: list[str]) -> int:
     p = _parser_dom_manifest(tool)
     a = p.parse_args(rest)
-    infos = _store_infos(
-        store.domain_dir(a.domain_dir), constants.ROLE_DOMAIN, strict=True
-    )
+    infos = _store_infos(store.domain_dir(), constants.ROLE_DOMAIN, strict=True)
+    infos = [i for i in infos if cli.has_prefix(i.name, a.domain_prefix)]
     return _write_manifest(tool, a.out, [manifest.domain_entry(i) for i in infos])  # type: ignore[arg-type]
 
 
@@ -973,6 +970,7 @@ def _parser_clean_docker(tool: str) -> ArgumentParser:
         action="store_true",
         help="do not ask; without it the containers and volumes are listed and a confirmation is read from the terminal (an error when there is none)",
     )
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p
 
@@ -1118,25 +1116,16 @@ def _entry_option_argv(entry: dict) -> list[str]:
     return argv
 
 
-def _store_dir_argv(tool: str, store_dir_opt: str | None) -> list[str]:
-    if not store_dir_opt:
-        return []
-    flag = constants.OPT_DOMAIN_DIR if _is_domain_tool(tool) else constants.OPT_SYS_DIR
-    return [flag, store_dir_opt]
-
-
 def _entry_steps(
     tool: str,
     entry: dict,
     *,
     force: bool,
-    store_dir_opt: str | None = None,
 ) -> list[list[str]]:
     if "name" not in entry:
         raise TdxError(f"manifest entry has no 'name': {entry}")
     name = str(entry["name"])
     f = [constants.OPT_FORCE] if force else []
-    d = _store_dir_argv(tool, store_dir_opt)
     if not _is_domain_tool(tool):
         return [
             [
@@ -1145,7 +1134,6 @@ def _entry_steps(
                 str(entry["type"]),
                 constants.OPT_SYS,
                 name,
-                *d,
                 *f,
                 *_entry_option_argv(entry),
             ]
@@ -1157,7 +1145,6 @@ def _entry_steps(
             str(entry["sys"]),
             constants.OPT_DOMAIN,
             name,
-            *d,
             *f,
             *_entry_option_argv(entry),
         ]
@@ -1170,7 +1157,6 @@ def _entry_steps(
                 name,
                 constants.OPT_MODEL,
                 str(entry["model"]),
-                *d,
                 *f,
             ]
         )
@@ -1191,7 +1177,6 @@ def _entry_steps(
                     if entry.get("emit-ops")
                     else []
                 ),
-                *d,
                 *data_force,
             ]
         )
@@ -1204,17 +1189,13 @@ def _entry_weight(tool: str, entry: dict) -> int:
     return batch.weight_of_stored(constants.ROLE_SYSTEM, str(entry.get("sys", "")))
 
 
-def _store_names(tool: str, store_dir_opt: str | None) -> set[str]:
+def _store_names(tool: str, prefix: str | None = None) -> set[str]:
     if not _is_domain_tool(tool):
-        return {
-            i.name
-            for i in _store_infos(
-                store.system_dir(store_dir_opt), constants.ROLE_SYSTEM
-            )
-        }
+        return {i.name for i in _store_infos(store.system_dir(), constants.ROLE_SYSTEM)}
     return {
         i.name
-        for i in _store_infos(store.domain_dir(store_dir_opt), constants.ROLE_DOMAIN)
+        for i in _store_infos(store.domain_dir(), constants.ROLE_DOMAIN)
+        if cli.has_prefix(i.name, prefix)
     }
 
 
@@ -1237,15 +1218,23 @@ def _create_from_manifest(tool: str, rest: list[str]) -> int:
     cli.add_brief(p)
     if not _is_domain_tool(tool):
         cli.add_sys_hostname(p)
-    dir_opt = _add_store_dir(tool, p)
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     a = p.parse_args(rest)
     hostname = (
         cli.parse_hostname(a.sys_hostname) if getattr(a, "sys_hostname", None) else ""
     )
-    store_dir_opt = getattr(a, dir_opt)
     entries = manifest.read(a.manifest)
-    existing = _store_names(tool, store_dir_opt)
+    # A domain prefix names every entry, and bounds a --sync to its own domains.
+    prefix = getattr(a, "domain_prefix", None)
+    if prefix:
+        entries = [
+            {**e, "name": cli.apply_prefix(str(e["name"]), prefix)}
+            if "name" in e
+            else e
+            for e in entries
+        ]
+    existing = _store_names(tool, prefix)
     manifest_names = {str(e["name"]) for e in entries if "name" in e}
 
     to_create: list[dict] = []
@@ -1264,9 +1253,7 @@ def _create_from_manifest(tool: str, rest: list[str]) -> int:
         if hostname:
             entry = {**entry, constants.OPT_SYS_HOSTNAME.lstrip("-"): hostname}
         try:
-            steps = _entry_steps(
-                tool, entry, force=a.force, store_dir_opt=store_dir_opt
-            )
+            steps = _entry_steps(tool, entry, force=a.force)
         except (TdxError, KeyError) as exc:
             console.bad(f"  ! {entry.get('name', entry)}: {exc}")
             build_failed += 1
@@ -1302,7 +1289,6 @@ def _create_from_manifest(tool: str, rest: list[str]) -> int:
                     [
                         selector,
                         ",".join(omitted),
-                        *_store_dir_argv(tool, store_dir_opt),
                         constants.OPT_FORCE,
                     ],
                     final=False,
@@ -1348,11 +1334,8 @@ def _in_store(tool: str, names: list[str], rest: list[str]) -> list[str]:
     """The `names` the store holds. A manifest destroy is a teardown, run
     whether or not its setup got as far as creating everything, so a name the
     store lacks is already destroyed: said, and left out of the batch."""
-    if _is_domain_tool(tool):
-        path_fn, dir_opt = store.domain_path, cli.peek(rest, constants.OPT_DOMAIN_DIR)
-    else:
-        path_fn, dir_opt = store.system_path, cli.peek(rest, constants.OPT_SYS_DIR)
-    held = [name for name in names if descriptor.is_descriptor(path_fn(name, dir_opt))]
+    path_fn = store.domain_path if _is_domain_tool(tool) else store.system_path
+    held = [name for name in names if descriptor.is_descriptor(path_fn(name))]
     for name in names:
         if name not in held:
             console.warn(f"{name}: not in the store, nothing to destroy")
@@ -1361,7 +1344,10 @@ def _in_store(tool: str, names: list[str], rest: list[str]) -> list[str]:
 
 def _verb_from_manifest(tool: str, verb: str, rest: list[str]) -> int:
     entries = manifest.read(cli.peek(rest, constants.OPT_MANIFEST) or "")
-    names = [str(e["name"]) for e in entries if e.get("name")]
+    prefix = (
+        cli.peek(rest, constants.OPT_DOMAIN_PREFIX) if _is_domain_tool(tool) else None
+    )
+    names = [cli.apply_prefix(str(e["name"]), prefix) for e in entries if e.get("name")]
     role = "domains" if _is_domain_tool(tool) else "systems"
     if not names:
         console.good(f"manifest lists no {role} to {verb}")
@@ -1440,12 +1426,49 @@ def _check_child(tool: str):
 # ======================================================================
 
 
-def _add_store_dir(tool: str, p: ArgumentParser) -> str:
-    if not _is_domain_tool(tool):
-        cli.add_sys_dir(p)
-        return "sys_dir"
-    cli.add_domain_dir(p)
-    return "domain_dir"
+def _add_store_options(tool: str, p: ArgumentParser) -> None:
+    """The options every verb of `tool` takes beyond --format/--verbose: where
+    the store is, and, for a domain tool, the prefix its domains carry."""
+    cli.add_data_dir(p)
+    if _is_domain_tool(tool):
+        cli.add_domain_prefix(p)
+
+
+def _prefix_domains(tool: str, verb: str, rest: list[str]) -> list[str]:
+    """`rest` with ``--domain-prefix P`` applied to what ``--domain`` names.
+
+    Once, here, before anything resolves a target, so the single run, the batch
+    and its children, the help and the manifest verbs all see the full names:
+    each name and ``X*`` pattern becomes ``P_name`` / ``P_X*``. ``ALL`` stays
+    ``ALL``, which the batch and ``info`` narrow to the ``P_`` domains, since
+    only the store knows which those are. A ``create`` is left alone: its
+    ``--domain`` is the name to make, and the create prefixes it itself (and a
+    batch create's children, each named after its system). The flag stays in
+    `rest`: a child handed it again leaves a ``P_`` name as it is."""
+    prefix = cli.peek(rest, constants.OPT_DOMAIN_PREFIX)
+    if not prefix or not _is_domain_tool(tool) or verb == constants.V_CREATE:
+        return rest
+    sel = cli.peek(rest, constants.OPT_DOMAIN)
+    if sel is None or sel.strip().upper() == constants.TARGET_ALL:
+        return rest
+    names = ",".join(
+        cli.apply_prefix(n.strip(), prefix) for n in sel.split(",") if n.strip()
+    )
+    return _set_flag(rest, constants.OPT_DOMAIN, names)
+
+
+def _set_flag(argv: list[str], flag: str, value: str) -> list[str]:
+    """`argv` with the (first) value of `flag` replaced by `value`, in either
+    spelling (``--flag V`` / ``--flag=V``)."""
+    out = list(argv)
+    for i, tok in enumerate(out):
+        if tok == flag and i + 1 < len(out):
+            out[i + 1] = value
+            return out
+        if tok.startswith(f"{flag}="):
+            out[i] = f"{flag}={value}"
+            return out
+    return out
 
 
 #: What each tool of the family is, in one line -- the description argparse puts
@@ -1505,8 +1528,8 @@ def top_help(tool: str) -> tuple[str, dict]:
             f"store: {store.system_dir()}",
             f"       {store.domain_dir()}",
             (
-                f"       (--sys-dir / --domain-dir, else ${constants.ENV_SYSTEM_DIR} / "
-                f"${constants.ENV_DOMAIN_DIR}, override)"
+                f"       ({constants.OPT_DATA_DIR} DIR, else ${constants.ENV_DATA_DIR}, "
+                f"moves both: DIR/system, DIR/domain)"
             ),
         ]
     )
@@ -1533,6 +1556,11 @@ def dispatch(tool: str, argv: list[str]) -> int:
     exit code; raises TdxError / UsageError for the runner to render."""
     family = _family(tool)
     verb, rest = argv[0], argv[1:]
+    # Before anything reads the store -- the batch's weighing, a target's
+    # descriptor, a domain create's system -- and before any child is spawned,
+    # which inherits it.
+    store.use(cli.peek(rest, constants.OPT_DATA_DIR))
+    rest = _prefix_domains(tool, verb, rest)
     common = _COMMON[family]
     if verb not in common and verb not in _discover(tool):
         raise TdxError(f"{tool}: unknown command '{verb}' (try `tdd {tool} -h`)")
@@ -1588,6 +1616,7 @@ def _unbound_parser(
     p = ArgumentParser(prog=f"tdd {tool} {verb}", description=_summary(module))
     p.tdx_system = _system_or_none(system_slug)  # type: ignore[attr-defined]
     module.add_arguments(p)
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p
 
@@ -1605,5 +1634,6 @@ def _verb_parser(tool: str, verb: str, slug: str, info):
     p = ArgumentParser(prog=f"tdd {tool} {verb}", description=_summary(module))
     p.tdx_system = system  # type: ignore[attr-defined]
     module.add_arguments(p)
+    _add_store_options(tool, p)
     cli.add_format_verbose(p)
     return p, system, module

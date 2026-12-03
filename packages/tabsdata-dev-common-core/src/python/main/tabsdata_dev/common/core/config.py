@@ -128,7 +128,7 @@ def from_parser(
     """Read the command's own parser: every option it takes.
 
     Including the ones with no built-in default, which are recorded as empty and
-    are most of the ones worth configuring -- `--sys-dir`, `--ports`,
+    are most of the ones worth configuring -- `--data-dir`, `--ports`,
     `--sys-prefix`, `--identity`. Leaving them out made `config --show` a list of
     the boolean flags and nothing else, and disagreed with the shell half, which
     has always shown an option with no default as `name = ""`.

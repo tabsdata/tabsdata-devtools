@@ -22,9 +22,6 @@ from tabsdata_dev.common.systems.errors import TdxError
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_sys(parser)
     cli.add_domain(parser, required=False, multi=False)
-    cli.add_domain_prefix(parser)
-    cli.add_sys_dir(parser)
-    cli.add_domain_dir(parser)
     cli.add_force(parser)
     cli.add_dry_run(parser)
     cli.add_descriptor_only(parser)
@@ -44,9 +41,9 @@ def run(ctx: cli.Context) -> int:
     a = ctx.args
     sys_meta = ctx.info.meta
     sys_name = a.sys
-    domain = cli.apply_prefix(a.domain or sys_name, a.name_prefix)
+    domain = cli.apply_prefix(a.domain or sys_name, a.domain_prefix)
     descriptor.validate_name(domain)
-    dpath = store.domain_path(domain, a.domain_dir)
+    dpath = store.domain_path(domain)
     if descriptor.is_descriptor(dpath) and not a.force:
         raise TdxError(f"domain '{domain}' already exists (use {constants.OPT_FORCE})")
 
