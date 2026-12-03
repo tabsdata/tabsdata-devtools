@@ -1,0 +1,122 @@
+[
+  {
+    "_comment": "VOLUME suite: one run over ~100 GB, S3 parquet -> transformer -> Redshift. STAGES: (1) domain-manifest -- an s3 domain for the files and a redshiftserverless one for the table; (2) actions -- scripts/gen_booking_files.py writes 16 parquet files of airportdb booking rows (the file data plane's schema: booking_id, flight_id, passenger_id Int64, seat String, price Float64), 100 GB together (~10 billion rows, ~10 bytes a row with zstd), as booking/booking_<nn>.parquet in the s3 domain, each streamed to S3 by a process of its own, and lists them in ${xp:dir}/booking_files.json; (3) collections -- booking_in (s3_file_in), booking_ops (transform), booking_out (redshift_bulk_out_serverless); (4) functions (functions/booking_volume.py) -- load_booking reads every file in one run into one version of booking, fare_booking keeps every row and adds fare_class, booking_to_redshift replaces booking_fare in Redshift; (5) triggers -- load_booking, detached: the plan outlasts a gated trigger's 30-minute wait; (6) monitor, up to 4h; (7) actions -- scripts/verify_booking_redshift.py (tagged check) counts booking_fare's rows and distinct booking_ids in Redshift against the manifest. In a dir of its own, so neither `--suite performance` nor `--suite ALL` takes it. Size the function pods first: the publisher holds the whole load, past the 64Gi of disk the instance template gives a function pod. The generation's rate is the upload's: from a laptop, hours. Run: `tdd xp one-shot --suite performance/volume/s3_booking_redshift`."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(booking_s3)}",
+          "system": "s3"
+        },
+        {
+          "name": "${xp:name(booking_rs)}",
+          "system": "redshiftserverless"
+        }
+      ]
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "generate",
+          "script": "scripts/gen_booking_files.py",
+          "params": [
+            "--domain",
+            "${xp:name(booking_s3)}",
+            "--files",
+            "16",
+            "--total-gb",
+            "100",
+            "--manifest",
+            "${xp:dir}/booking_files.json"
+          ],
+          "reqs": [
+            "numpy==2.5.5",
+            "pyarrow==26.0.1"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "collections": [
+      {
+        "name": "booking_in",
+        "type": "s3_file_in",
+        "connection_template": "connection-file:connections/s3_file_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(booking_s3)}"
+        }
+      },
+      {
+        "name": "booking_ops",
+        "type": "transform",
+        "group": "ops"
+      },
+      {
+        "name": "booking_out",
+        "type": "redshift_bulk_out_serverless",
+        "connection_template": "connection-file:connections/redshift_bulk_out_serverless.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(booking_rs)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "booking_in",
+        "functionpath": "functions/booking_volume.py::load_booking"
+      },
+      {
+        "collection": "booking_ops",
+        "functionpath": "functions/booking_volume.py::fare_booking"
+      },
+      {
+        "collection": "booking_out",
+        "functionpath": "functions/booking_volume.py::booking_to_redshift"
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "booking_in",
+        "function": "load_booking",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "4h"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "check",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_booking_redshift.py",
+          "params": [
+            "--domain",
+            "${xp:name(booking_rs)}",
+            "--manifest",
+            "${xp:dir}/booking_files.json"
+          ],
+          "reqs": [
+            "psycopg2-binary==2.9.13"
+          ]
+        }
+      }
+    ]
+  }
+]
