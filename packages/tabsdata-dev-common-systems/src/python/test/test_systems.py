@@ -7,6 +7,7 @@ needs a driver, a docker daemon or a crypto key."""
 
 import itertools
 import json
+import os
 import pathlib
 import types
 from datetime import UTC
@@ -570,9 +571,16 @@ def test_config_describes_every_verb_the_tool_has():
         doc = family.config_doc(tool)
         _, fields = dispatch.top_help(tool)
         verbs = {c["name"] for c in fields["commands"]} - {"config"}
-        # `types` takes nothing but --format/--verbose, which the shared table
-        # above already holds; everything else describes itself
-        assert verbs - set(doc.actions) == {constants.V_TYPES}, tool
+        # `types`, `list` and `upgrade` take nothing but what every verb takes
+        # (--data-dir, a domain's --domain-prefix, --format/--verbose), which the
+        # shared table above already holds; everything else describes itself
+        assert "data_dir" in doc.actions[""], tool
+        assert ("domain_prefix" in doc.actions[""]) == (tool == constants.DOM_TOOL)
+        assert verbs - set(doc.actions) == {
+            constants.V_TYPES,
+            constants.V_LIST,
+            constants.V_UPGRADE,
+        }, tool
         # and no verb repeats what the shared table says
         for verb, options in doc.actions.items():
             if verb:
@@ -1106,7 +1114,7 @@ def test_db2cdc_claims_every_cd_table_before_registering_and_names_the_owner(
     monkeypatch.setenv("_TDD_CRYPTO_KEY", "a-test-secret-long-enough")
     dom = tmp_path / "domain"
     dom.mkdir()
-    monkeypatch.setattr(store, "domain_dir", lambda dir_opt=None: dom)
+    monkeypatch.setattr(store, "domain_dir", lambda: dom)
     descriptor.write_domain(
         dom / "old_kept",
         "db2cdc",
@@ -1643,36 +1651,147 @@ def test_a_rerouted_verb_hands_its_child_the_terminal_not_the_detail_log(
     assert not any(os.path.samestat(log, stream) for stream in child)
 
 
-def test_the_store_dirs_come_from_the_flag_else_the_env_else_the_tdd_dir(
+def test_the_data_dir_comes_from_the_flag_else_the_env_else_the_tdd_dir(
     tmp_path, monkeypatch, capsys
 ):
-    """A caller that cannot pass --sys-dir / --domain-dir (a test harness)
-    points every command at a scratch store through the environment; a flag
-    still wins over it."""
+    """One root holds both stores, DIR/system and DIR/domain. A caller that
+    cannot pass --data-dir (a test harness) points every command at a scratch
+    one through $TDD_DATA_DIR; the flag wins over it, and is set for the run so
+    the reads no argument reaches (a batch's children) see the same store."""
     from tabsdata_dev.common.systems import descriptor, store
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TDD_DIR", str(tmp_path / "tdd"))
     monkeypatch.setenv("_TDD_CRYPTO_KEY", "a-key-for-the-test-only")
     monkeypatch.delenv("_TDD_TOOL", raising=False)
-    for env in (constants.ENV_SYSTEM_DIR, constants.ENV_DOMAIN_DIR):
-        monkeypatch.delenv(env, raising=False)
     assert store.system_dir() == tmp_path / "tdd" / "data" / constants.SYS_TOOL
     assert store.domain_dir() == tmp_path / "tdd" / "data" / constants.DOM_TOOL
 
-    monkeypatch.setenv(constants.ENV_SYSTEM_DIR, str(tmp_path / "sys"))
-    monkeypatch.setenv(constants.ENV_DOMAIN_DIR, str(tmp_path / "dom"))
-    assert store.system_dir() == tmp_path / "sys"
-    assert store.domain_dir() == tmp_path / "dom"
-    assert store.system_dir(str(tmp_path / "flag")) == tmp_path / "flag"
+    monkeypatch.setenv(constants.ENV_DATA_DIR, str(tmp_path / "env"))
+    assert store.system_dir() == tmp_path / "env" / constants.SYS_TOOL
+    assert store.domain_dir() == tmp_path / "env" / constants.DOM_TOOL
 
+    # Relative, as typed: made absolute, so a child in another cwd agrees.
+    flag = [constants.OPT_DATA_DIR, "flag"]
     rc, events = _run_json(
-        capsys, constants.SYS_TOOL, constants.V_CREATE, "--type", "dev", "--sys", "d1"
+        capsys,
+        constants.SYS_TOOL,
+        constants.V_CREATE,
+        "--type",
+        "dev",
+        "--sys",
+        "d1",
+        *flag,
     )
     assert rc == 0, events
-    assert descriptor.is_descriptor(tmp_path / "sys" / "d1")
+    assert descriptor.is_descriptor(tmp_path / "flag" / constants.SYS_TOOL / "d1")
+    assert os.environ[constants.ENV_DATA_DIR] == str(tmp_path / "flag")
+    rc, events = _run_json(
+        capsys,
+        constants.DOM_TOOL,
+        constants.V_CREATE,
+        "--sys",
+        "d1",
+        "--domain",
+        "x",
+        constants.OPT_DESCRIPTOR_ONLY,
+        *flag,
+    )
+    assert rc == 0, events
+    assert descriptor.is_descriptor(tmp_path / "flag" / constants.DOM_TOOL / "x")
+
+    # Every verb of both tools takes it, the ones that never read the store too.
+    monkeypatch.setenv(constants.ENV_DATA_DIR, "")
+    for tool, verb in (
+        (constants.SYS_TOOL, constants.V_LIST),
+        (constants.SYS_TOOL, constants.V_TYPES),
+        (constants.SYS_TOOL, constants.V_MANIFEST),
+        (constants.DOM_TOOL, constants.V_LIST),
+        (constants.DOM_TOOL, constants.V_STATUS),
+    ):
+        argv = [verb, *flag] + (["--domain", "x"] if verb == constants.V_STATUS else [])
+        rc, events = _run_json(capsys, tool, *argv)
+        assert rc == 0, (tool, verb, events)
+    rc, events = _run_json(capsys, constants.SYS_TOOL, constants.V_LIST, *flag)
+    assert [s["name"] for s in events[-1]["systems"]] == ["d1"]
+    assert events[-1]["store"] == str(tmp_path / "flag" / constants.SYS_TOOL)
+    monkeypatch.setenv(constants.ENV_DATA_DIR, "")
     rc, events = _run_json(capsys, constants.SYS_TOOL, constants.V_LIST)
-    assert rc == 0 and [s["name"] for s in events[-1]["systems"]] == ["d1"]
+    assert rc == 0 and events[-1]["systems"] == []
+
+
+def test_a_domain_prefix_names_the_domains_every_verb_works_on(small_store, capsys):
+    """--domain-prefix P makes the domains P_<name>: a create makes one, a
+    named --domain (a list, a destroy pattern) addresses one, and ALL, list and
+    manifest take only the P_ ones. A name already in P_ is not prefixed again,
+    so a batch child handed the prefix with its full name is the same target."""
+    from tabsdata_dev.common.systems import store
+
+    prefix = [constants.OPT_DOMAIN_PREFIX, "argh"]
+    for argv in (
+        ["--sys", "dev1", "--domain", "bar", *prefix],
+        ["--sys", "dev1", "--domain", "baz", *prefix],
+        ["--sys", "dev1", "--domain", "argh_qux", *prefix],
+        ["--sys", "dev1", "--domain", "other"],
+    ):
+        rc, events = _run_json(
+            capsys,
+            constants.DOM_TOOL,
+            constants.V_CREATE,
+            *argv,
+            constants.OPT_DESCRIPTOR_ONLY,
+        )
+        assert rc == 0, events
+    assert sorted(p.name for p in store.domain_dir().iterdir()) == [
+        "argh_bar",
+        "argh_baz",
+        "argh_qux",
+        "other",
+    ]
+
+    rc, events = _run_json(capsys, constants.DOM_TOOL, constants.V_LIST, *prefix)
+    assert [d["name"] for d in events[-1]["domains"]] == [
+        "argh_bar",
+        "argh_baz",
+        "argh_qux",
+    ]
+    rc, events = _run_json(
+        capsys, constants.DOM_TOOL, constants.V_INFO, "--domain", "ALL", *prefix
+    )
+    assert rc == 0 and [d["name"] for d in events[-1]["descriptors"]] == [
+        "argh_bar",
+        "argh_baz",
+        "argh_qux",
+    ]
+    rc, events = _run_json(
+        capsys, constants.DOM_TOOL, constants.V_STATUS, "--domain", "bar", *prefix
+    )
+    assert rc == 0, events
+
+    rc, events = _run_json(
+        capsys, constants.DOM_TOOL, constants.V_STATUS, "--domain", "ALL", *prefix
+    )
+    assert rc == 0, events
+    targets = sorted(step[2] for step in small_store)
+    assert targets == ["argh_bar", "argh_baz", "argh_qux"]
+    small_store.clear()
+    rc, events = _run_json(
+        capsys,
+        constants.DOM_TOOL,
+        constants.V_DESTROY,
+        "--domain",
+        "b*",
+        *prefix,
+        constants.OPT_FORCE,
+    )
+    assert rc == 0, events
+    assert sorted(step[2] for step in small_store) == ["argh_bar", "argh_baz"]
+    small_store.clear()
+    rc, events = _run_json(
+        capsys, constants.DOM_TOOL, constants.V_STATUS, "--domain", "bar,baz", *prefix
+    )
+    assert rc == 0, events
+    assert sorted(step[2] for step in small_store) == ["argh_bar", "argh_baz"]
 
 
 def test_capture_and_release_table_drive_the_backends_registration(
@@ -3729,7 +3848,7 @@ def _destroy_with_one_domain(tmp_path, monkeypatch, system):
 
     console.bind(render.Renderer(constants.SYS_TOOL))
     monkeypatch.setenv("_TDD_CRYPTO_KEY", "a-test-secret-long-enough")
-    monkeypatch.setenv(constants.ENV_DOMAIN_DIR, str(tmp_path / "domain"))
+    monkeypatch.setenv(constants.ENV_DATA_DIR, str(tmp_path))
     (tmp_path / "domain").mkdir()
     sys_path = tmp_path / "sys"
     info = descriptor.write_system(

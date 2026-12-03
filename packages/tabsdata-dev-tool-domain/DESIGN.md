@@ -13,8 +13,8 @@ manifests so a test suite gets the same data on every backend.
   calls `common.systems.main.run("domain")` and says nothing else: the family lives in
   `common-systems`, shared with `system` and `domain-sf`, and this package exists so the command
   has a name, a toolset and a `bin-reqs`.
-- `bin-reqs`: `docker`; `op` optional, checked where 1Password is read -- Windows has none. State: `<tdd_dir>/data/domain`, one encrypted descriptor per
-  domain, addressed by name.
+- `bin-reqs`: `docker`; `op` optional, checked where 1Password is read -- Windows has none. State: `<data_dir>/domain` (`--data-dir`,
+  else `$TDD_DATA_DIR`, else `<tdd_dir>/data`), one encrypted descriptor per domain, addressed by name.
 
 ## How it works
 
@@ -37,7 +37,8 @@ manifests so a test suite gets the same data on every backend.
   (one domain per system, named after it), `--manifest FILE` on `create` to replay a YAML
   manifest (`--sync` reconciles the store to it) and on `destroy/status`. A manifest `destroy`
   is a teardown, run whether or not its setup created everything, so an entry the store lacks
-  is already destroyed: a warning, left out of the batch, not a failure. Targets run in parallel
+  is already destroyed: a warning, left out of the batch, not a failure. `--domain-prefix P`
+  (every verb) scopes all of it to `P_` names -- see the common-systems design. Targets run in parallel
   in their own `tdd-exe` children, heaviest first, bounded by `$TDD_PARALLELISM`, and their
   events are re-emitted by the parent; `--fail-fast` stops at the first failure and
   `--report FILE` writes a JSON run record. This is how `xp` provisions. A domain entry's

@@ -212,9 +212,7 @@ def is_batch(tool: str, verb: str, rest: list[str]) -> bool:
 
 def _stored(role: str) -> list[descriptor.SystemInfo | descriptor.DomainInfo]:
     store_dir = (
-        store.domain_dir(None)
-        if role == constants.ROLE_DOMAIN
-        else store.system_dir(None)
+        store.domain_dir() if role == constants.ROLE_DOMAIN else store.system_dir()
     )
     out: list[descriptor.SystemInfo | descriptor.DomainInfo] = []
     if not store_dir.is_dir():
@@ -337,6 +335,11 @@ def _expand(tool: str, verb: str, rest: list[str]) -> list[Task]:
     )
     infos = _stored(role)
     stored = [i.name for i in infos]
+    if tool == constants.DOM_TOOL:
+        # The dispatcher has already prefixed the names and patterns --domain
+        # gives; what is left for here is ALL, which is the prefix's domains.
+        prefix = cli.peek(rest, constants.OPT_DOMAIN_PREFIX)
+        stored = [name for name in stored if cli.has_prefix(name, prefix)]
     picked = (
         [(name, True) for name in stored]
         if _is_all(sel)

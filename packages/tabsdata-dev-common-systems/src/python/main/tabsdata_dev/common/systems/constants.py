@@ -71,8 +71,7 @@ V_1P_TEMPLATE = "1p-template"
 OPT_TYPE = "--type"
 OPT_SYS = "--sys"
 OPT_DOMAIN = "--domain"
-OPT_SYS_DIR = "--sys-dir"
-OPT_DOMAIN_DIR = "--domain-dir"
+OPT_DATA_DIR = "--data-dir"
 OPT_FORCE = "--force"
 OPT_YES = "--yes"
 OPT_LATCH = "--latch"
@@ -162,8 +161,7 @@ DOCKER_NAME_PREFIX = f"{DOCKER_CONTAINER_PREFIX}_"
 # tdd's own variables carry a leading underscore when they are private to the
 # tool chain; the crypto key is one -- users set it with `tdd env set --crypto`.
 ENV_CRYPTO_KEY = "_TDD_CRYPTO_KEY"
-ENV_SYSTEM_DIR = "TDD_SYSTEM_DIR"
-ENV_DOMAIN_DIR = "TDD_DOMAIN_DIR"
+ENV_DATA_DIR = "TDD_DATA_DIR"
 ENV_BUILD_USER = "TD_BUILD_USER"
 ENV_BUILD_NUMBER = "TD_BUILD_NUMBER"
 ENV_MYSQL_IMAGE_VERSION = "MYSQL_IMAGE_VERSION"
@@ -187,14 +185,9 @@ ENV_VARS: tuple[EnvVar, ...] = (
         ENV_CRYPTO_KEY, "(required, >=12 chars)", "secret that encrypts descriptors"
     ),
     EnvVar(
-        ENV_SYSTEM_DIR,
-        "<tdd_dir>/data/system",
-        "the system store dir when --sys-dir is not given",
-    ),
-    EnvVar(
-        ENV_DOMAIN_DIR,
-        "<tdd_dir>/data/domain",
-        "the domain store dir when --domain-dir is not given",
+        ENV_DATA_DIR,
+        "<tdd_dir>/data",
+        "the store root (system/ and domain/) when --data-dir is not given",
     ),
     EnvVar(
         ENV_BUILD_USER,

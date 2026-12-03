@@ -32,9 +32,13 @@ starts from these two.
   is `d_<user>_<build>_<domain>` unless you pass `--name-in-system`.
 - **Store**: one encrypted descriptor file per name in `<tdd_dir>/data/system/` and `<tdd_dir>/data/domain/` (default
   `~/.tdd/data/`). Descriptors are AES-256-GCM under `$_TDD_CRYPTO_KEY`; every command that reads or writes the store
-  needs that key. Reinstalling tdd never touches this directory. `--sys-dir` / `--domain-dir` point one command at
-  another store, and `$TDD_SYSTEM_DIR` / `$TDD_DOMAIN_DIR` do it for every command that gets no flag (how a test
-  harness uses a scratch store).
+  needs that key. Reinstalling tdd never touches this directory. `--data-dir DIR`, on every verb of both tools, points
+  one command at another store (`DIR/system/`, `DIR/domain/`), and `$TDD_DATA_DIR` does it for every command that gets
+  no flag (how a test harness uses a scratch store).
+- **Domain prefix**: `--domain-prefix P`, on every `tdd domain` verb, keeps a set of domains apart by name. A created
+  domain is `P_<name>` (`tdd domain create --sys foo --domain bar --domain-prefix argh` makes `argh_bar`), a named one is
+  looked up as `P_<name>` (a comma list, a destroy `"X*"` and a manifest's entries too), and `--domain ALL`, `list` and
+  `manifest` take only the `P_` domains. A name already starting with `P_` is not prefixed again.
 
 ## Setup (once)
 

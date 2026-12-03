@@ -25,7 +25,6 @@ from tabsdata_dev.common.systems.systems.salesforce.backend import Salesforce
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser)
-    cli.add_domain_dir(parser)
     cli.add_size(parser)
     cli.add_force(parser)
     cli.add_data_dry_run(parser)

@@ -9,6 +9,15 @@ import pytest
 RESOURCES = pathlib.Path(__file__).parents[2] / "resources" / "test"
 
 
+@pytest.fixture(autouse=True)
+def _own_data_dir(monkeypatch):
+    """No test reads the developer's store through $TDD_DATA_DIR, and none
+    leaves one behind: a run given --data-dir sets it for itself and its
+    children (`store.use`), in this process. Set empty rather than deleted, so
+    the teardown removes what a run set; empty reads as unset."""
+    monkeypatch.setenv("TDD_DATA_DIR", "")
+
+
 @pytest.fixture
 def resource_folder(request) -> pathlib.Path:
     """src/resources/test/<test module>/: the files of the requesting module."""

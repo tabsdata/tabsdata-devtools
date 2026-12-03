@@ -55,7 +55,6 @@ _OPS = {
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser)
-    cli.add_domain_dir(parser)
     parser.add_argument(
         constants.OPT_ENTITY,
         default=constants.ENTITY_ALL,

@@ -68,7 +68,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="ssh identity file (ssh -i)",
     )
     cli.add_sys(parser, multi=False)
-    cli.add_sys_dir(parser)
     cli.add_force(parser)
     cli.add_latch(parser)
 
@@ -84,7 +83,7 @@ def run(ctx: cli.Context) -> int:
     a = ctx.args
     name = a.sys
     descriptor.validate_name(name)
-    path = store.system_path(name, a.sys_dir)
+    path = store.system_path(name)
     if path.exists() and not a.force:
         raise TdxError(
             f"system '{name}' already exists at {path} "

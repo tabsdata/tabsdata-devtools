@@ -64,7 +64,8 @@ def _log_prefix(tool: str, verb: str, argv: list[str]) -> str:
 CONFIG_PREAMBLE = """\
 # This family builds a parser per verb rather than one parser with subparsers,
 # so the tables below are one per verb, holding the options that verb takes on
-# top of --format and --verbose. A verb with nothing of its own is not listed,
+# top of the ones every verb takes (--data-dir, a domain's --domain-prefix,
+# --format and --verbose). A verb with nothing of its own is not listed,
 # and can still be configured: add its [options.VERB] table and its keys are
 # merged like any other.
 """
@@ -81,6 +82,8 @@ def config_doc(tool: str) -> core_config.Doc:
     import argparse
 
     parser = argparse.ArgumentParser(prog=f"tdd {tool}")
+    # On every verb too, so each is configured once, here.
+    dispatch._add_store_options(tool, parser)
     cli.add_format_verbose(parser)
     doc = core_config.from_parser(tool, parser, CONFIG_PREAMBLE)
     shared = set(doc.actions[""])

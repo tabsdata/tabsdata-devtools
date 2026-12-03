@@ -19,7 +19,6 @@ from tabsdata_dev.common.systems import cli, console, constants, descriptor
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_domain(parser, multi=False)
-    cli.add_domain_dir(parser)
     parser.add_argument(
         constants.OPT_TABLE,
         required=True,

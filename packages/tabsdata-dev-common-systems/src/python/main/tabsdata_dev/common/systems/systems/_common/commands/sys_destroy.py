@@ -24,7 +24,6 @@ from tabsdata_dev.common.systems.errors import TdxError
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     cli.add_sys(parser)
-    cli.add_sys_dir(parser)
     cli.add_force(parser)
     cli.add_dry_run(parser)
     cli.add_latch(parser)
@@ -33,10 +32,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _domains_of(sys_uuid: str) -> list[tuple[descriptor.DomainInfo, Path]]:
-    """The domains in the (default) domain store created in the system instance
+    """The domains in the domain store created in the system instance
     `sys_uuid`. Matched by the system's UUID, not its name, so a stale domain from
     an earlier same-named system is not mistaken for this one's."""
-    dom_dir = store.domain_dir(None)
+    dom_dir = store.domain_dir()
     out: list[tuple[descriptor.DomainInfo, Path]] = []
     if not dom_dir.is_dir():
         return out

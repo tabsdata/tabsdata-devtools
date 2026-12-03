@@ -162,8 +162,17 @@ DATA_COMMANDS = (
 )
 # The verbs a domains stage may run: a domain's create, then what fills it.
 DOMAIN_COMMANDS = ("create", *DATA_COMMANDS)
-# Options xp sets itself on every call.
-RESERVED = {"--domain", "--domain-dir", "--format", "--latch", "--verbose", "-v"}
+# Options xp sets itself on every call, and the ones that would move or rename
+# the domain it names (the store, the prefix) behind its back.
+RESERVED = {
+    "--domain",
+    "--data-dir",
+    "--domain-prefix",
+    "--format",
+    "--latch",
+    "--verbose",
+    "-v",
+}
 # ...and on create: the backend name, per run, so two runs never share one.
 CREATE_RESERVED = {"--name-in-system"}
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
