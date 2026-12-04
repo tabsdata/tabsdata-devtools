@@ -28,6 +28,8 @@ each picked for the widest reach on its system:
 - Linux: the PostgreSQL project's own apt package (PGDG,
   ``postgresql-<major>-pgvector``), built for Ubuntu 22.04. It links libc alone,
   at glibc 2.17 symbols, so it loads on any glibc distro theseus's build runs on;
+  PGDG's pool drops a build once a newer one replaces it, so the pinned one is
+  then taken from PGDG's archive (``apt-archive.postgresql.org``);
   Homebrew's Linux bottle wants glibc 2.38 (no Ubuntu 22.04, Debian 12 or RHEL 9).
   A ``.deb`` is an ``ar`` archive around a tarball, both read with the standard
   library.
@@ -84,9 +86,15 @@ OCI_INDEX = "application/vnd.oci.image.index.v1+json"
 #: PGDG's build of it: the package revision, for the oldest distribution PGDG
 #: still builds it for -- the lowest glibc.
 PGDG_PGVECTOR_BUILD = "1.pgdg22.04+2"
-PGDG_PGVECTOR_DOWNLOAD = (
-    "https://apt.postgresql.org/pub/repos/apt/pool/main/p/pgvector"
+PGDG_PGVECTOR_PACKAGE = (
+    "/pub/repos/apt/pool/main/p/pgvector"
     "/postgresql-{major}-pgvector_{version}-{build}_{arch}.deb"
+)
+#: PGDG's pool keeps only the current build of a package; a build it has
+#: replaced lives on in its archive, under the same path.
+PGDG_PGVECTOR_DOWNLOADS = (
+    "https://apt.postgresql.org" + PGDG_PGVECTOR_PACKAGE,
+    "https://apt-archive.postgresql.org" + PGDG_PGVECTOR_PACKAGE,
 )
 WINDOWS_PGVECTOR_REPOSITORY = "andreiramani/pgvector_pgsql_windows"
 WINDOWS_PGVECTOR_DOWNLOAD = (
@@ -234,13 +242,16 @@ def pgvector_archive(version: str, major: str, target: str) -> Path:
         url = WINDOWS_PGVECTOR_DOWNLOAD.format(version=version, major=major)
         return download.fetch(url, path, what=what)
     if target.endswith("linux-gnu"):
-        url = PGDG_PGVECTOR_DOWNLOAD.format(
-            major=major,
-            version=version,
-            build=urllib.parse.quote(PGDG_PGVECTOR_BUILD),
-            arch=_arch(target),
+        url, *fallbacks = (
+            template.format(
+                major=major,
+                version=version,
+                build=urllib.parse.quote(PGDG_PGVECTOR_BUILD),
+                arch=_arch(target),
+            )
+            for template in PGDG_PGVECTOR_DOWNLOADS
         )
-        return download.fetch(url, path, what=what)
+        return download.fetch(url, path, what=what, fallbacks=fallbacks)
     if not target.endswith("apple-darwin"):
         raise TdxError(f"no pgvector build is published for {target}")
     index = json.loads(
