@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import contextlib
 
-from tabsdata_dev.common.systems import constants
+from tabsdata_dev.common.systems import naming
 from tabsdata_dev.common.systems.errors import TdxError
 from tabsdata_dev.common.systems.shell import (
     compose_container_ids,
@@ -41,7 +41,7 @@ class ContainerStackHosting(ContainerHosting):
 
     def _project(self, name: str) -> str:
         # compose rejects upper-case project names
-        return f"{constants.DOCKER_NAME_PREFIX}{name}".lower()
+        return naming.docker_name(name).lower()
 
     # ---- subclass hooks ------------------------------------------------
 

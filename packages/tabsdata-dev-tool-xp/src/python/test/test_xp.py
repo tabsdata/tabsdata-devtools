@@ -796,7 +796,9 @@ def test_scratch_root_is_honoured_only_from_a_parent_xp(monkeypatch, tmp_path, c
     state.run.scratch = None
 
 
-def test_list_systems_keeps_a_long_type_apart_from_its_status(xp_root, monkeypatch, capsys):
+def test_list_systems_keeps_a_long_type_apart_from_its_status(
+    xp_root, monkeypatch, capsys
+):
     """A type as long as `redshiftprovisioned` used to run into `ok`."""
     from tabsdata_dev.tool.xp import project
 

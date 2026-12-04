@@ -18,7 +18,7 @@ import platform
 import time
 from typing import ClassVar
 
-from tabsdata_dev.common.systems import constants, options
+from tabsdata_dev.common.systems import naming, options
 from tabsdata_dev.common.systems.errors import TdxError
 from tabsdata_dev.common.systems.shell import (
     container_exists,
@@ -75,7 +75,7 @@ class SingleContainerHosting(ContainerHosting):
         return [(self.image, self.image_platform)]
 
     def container_name(self, sys_name: str) -> str:
-        return f"{constants.DOCKER_NAME_PREFIX}{sys_name}"
+        return naming.docker_name(sys_name)
 
     # ---- container hooks with defaults ----------------------------------
 
