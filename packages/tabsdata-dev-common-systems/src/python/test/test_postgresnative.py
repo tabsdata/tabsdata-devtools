@@ -184,11 +184,11 @@ def test_archives_are_fetched_into_the_shared_cache_once(tdd_dir, monkeypatch):
     assert fetches == [
         (
             "https://ghcr.io/v2/homebrew/core/pgvector/blobs/sha256:ab12",
-            "pgvector-0.8.6-aarch64-apple-darwin.bottle.tar.gz",
+            "pgvector-0.8.7-aarch64-apple-darwin.bottle.tar.gz",
             "ab12",
         ),
     ]
-    assert reads[1] == "https://ghcr.io/v2/homebrew/core/pgvector/manifests/0.8.6"
+    assert reads[1] == "https://ghcr.io/v2/homebrew/core/pgvector/manifests/0.8.7"
     # cached now: nothing is read or fetched again
     reads.clear(), fetches.clear()
     binaries.fetch_all("18.6.0", target, pgvector=True)
@@ -205,25 +205,25 @@ def test_windows_and_linux_pgvector_come_from_their_builds_for_the_major(
         return destination
 
     monkeypatch.setattr(download, "fetch", fetch)
-    binaries.pgvector_archive("0.8.6", "18", "x86_64-pc-windows-msvc")
-    binaries.pgvector_archive("0.8.6", "18", "aarch64-unknown-linux-gnu")
+    binaries.pgvector_archive("0.8.7", "18", "x86_64-pc-windows-msvc")
+    binaries.pgvector_archive("0.8.7", "18", "aarch64-unknown-linux-gnu")
     package = (
         "/pub/repos/apt/pool/main/p/pgvector/"
-        "postgresql-18-pgvector_0.8.6-1.pgdg22.04%2B2_arm64.deb"
+        "postgresql-18-pgvector_0.8.7-2.pgdg22.04%2B1_arm64.deb"
     )
     assert fetched == [
         (
             (
                 "https://github.com/andreiramani/pgvector_pgsql_windows/releases/"
-                "download/0.8.6_18/vector.v0.8.6-pg18.zip"
+                "download/0.8.7/vector.v0.8.7-pg18.zip"
             ),
             [],
-            "pgvector-0.8.6-pg18-x86_64-pc-windows-msvc.zip",
+            "pgvector-0.8.7-pg18-x86_64-pc-windows-msvc.zip",
         ),
         (
             "https://apt.postgresql.org" + package,
             ["https://apt-archive.postgresql.org" + package],
-            "pgvector-0.8.6-pg18-aarch64-unknown-linux-gnu.deb",
+            "pgvector-0.8.7-pg18-aarch64-unknown-linux-gnu.deb",
         ),
     ]
     with pytest.raises(TdxError, match="no pgvector build is published"):
