@@ -61,12 +61,14 @@ with per-system DDL. The tools `system`, `domain` and `domain-sf` are thin entry
   `TdxError` -- SQLSTATE, the server's DETAIL/HINT/CONTEXT, the schema/table/constraint it
   named, the failing statement, the target with the password stripped. The one line a person
   reads is the driver's summary; the answer is almost always in what the summary dropped.
-- Domain names are `<user>_<build>` from `TD_BUILD_USER`/`TD_BUILD_NUMBER` (else login/0).
+- The build identity `<user>_<build>` comes from `TD_BUILD_USER`/`TD_BUILD_NUMBER` (else
+  login/0): a domain's external entity is `d_<user>_<build>_<domain>`, a docker-backed system's
+  container (or compose project) `tdd_<user>_<build>_<system>` (`naming.docker_name`).
 - Host ports: every system type owns a slot of 100 from 20000, by registry order (append-only);
   a create walks its slot for free ports, `--ports` pins them --
   [docs/ports.md](../../docs/ports.md).
 - Docker containers are named from one constant (`DOCKER_CONTAINER_PREFIX`, `tdd`), which is what
-  `clean-docker` matches; `tdx2` survives only where it means the legacy descriptor format.
+  `clean-docker` matches -- every identity's, not only the current one's; `tdx2` survives only where it means the legacy descriptor format.
 
 ## File domains: what is staged, in which formats
 

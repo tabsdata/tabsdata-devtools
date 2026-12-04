@@ -73,6 +73,26 @@ def test_fetching_from_1password_is_not_a_system_verb():
     assert not {"crypto-key", "secrets"} & set(dispatch._COMMON[constants.SYS_TOOL])
 
 
+def test_docker_names_carry_the_build_identity(monkeypatch):
+    """A `docker run` container and a compose project are both
+    `tdd_<user>_<build>_<system>`, from $TD_BUILD_USER/$TD_BUILD_NUMBER
+    squeezed to identifier tokens; the project lower-cased for compose. Both
+    keep the `tdd_` prefix `clean-docker` sweeps by."""
+    monkeypatch.setenv("TD_BUILD_USER", "Jane.Doe")
+    monkeypatch.setenv("TD_BUILD_NUMBER", "42")
+    assert systems.get("postgres").container_name("pg1") == "tdd_Jane_Doe_42_pg1"
+    assert systems.get("druid")._project("Dr1") == "tdd_jane_doe_42_dr1"
+    assert (
+        systems.get("postgres")
+        .container_name("pg1")
+        .startswith(constants.DOCKER_NAME_PREFIX)
+    )
+    monkeypatch.delenv("TD_BUILD_USER")
+    monkeypatch.delenv("TD_BUILD_NUMBER")
+    monkeypatch.setattr("getpass.getuser", lambda: "ci")
+    assert systems.get("postgres").container_name("pg1") == "tdd_ci_0_pg1"
+
+
 def test_clean_docker_lists_then_refuses_without_yes_and_sweeps_with_it(
     monkeypatch, capsys
 ):

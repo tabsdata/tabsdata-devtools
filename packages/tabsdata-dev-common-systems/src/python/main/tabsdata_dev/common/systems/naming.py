@@ -11,6 +11,10 @@ name is ``d_<user>_<build>_<domain>``: ``d_`` marks it a tdx domain container,
 ``<user>_<build>`` (the build identity) namespaces the run.
 ``create --name-in-system NAME`` overrides it verbatim (no ``d_``).
 
+A docker-backed system's container (or compose project) carries the same build
+identity, ``tdd_<user>_<build>_<system>``, so two developers or CI runs sharing
+a docker daemon do not collide on a system name.
+
 The chosen name is trimmed to fit the system's max identifier length: if too
 long, it is cut to ``max-4`` and given a 2-digit ``__NN`` suffix, picking the
 lowest counter whose full name isn't already present in the system.
@@ -48,6 +52,13 @@ def build_identity() -> str:
     user = os.environ.get(constants.ENV_BUILD_USER) or _os_username()
     build = os.environ.get(constants.ENV_BUILD_NUMBER) or "0"
     return f"{_ident_token(user)}_{_ident_token(build)}"
+
+
+def docker_name(sys_name: str) -> str:
+    """A docker-backed system's container name: ``tdd_<user>_<build>_<system>``.
+    Read once, at plan time, and recorded in the descriptor -- every later verb
+    reads the descriptor, so a changed identity never orphans a system."""
+    return f"{constants.DOCKER_NAME_PREFIX}{build_identity()}_{sys_name}"
 
 
 def default_domain_prefix() -> str:

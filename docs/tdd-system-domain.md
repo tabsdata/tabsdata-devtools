@@ -88,7 +88,8 @@ tdd domain destroy      --domain pg1
   (`{name, sys, model, size}`). This is how xp builds a suite's domains.
 - **Housekeeping**: `tdd domain list`, `tdd domain status --domain ALL`, `tdd system restart --sys ALL` after a docker
   or laptop restart, `tdd system stop --sys ALL` to stop every container and native server and keep them for `restart` (a
-  no-op for cloud and credential systems), `tdd system clean-docker --yes` to sweep stray `tdd_*` containers and volumes. `tdd system destroy --sys X`
+  no-op for cloud and credential systems), `tdd system clean-docker --yes` to sweep stray `tdd_*` containers and volumes (a system's container is `tdd_<user>_<build>_<system>`, from
+  `$TD_BUILD_USER`, else the login, and `$TD_BUILD_NUMBER`, else `0`). `tdd system destroy --sys X`
   refuses while the system has domains; `--force` destroys them first (a local container's
   domains simply go with it, their descriptors removed). On `destroy` a quoted `"PREFIX*"` selects every
   stored system or domain with that prefix: `tdd domain destroy --domain "sm_aks*"` clears a smoke run's domains.
