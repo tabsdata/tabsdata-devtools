@@ -519,7 +519,7 @@ same name and pin (`18.6.0`, `TD_POSTGRESQL_VERSION` overriding it): one downloa
 The target triple comes from the platform rather than `rustc`. A fresh download is checked
 against theseus's `.sha256`; a cached one is not, since that script rewrites the Linux archive in
 place to bundle its libraries -- which tdd does not do: the server runs on the machine that
-fetched it. pgvector (`PGVECTOR_VERSION`, `0.8.6`) is in a `postgresnativepgvector` system's
+fetched it. pgvector (`PGVECTOR_VERSION`, `0.8.7`) is in a `postgresnativepgvector` system's
 tree, and only there, installed the way
 theseus's `postgresql_extensions` installs one (libraries to `lib/`, `.control`/`.sql` to
 `share/extension/`, each file by its bare name). theseus builds none, and nobody publishes one
@@ -538,7 +538,7 @@ downloaded code.
 server, for every database in it; it is created in one database, which others on the same
 server need not share. So the two `*pgvector` types are the plain ones with the files installed
 -- `postgrespgvector` the container on `pgvector/pgvector` (`images.POSTGRESPGVECTOR`, 18.6 with
-pgvector 0.8.6, the pair the native tree carries), `postgresnativepgvector` the native server
+pgvector 0.8.7, the pair the native tree carries), `postgresnativepgvector` the native server
 with them in its tree -- and installed is all they promise, as a DBA who only installed the
 package would: creating the extension is the product's job and its tests'. A domain is
 therefore created with pgvector off; `domain create --pgvector on` (`postgres/pgvector.py`,

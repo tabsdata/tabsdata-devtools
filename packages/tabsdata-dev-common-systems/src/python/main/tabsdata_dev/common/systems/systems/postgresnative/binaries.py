@@ -34,7 +34,7 @@ each picked for the widest reach on its system:
   A ``.deb`` is an ``ar`` archive around a tarball, both read with the standard
   library.
 - Windows: ``andreiramani/pgvector_pgsql_windows``, one release per
-  version and major (``<version>_<major>``).
+  version, with a build for each major.
 
 theseus-rs's own ``postgresql_extensions`` knows a third (portal-corp's
 ``pgvector_compiled``), which stops at PostgreSQL 16. The two are cached beside
@@ -77,7 +77,7 @@ RELEASE_DOWNLOAD = (
 #: The pgvector a postgresnativepgvector system installs: the one in the
 #: postgrespgvector container's image (images.POSTGRESPGVECTOR). Both sources must publish it for
 #: the PostgreSQL major in use: Homebrew's bottle tags and the Windows releases.
-PGVECTOR_VERSION = "0.8.6"
+PGVECTOR_VERSION = "0.8.7"
 HOMEBREW_PGVECTOR = "https://ghcr.io/v2/homebrew/core/pgvector"
 #: ghcr's anonymous token: Homebrew's bottles are public, but the registry API
 #: still wants a bearer.
@@ -85,7 +85,7 @@ HOMEBREW_HEADERS = {"Authorization": "Bearer QQ=="}
 OCI_INDEX = "application/vnd.oci.image.index.v1+json"
 #: PGDG's build of it: the package revision, for the oldest distribution PGDG
 #: still builds it for -- the lowest glibc.
-PGDG_PGVECTOR_BUILD = "1.pgdg22.04+2"
+PGDG_PGVECTOR_BUILD = "2.pgdg22.04+1"
 PGDG_PGVECTOR_PACKAGE = (
     "/pub/repos/apt/pool/main/p/pgvector"
     "/postgresql-{major}-pgvector_{version}-{build}_{arch}.deb"
@@ -99,7 +99,7 @@ PGDG_PGVECTOR_DOWNLOADS = (
 WINDOWS_PGVECTOR_REPOSITORY = "andreiramani/pgvector_pgsql_windows"
 WINDOWS_PGVECTOR_DOWNLOAD = (
     f"https://github.com/{WINDOWS_PGVECTOR_REPOSITORY}/releases/download"
-    "/{version}_{major}/vector.v{version}-pg{major}.zip"
+    "/{version}/vector.v{version}-pg{major}.zip"
 )
 
 #: An extension's files, by where an install puts them.
