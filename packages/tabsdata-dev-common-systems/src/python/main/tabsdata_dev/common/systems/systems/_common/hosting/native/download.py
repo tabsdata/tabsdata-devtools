@@ -11,10 +11,16 @@ Two things differ. A 4xx other than 429 fails at once -- a release asset that is
 not there will not appear on the eighth try, and eight backed-off attempts take
 two minutes to say so. And the partial file is named after the process, so two
 creates fetching the same archive at once never write into one file.
+
+A file can live at more than one address -- a package pool that keeps only the
+current build and the archive that keeps the ones it replaced -- so
+:func:`fetch` takes fallbacks, each tried when the address before it answers
+404.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 import shlex
@@ -22,6 +28,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 
 from tabsdata_dev.common.systems.errors import TdxError
@@ -68,6 +75,11 @@ def _permanent(error: Exception) -> bool:
     )
 
 
+def _missing(error: BaseException | None) -> bool:
+    """The address holds nothing: another one may."""
+    return isinstance(error, urllib.error.HTTPError) and error.code == 404
+
+
 def _attempts(url: str, headers: dict[str, str] | None, what: str, action):
     """Run ``action(attempt)`` until it returns, retrying what a retry can fix."""
     last: Exception | None = None
@@ -83,7 +95,7 @@ def _attempts(url: str, headers: dict[str, str] | None, what: str, action):
     raise TdxError(
         f"could not fetch {what} from {url}: {last}",
         f"the same request with curl:\n  {equivalent_curl(url, headers)}",
-    )
+    ) from last
 
 
 def read(url: str, *, what: str, headers: dict[str, str] | None = None) -> bytes:
@@ -103,13 +115,15 @@ def fetch(
     what: str,
     headers: dict[str, str] | None = None,
     sha256: str = "",
+    fallbacks: Sequence[str] = (),
 ) -> Path:
     """Download `url` to `destination`, which appears only once complete and,
-    when `sha256` is given, only when the bytes hash to it."""
+    when `sha256` is given, only when the bytes hash to it. Each of `fallbacks`
+    is tried, in order, when the address before it answers 404."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_name(f"{destination.name}.partial-{os.getpid()}")
 
-    def once(attempt: int) -> Path:
+    def once(url: str, attempt: int) -> Path:
         print(f">>> downloading {what} (attempt {attempt}/{DOWNLOAD_ATTEMPTS}): {url}")
         digest = hashlib.sha256()
         done = 0
@@ -135,4 +149,12 @@ def fetch(
         print(f">>> {what}: {done} bytes, cached at {destination}")
         return destination
 
-    return _attempts(url, headers, what, once)
+    *earlier, last = url, *fallbacks
+    for source in earlier:
+        try:
+            return _attempts(source, headers, what, functools.partial(once, source))
+        except TdxError as error:
+            if not _missing(error.__cause__):
+                raise
+            print(f">>> {what} is not at {source}: trying its next address")
+    return _attempts(last, headers, what, functools.partial(once, last))

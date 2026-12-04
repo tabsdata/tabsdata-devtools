@@ -200,24 +200,29 @@ def test_windows_and_linux_pgvector_come_from_their_builds_for_the_major(
 ):
     fetched = []
 
-    def fetch(url, destination, *, what, headers=None, sha256=""):
-        fetched.append((url, destination.name))
+    def fetch(url, destination, *, what, headers=None, sha256="", fallbacks=()):
+        fetched.append((url, list(fallbacks), destination.name))
         return destination
 
     monkeypatch.setattr(download, "fetch", fetch)
     binaries.pgvector_archive("0.8.6", "18", "x86_64-pc-windows-msvc")
     binaries.pgvector_archive("0.8.6", "18", "aarch64-unknown-linux-gnu")
-    pool = "https://apt.postgresql.org/pub/repos/apt/pool/main/p/pgvector/"
+    package = (
+        "/pub/repos/apt/pool/main/p/pgvector/"
+        "postgresql-18-pgvector_0.8.6-1.pgdg22.04%2B2_arm64.deb"
+    )
     assert fetched == [
         (
             (
                 "https://github.com/andreiramani/pgvector_pgsql_windows/releases/"
                 "download/0.8.6_18/vector.v0.8.6-pg18.zip"
             ),
+            [],
             "pgvector-0.8.6-pg18-x86_64-pc-windows-msvc.zip",
         ),
         (
-            pool + "postgresql-18-pgvector_0.8.6-1.pgdg22.04%2B2_arm64.deb",
+            "https://apt.postgresql.org" + package,
+            ["https://apt-archive.postgresql.org" + package],
             "pgvector-0.8.6-pg18-aarch64-unknown-linux-gnu.deb",
         ),
     ]
@@ -395,6 +400,60 @@ def test_a_missing_asset_fails_at_once_with_the_curl_that_reproduces_it(
         "curl --fail" in err.value.details and "https://h/x.tar.gz" in err.value.details
     )
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_file_its_address_lacks_comes_from_the_next_one(tmp_path, monkeypatch):
+    calls = []
+
+    def moved(url, headers):
+        calls.append(url)
+        if url == "https://pool/x.deb":
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return _Response(b"bytes")
+
+    monkeypatch.setattr(download, "_open", moved)
+    monkeypatch.setattr(download.time, "sleep", lambda s: pytest.fail("retried"))
+    dest = tmp_path / "x.deb"
+    fetched = download.fetch(
+        "https://pool/x.deb", dest, what="x", fallbacks=["https://archive/x.deb"]
+    )
+    assert fetched == dest and dest.read_bytes() == b"bytes"
+    assert calls == ["https://pool/x.deb", "https://archive/x.deb"]
+
+
+def test_only_a_missing_file_moves_on_to_the_next_address(tmp_path, monkeypatch):
+    calls = []
+
+    def refused(url, headers):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+
+    monkeypatch.setattr(download, "_open", refused)
+    with pytest.raises(TdxError, match="403"):
+        download.fetch(
+            "https://pool/x.deb",
+            tmp_path / "x.deb",
+            what="x",
+            fallbacks=["https://archive/x.deb"],
+        )
+    assert calls == ["https://pool/x.deb"]
+
+    calls.clear()
+
+    def missing(url, headers):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(download, "_open", missing)
+    with pytest.raises(TdxError, match="404") as err:
+        download.fetch(
+            "https://pool/x.deb",
+            tmp_path / "x.deb",
+            what="x",
+            fallbacks=["https://archive/x.deb"],
+        )
+    assert calls == ["https://pool/x.deb", "https://archive/x.deb"]
+    assert "https://archive/x.deb" in err.value.details
 
 
 def test_a_download_lands_only_when_its_checksum_matches(tmp_path, monkeypatch):

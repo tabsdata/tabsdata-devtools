@@ -527,7 +527,8 @@ build for the three systems at PostgreSQL 18, so each takes the build that reach
 it: macOS Homebrew's bottle (by version tag from ghcr; the oldest macOS's, which every later one
 runs; checked against the digest it is named by), Linux the PostgreSQL project's own apt package
 for Ubuntu 22.04 (PGDG; libc only, at glibc 2.17 symbols -- read with the standard library, a
-`.deb` being an `ar` around a tarball), Windows `andreiramani/pgvector_pgsql_windows`'s release
+`.deb` being an `ar` around a tarball; taken from PGDG's archive, `apt-archive.postgresql.org`,
+once its pool has replaced the pinned build with a newer one), Windows `andreiramani/pgvector_pgsql_windows`'s release
 for the major. Rejected: Homebrew's Linux bottle, which needs glibc 2.38 (no Ubuntu 22.04, Debian
 12 or RHEL 9); portal-corp's `pgvector_compiled`, the source theseus's crate knows, which stops
 at PostgreSQL 16; building from source, which needs a compiler (MSVC on Windows) and runs
