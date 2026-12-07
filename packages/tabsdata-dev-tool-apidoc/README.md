@@ -84,7 +84,7 @@ package (griffe's default would load it as one — a single distribution's slice
 ## The spec file
 
 A JSON object naming what to document and how. `--spec FILE` reads one; without it the tool
-uses the one it carries, a copy of tabsdata-os's `variant/config/apidoc-spec.json`
+uses the one it carries, edited at the repo root's `apidoc-tool/apidoc-spec.json`
 (`export-spec` writes it out). Every key but `modules` is optional.
 
 ```json

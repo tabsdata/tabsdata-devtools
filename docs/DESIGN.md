@@ -125,8 +125,9 @@ refuses an undeclared, unpinned binary at the point of use. Everything else a to
 carried by its package and found with `importlib.resources` -- never an OS path, the cwd or
 `__file__` arithmetic: the same code runs editable, as a wheel, and in a relocated dir. A tree
 that is *edited* rather than only read -- `tabsdata-dev-shell`'s scripts, `<repo>/smoke-tool/`,
-`<repo>/xp-tool/` -- stays where it is edited and is `force-include`d into the wheel, which has
-no effect on an editable install; those three locate both layouts, probing for a file they know.
+`<repo>/xp-tool/`, `<repo>/apidoc-tool/` -- stays where it is edited and is `force-include`d into
+the wheel, which has no effect on an editable install; each locates both layouts, probing for a
+file it knows.
 
 No code holds a script, template or data file as a string literal. A package's own are in
 `src/resources/main/`, force-included as `resources/` beside its module, and read through

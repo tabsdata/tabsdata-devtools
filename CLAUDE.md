@@ -81,7 +81,8 @@ holds the user's system and domain descriptors.
    command runs (`--help` excepted); optional is allowed but checked only where it is used --
    alternatives such as the venv managers, and `op`, which no machine (Windows) has to have.
    A tree that is *edited* stays where it is edited and is `force-include`d into the wheel —
-   the shell scripts, `<repo>/smoke-tool/`, `<repo>/xp-tool/` (xp's suites and connections);
+   the shell scripts, `<repo>/smoke-tool/`, `<repo>/xp-tool/` (xp's suites and connections),
+   `<repo>/apidoc-tool/` (apidoc's spec);
    `force-include` does nothing for an editable install, so each locates both layouts.
    No script, template or data file is a string literal in code: a package's own live in
    `src/resources/main/` (force-included as `resources/`, read via `common.core.resources`;
