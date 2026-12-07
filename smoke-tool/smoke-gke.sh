@@ -144,8 +144,10 @@ options:
                       rolling window of the running command's last lines)
   --help, -h          this help
 
-The drivers added to the instance's fn and ag venvs (tdkserver venv update):
-  psycopg2-binary==2.9.12  oracledb==3.2.0
+What the venv-update stage adds to the instance's fn and ag venvs (tdkserver venv update):
+  tabsdata 2.5.0 and newer ship the DB drivers, so a dummy package, there only to
+  exercise the update: pyjokes==0.8.3
+  older tabsdata, the DB drivers: psycopg2-binary==2.9.12  oracledb==3.2.0
 
 Worker logs: the run gives the apiserver the Google service account
 td-<namespace>-apiserver and the log view tabsdata-<namespace> (each reused if
@@ -192,8 +194,6 @@ LOG=""
 PROFILE=""               # --profile: defaults to $BASE once --name is known
 VERBOSE=0
 TDD_DIR_OPT="${TDD_DIR:-$HOME/.tdd}"
-REQUIREMENTS="psycopg2-binary==2.9.12
-oracledb==3.2.0"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -296,6 +296,7 @@ LOGS_DIR="${LOG%.log}-worker-logs"   # the live and archived copies the worker-l
 WORK="$(mktemp -d "$COMMON_TMP/smoke-$INSTANCE-$STAMP.XXXX")"
 SERVER="http://127.0.0.1:$FORWARD_PORT"
 TABSDATA_SPEC="tabsdata${TD_EXTRAS:+[$TD_EXTRAS]}==$TD_VERSION"
+REQUIREMENTS="$(common_venv_requirements "$TD_VERSION")"
 TDK_OPTS=(-y --accept-terms y)
 CONFIGS="$HOME/.tabsdata/instances/$INSTANCE/init/input/configs"
 # tdkserver resolves the cluster and the namespace from the kubeconfig's CURRENT
@@ -577,7 +578,7 @@ common_screen "  --log               $LOG"
 common_screen "  --tdd-dir           $TDD_DIR_OPT"
 common_screen "  --verbose           $([ "$VERBOSE" = 1 ] && echo yes || echo "no (rolling window of $WINDOW log lines)")"
 common_screen "  server              $SERVER through kubectl port-forward service/net-apiserver $FORWARD_PORT:$PORT"
-common_screen "  drivers for fn/ag   $(printf '%s' "$REQUIREMENTS" | tr '\n' ' ')"
+common_screen "  added to fn/ag      $(printf '%s' "$REQUIREMENTS" | tr '\n' ' ')"
 common_screen "  worker logs         service account $GKE_GSA and view $GKE_VIEW, then test/test as $LOGS_PROJECT, read live, then back from Cloud Logging once its pods are gone, and compared"
 common_xp_expand_all
 
@@ -784,7 +785,7 @@ common_kubeportforward_stop
 common_run tdd tdkserver stop --instance "$INSTANCE" "${TDK_OPTS[@]}"
 common_run common_tdkserver_expect "$INSTANCE" stopped
 
-common_stage venv-update "update the instance's fn and ag venvs with the DB drivers"
+common_stage venv-update "update the instance's fn and ag venvs"
 printf '%s\n' "$REQUIREMENTS" > "$WORK/requirements.txt"
 common_note "requirements: $(printf '%s' "$REQUIREMENTS" | tr '\n' ' ')"
 # Both venvs in one call: every call rebuilds all three venvs and sends all

@@ -670,6 +670,18 @@ function common_cloud_connectors {
     'cloud-connectors'
 }
 
+# common_venv_requirements TD_VERSION -- what the venv-update stage adds to the
+# instance's fn and ag venvs, one requirement each: the DB drivers before 2.5.0,
+# which ships its own; from 2.5.0 a dummy package, only to exercise `tdkserver
+# venv update` (see _common.sh).
+function common_venv_requirements {
+    param([string]$Version)
+    if ($Version -match '^(1\.|2\.[0-4]\.)') {
+        return @('psycopg2-binary==2.9.12', 'oracledb==3.2.0')
+    }
+    @('pyjokes==0.8.3')
+}
+
 # common_xp_expand_all -- `--xp-suites ALL` becomes the suite dirs `tdd xp
 # list-suites` reports, in SUITE_LIST and STAGE_NAMES (see _common.sh).
 function common_xp_expand_all {

@@ -43,6 +43,8 @@
 #                                         the same for a multi-line PEM: a YAML block scalar
 #   common_cloud_connectors TD_VERSION   the cloud-connectors selectors of a default suite list: the
 #                                         dir, or its suites by name before the AWS Glue connector
+#   common_venv_requirements TD_VERSION  what the venv-update stage adds to the fn/ag venvs, one
+#                                         requirement a line
 #   common_xp_expand_all                 --xp-suites ALL -> every suite dir, in SUITE_LIST and
 #                                         STAGE_NAMES; once tdd is loaded, before the first stage
 #                                         `tdkserver status` must agree with the expected state
@@ -785,6 +787,20 @@ common_cloud_connectors() {
         1.* | 2.0.* | 2.1.* | 2.2.* | 2.3.*) printf '%s' "cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake" ;;
         2.4.*) printf '%s' "cloud-connectors/awsglue,cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake" ;;
         *) printf '%s' "cloud-connectors" ;;
+    esac
+}
+
+# common_venv_requirements TD_VERSION -- print what the venv-update stage adds to
+# the instance's fn and ag venvs, one requirement a line. Before 2.5.0 tabsdata
+# had no DB driver of its own and the suites need postgres' and oracle's. From
+# 2.5.0 it ships them, pinned (oracledb 26.1.0, psycopg2-binary 2.9.13), so a
+# driver pinned here would only conflict; the stage still runs, to exercise
+# `tdkserver venv update`, with a dummy package: pure Python, no dependencies,
+# and not one of tabsdata's, so the update has something of its own to install.
+common_venv_requirements() {
+    case "$1" in
+        1.* | 2.0.* | 2.1.* | 2.2.* | 2.3.* | 2.4.*) printf '%s\n%s' "psycopg2-binary==2.9.12" "oracledb==3.2.0" ;;
+        *) printf '%s' "pyjokes==0.8.3" ;;
     esac
 }
 
