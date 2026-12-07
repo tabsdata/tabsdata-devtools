@@ -110,8 +110,10 @@ options:
                       and a stage's commands collapse into `ok` when it passes)
   --help, -h          this help
 
-The drivers added to the instance's fn and ag venvs (tdkserver venv update):
-  psycopg2-binary==2.9.12  oracledb==3.2.0
+What the venv-update stage adds to the instance's fn and ag venvs (tdkserver venv update):
+  tabsdata 2.5.0 and newer ship the DB drivers, so a dummy package, there only to
+  exercise the update: pyjokes==0.8.3
+  older tabsdata, the DB drivers: psycopg2-binary==2.9.12  oracledb==3.2.0
 '@ | common_help $REQUIRED_OPTIONS
 }
 
@@ -142,7 +144,6 @@ $LOG_OPT = ''
 $PROFILE_NAME = ''          # --profile ($PROFILE is PowerShell's own); defaults to $BASE
 $VERBOSE_OPT = 0
 $TDD_DIR_OPT = if ($env:TDD_DIR) { $env:TDD_DIR } else { Join-Path $HOME '.tdd' }
-$REQUIREMENTS = @('psycopg2-binary==2.9.12', 'oracledb==3.2.0')
 
 $valued = @{
     '--name' = 'NAME'; '--llm-domain' = 'LLM_SYSTEM'; '--expect-pods' = 'EXPECT_PODS'
@@ -220,6 +221,7 @@ $WORK = Join-Path $COMMON_TMP "smoke-$INSTANCE-$STAMP.$([IO.Path]::GetRandomFile
 New-Item -ItemType Directory -Force -Path $WORK | Out-Null
 $SERVER = "localhost:$PORT"
 $TABSDATA_SPEC = if ($TD_EXTRAS) { "tabsdata[$TD_EXTRAS]==$TD_VERSION" } else { "tabsdata==$TD_VERSION" }
+$REQUIREMENTS = @(common_venv_requirements $TD_VERSION)
 $TDK_OPTS = @('-y', '--accept-terms', 'y')   # every tdkserver call accepts the terms
 $INDEX_OPTS = @(if ($UV_INDEX_URI) { '--index', $UV_INDEX_URI, '--index-strategy', 'unsafe-best-match' })
 if ($SUITES -eq '@default') { $SUITES = "$SUITES_HEAD,$(common_cloud_connectors $TD_VERSION)" }
@@ -279,7 +281,7 @@ common_screen "  --profile           $PROFILE_NAME   -> tdk COMMAND --profile $P
 common_screen "  --log               $LOG"
 common_screen "  --tdd-dir           $TDD_DIR_OPT"
 common_screen "  --verbose           $(if ($VERBOSE_OPT) { 'yes' } else { "no (rolling window of $WINDOW log lines)" })"
-common_screen "  drivers for fn/ag   $($REQUIREMENTS -join ' ')"
+common_screen "  added to fn/ag      $($REQUIREMENTS -join ' ')"
 common_xp_expand_all
 
 
@@ -459,8 +461,8 @@ common_stage stop-1 'tdkserver stop'
 common_run tdd tdkserver stop --instance $INSTANCE @TDK_OPTS
 common_run common_tdkserver_expect $INSTANCE stopped
 
-common_stage venv-update "update the instance's fn and ag venvs with the DB drivers"
-# The drivers belong to the INSTANCE's fn/ag venvs, never to the client venv.
+common_stage venv-update "update the instance's fn and ag venvs"
+# What is added belongs to the INSTANCE's fn/ag venvs, never to the client venv.
 $requirementsFile = Join-Path $WORK 'requirements.txt'
 Set-Content -LiteralPath $requirementsFile -Value $REQUIREMENTS
 common_note "requirements: $($REQUIREMENTS -join ' ')"

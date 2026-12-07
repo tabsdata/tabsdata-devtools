@@ -298,6 +298,16 @@ runs `cloud-connectors/az` alone and needs nothing. Rejected: asking the install
 the connector, which only answers after the install stage, when the stages have been announced
 and the systems checked.
 
+**What `venv-update` adds follows `--td-version` too** (`common_venv_requirements`, both
+families, every script). Before 2.5.0 tabsdata had no DB driver of its own, so the stage adds
+the two the suites need, `psycopg2-binary==2.9.12` and `oracledb==3.2.0`. From 2.5.0 (OS-6452)
+tabsdata ships oracledb, psycopg2-binary and pymysql, pinned, and the venv build takes its pins
+as constraints, so any other version is unresolvable: the run failed there. The stage stays, to
+exercise `tdkserver venv update` and the stop/update/start cycle, and adds a dummy package,
+`pyjokes==0.8.3`: pure Python, no dependencies, and not one of tabsdata's, so the update installs
+something of its own. Rejected: repeating tabsdata's driver pins here (they drift again on its
+next bump) and skipping the stage (venv update would go untested on current tabsdata).
+
 `smoke-km --td-storage fs|aws|azure|gcs` (default `fs`) is where the instance keeps its storage.
 `fs` is tabsdata's own: kminus mounts ROOT, BUNDLES and IMAGES under a folder of the instance
 (`${{system:tdk_storage_url}}`, no options). A cloud names the storage system behind it (`s3`,

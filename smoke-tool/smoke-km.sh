@@ -109,8 +109,10 @@ options:
                       and a stage's commands collapse into `ok` when it passes)
   --help, -h          this help
 
-The drivers added to the instance's fn and ag venvs (tdkserver venv update):
-  psycopg2-binary==2.9.12  oracledb==3.2.0
+What the venv-update stage adds to the instance's fn and ag venvs (tdkserver venv update):
+  tabsdata 2.5.0 and newer ship the DB drivers, so a dummy package, there only to
+  exercise the update: pyjokes==0.8.3
+  older tabsdata, the DB drivers: psycopg2-binary==2.9.12  oracledb==3.2.0
 HELP
 }
 
@@ -137,8 +139,6 @@ LOG=""
 PROFILE=""               # --profile: defaults to $BASE once --name is known
 VERBOSE=0
 TDD_DIR_OPT="${TDD_DIR:-$HOME/.tdd}"
-REQUIREMENTS="psycopg2-binary==2.9.12
-oracledb==3.2.0"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -220,6 +220,7 @@ LOG="${LOG:-$COMMON_TMP/smoke-$INSTANCE-$STAMP.log}"
 WORK="$(mktemp -d "$COMMON_TMP/smoke-$INSTANCE-$STAMP.XXXX")"
 SERVER="localhost:$PORT"
 TABSDATA_SPEC="tabsdata${TD_EXTRAS:+[$TD_EXTRAS]}==$TD_VERSION"
+REQUIREMENTS="$(common_venv_requirements "$TD_VERSION")"
 TDK_OPTS=(-y --accept-terms y)       # after `rm -rf ~/.tabsdata` every tdkserver call must accept the terms again
 SUITE_LIST=()
 for suite in $(printf '%s' "$SUITES" | tr ',' ' '); do SUITE_LIST[${#SUITE_LIST[@]}]="$suite"; done
@@ -282,7 +283,7 @@ common_screen "  --profile           $PROFILE   -> tdk COMMAND --profile $PROFIL
 common_screen "  --log               $LOG"
 common_screen "  --tdd-dir           $TDD_DIR_OPT"
 common_screen "  --verbose           $([ "$VERBOSE" = 1 ] && echo yes || echo "no (rolling window of $WINDOW log lines)")"
-common_screen "  drivers for fn/ag   $(printf '%s' "$REQUIREMENTS" | tr '\n' ' ')"
+common_screen "  added to fn/ag      $(printf '%s' "$REQUIREMENTS" | tr '\n' ' ')"
 common_xp_expand_all
 
 
@@ -491,8 +492,8 @@ common_stage stop-1 "tdkserver stop"
 common_run tdd tdkserver stop --instance "$INSTANCE" "${TDK_OPTS[@]}"
 common_run common_tdkserver_expect "$INSTANCE" stopped
 
-common_stage venv-update "update the instance's fn and ag venvs with the DB drivers"
-# The drivers belong to the INSTANCE's fn/ag venvs, never to the client venv.
+common_stage venv-update "update the instance's fn and ag venvs"
+# What is added belongs to the INSTANCE's fn/ag venvs, never to the client venv.
 printf '%s\n' "$REQUIREMENTS" > "$WORK/requirements.txt"
 common_note "requirements: $(printf '%s' "$REQUIREMENTS" | tr '\n' ' ')"
 # Both venvs in one call: every call rebuilds all three venvs and sends all
