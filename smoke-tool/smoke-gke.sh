@@ -727,6 +727,11 @@ common_run tdd tdkserver init --provider "$PROVIDER" --instance "$INSTANCE" --ku
 common_run test -d "$CONFIGS"
 
 common_stage configure "fill the config files from the domains: database, storage, LLM key, uv index, function pod sizing"
+# The configs as init wrote them, before any fill, for placeholders-left:
+# tdkserver takes a named value supplied in one file for every file holding the
+# same placeholder (from 2.5.0, apiserver's database CA is dbmanager's), so the
+# check needs to see what each file started with.
+common_run cp -R "$CONFIGS" "$WORK/configs.init"
 # Named placeholders are shared across files; the storage file's ${{secret}}
 # are positional. Values travel in the environment, never on a command line.
 common_note "database: \${{literal:tdk_database_*}} and \${{secret:postgres_system_*}} from $DB_DOMAIN"
@@ -755,7 +760,7 @@ if [ -n "$UV_INDEX_URI" ]; then
 fi
 common_note "tabsdata.yaml: function pods memory $FN_MEMORY, disk $FN_DISK (pods.function.resources)"
 common_run tdd _smoke set-fn-resources --file "$CONFIGS/tabsdata.yaml" --memory "$FN_MEMORY" --disk "$FN_DISK"
-common_run tdd _smoke placeholders-left --dir "$CONFIGS"
+common_run tdd _smoke placeholders-left --dir "$CONFIGS" --init-dir "$WORK/configs.init"
 common_run tdd tdkserver config check --instance "$INSTANCE" --init --accept-terms y
 
 common_stage create "tdkserver create (upload the config), then delete the plaintext input folder"

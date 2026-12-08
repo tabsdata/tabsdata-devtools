@@ -108,6 +108,15 @@ it from the tdd dir known so far, and is printed plain without one.
   double-quoted scalar: bare, a value that is JSON reads back as a mapping and tdkserver
   refuses the config's shape. aws alone writes an empty credential as it is, as eks always
   did; gcp and azure leave it for `placeholders-left` to name.
+- `placeholders-left` follows tdkserver's rule: a named `literal:`/`secret:` value supplied in
+  one file is supplied for every file holding the same placeholder (tdkserver's resolver
+  harvests it, and `tdkserver config check` counts it as given). Seeing that needs what each
+  file started with, so the eks, aks and gke scripts copy the configs to `$WORK/configs.init`
+  right after `init` and pass it as `--init-dir`; a placeholder some file had there and no
+  longer has is not left anywhere. Filling every file instead would mean one script edit per
+  new file that shares a value -- 2.5.0's gke `apiserver.database.yaml` asks for the database CA
+  `dbmanager.database.yaml` already gets. `tdkserver config check` alone is no gate: it reports
+  and exits 0. A bare `${{secret}}` has no name, so it is never supplied from another file.
 
 ## Running one
 

@@ -190,6 +190,22 @@ def test_every_cluster_smoke_collects_the_cluster_s_account_of_a_failure():
         assert "common_k8s_report" in hook, path.name
 
 
+def test_the_cloud_smokes_check_placeholders_against_the_init_configs():
+    """A named value supplied in one file is supplied for all (tdkserver's
+    rule), so each cloud script copies the configs as init wrote them before
+    the first fill, and placeholders-left compares against that copy."""
+    copy = 'common_run cp -R "$CONFIGS" "$WORK/configs.init"'
+    check = (
+        'common_run tdd _smoke placeholders-left --dir "$CONFIGS"'
+        ' --init-dir "$WORK/configs.init"'
+    )
+    for name in ("smoke-eks.sh", "smoke-aks.sh", "smoke-gke.sh"):
+        text = (smoke.scripts_dir() / name).read_text()
+        assert text.index("common_stage configure") < text.index(copy), name
+        assert text.index(copy) < text.index("common_fill_placeholder"), name
+        assert text.index(copy) < text.index(check), name
+
+
 def test_the_gke_smoke_fills_the_database_ca_before_checking_placeholders():
     """Cloud SQL signs with a per-instance CA, so gke's dbmanager template is the
     only one asking for the certificate inline as a `secret:` -- eks, aks and

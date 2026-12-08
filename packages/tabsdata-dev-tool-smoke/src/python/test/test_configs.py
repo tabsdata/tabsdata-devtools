@@ -120,6 +120,56 @@ def test_placeholders_left_names_only_the_required_ones(tmp_path):
     assert configs.placeholders_left(tmp_path) == []
 
 
+def _configs(folder, files):
+    folder.mkdir()
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_placeholders_left_counts_a_named_value_supplied_in_another_file(tmp_path):
+    """tdkserver fills a `literal:`/`secret:` placeholder in every file once one
+    file supplies it -- 2.5.0's gke apiserver.database.yaml asks for the database
+    CA dbmanager's file already got. With the init copy, that is not left; a
+    name filled nowhere still is, every line of it."""
+    pem = "ssl_root_cert_pem: ${{secret:tdk_database_ssl_root_cert_pem}}\n"
+    host = "host: ${{literal:tdk_database_host}}\n"
+    init = _configs(
+        tmp_path / "init",
+        {"dbmanager.database.yaml": pem, "apiserver.database.yaml": pem + host + pem},
+    )
+    folder = _configs(
+        tmp_path / "configs",
+        {
+            "dbmanager.database.yaml": "ssl_root_cert_pem: |\n  PEM\n",
+            "apiserver.database.yaml": pem + host + pem,
+        },
+    )
+    api = folder / "apiserver.database.yaml"
+    assert configs.placeholders_left(folder, init) == [f"{api}:2:{host.rstrip()}"]
+    # without the init copy every line is left, as before
+    assert len(configs.placeholders_left(folder)) == 3
+
+
+def test_placeholders_left_never_counts_a_bare_secret_from_another_file(tmp_path):
+    """A bare `${{secret}}` (the storage keys) has no name: filling one says
+    nothing about another."""
+    init = _configs(
+        tmp_path / "init", {"a.yaml": "k: ${{secret}}\n", "b.yaml": "k: ${{secret}}\n"}
+    )
+    folder = _configs(
+        tmp_path / "configs", {"a.yaml": "k: v\n", "b.yaml": "k: ${{secret}}\n"}
+    )
+    assert configs.placeholders_left(folder, init) == [
+        f"{folder / 'b.yaml'}:1:k: " + "${{secret}}"
+    ]
+
+
+def test_placeholders_left_refuses_a_missing_init_folder(tmp_path):
+    with pytest.raises(errors.ToolError, match="no init configs folder"):
+        configs.placeholders_left(tmp_path, tmp_path / "missing")
+
+
 STORAGE_ENV = {
     "STORD__URI": "s3://bucket/run/",
     "STORS__REGION": "eu-west-1",

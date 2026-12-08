@@ -105,6 +105,12 @@ def configure(p: argparse.ArgumentParser) -> None:
         help="fail while a required placeholder remains in DIR/*.yaml",
     )
     left.add_argument("--dir", required=True, help="the configs folder")
+    left.add_argument(
+        "--init-dir",
+        default=None,
+        help="the configs as tdkserver init wrote them: a named placeholder "
+        "filled in one file then counts for every file, as tdkserver fills it",
+    )
 
     ev = sub.add_parser(
         "event-field",
@@ -412,7 +418,8 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
             )
         return out.ok(f"filled: {', '.join(found['filled']) or '(nothing)'}", **found)
     if args.action == "placeholders-left":
-        left = configs.placeholders_left(pathlib.Path(args.dir))
+        init = pathlib.Path(args.init_dir) if args.init_dir else None
+        left = configs.placeholders_left(pathlib.Path(args.dir), init)
         if left:
             for line in left:
                 out.info(f"  {line}")

@@ -163,13 +163,42 @@ def fill_pem(paths: list[pathlib.Path], placeholder: str, value: str) -> int:
     return len(value.splitlines())
 
 
-def placeholders_left(folder: pathlib.Path) -> list[str]:
+def _named(text: str) -> set[str]:
+    """The named required placeholders in TEXT, as they are written. A bare
+    `${{secret}}` has no name, so no other file can supply it."""
+    return {m.group(0) for m in REQUIRED_PLACEHOLDER.finditer(text) if m.group(2)}
+
+
+def _supplied(folder: pathlib.Path, init: pathlib.Path) -> set[str]:
+    """The named placeholders some file had in INIT -- the configs as
+    `tdkserver init` wrote them, its templates -- and no longer has in FOLDER.
+    tdkserver takes a `literal:`/`secret:` value supplied in one file for every
+    file holding the same placeholder (its resolver's `harvest_supplied`, and
+    `tdkserver config check`'s settled categories), so one is enough."""
+    supplied: set[str] = set()
+    for before in sorted(init.glob("*.yaml")):
+        after = folder / before.name
+        if after.is_file():
+            supplied |= _named(_read(before)) - _named(_read(after))
+    return supplied
+
+
+def placeholders_left(
+    folder: pathlib.Path, init: pathlib.Path | None = None
+) -> list[str]:
     """`FILE:LINE:TEXT` for every required placeholder left in FOLDER/*.yaml.
-    An unfilled placeholder line holds no value, so it is shown as it is."""
+    An unfilled placeholder line holds no value, so it is shown as it is.
+
+    With INIT, a named placeholder that was filled in another file is not left:
+    tdkserver fills it from there, as `_supplied` says."""
+    if init is not None and not init.is_dir():
+        raise errors.ToolError(f"no init configs folder: {init}")
+    supplied = _supplied(folder, init) if init is not None else set()
     left = []
     for path in sorted(folder.glob("*.yaml")):
         for n, line in enumerate(_read(path).splitlines(), start=1):
-            if REQUIRED_PLACEHOLDER.search(line):
+            found = {m.group(0) for m in REQUIRED_PLACEHOLDER.finditer(line)}
+            if found - supplied:
                 left.append(f"{path}:{n}:{line}")
     return left
 
