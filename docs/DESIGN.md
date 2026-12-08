@@ -207,7 +207,7 @@ the tree and the generator blind to it.
 | [`pycache`](../packages/tabsdata-dev-tool-pycache/DESIGN.md) | purge the uv and pip caches by package prefix |
 | [`ide`](../packages/tabsdata-dev-tool-ide/DESIGN.md) | a JetBrains project (RustRover, PyCharm): `connectors/python/` packages' roots and the active venv as interpreter |
 | [`pqt`](../packages/tabsdata-dev-tool-pqt/DESIGN.md), [`jq`](../packages/tabsdata-dev-tool-jq/DESIGN.md) | parquet-tools (pinned by `xp`) and the machine's jq, passed through |
-| [`twine`](../packages/tabsdata-dev-tool-twine/DESIGN.md) | twine, pinned in a toolset of its own, passed through (credentials from `tdd env set --pypi-twine`) |
+| [`twine`](../packages/tabsdata-dev-tool-twine/DESIGN.md) | twine, pinned in a toolset of its own, passed through (credentials by `-u`/`-p`, from `tdd env set --pypi-uv-publish`) |
 | [`ci`](../packages/tabsdata-dev-tool-ci/DESIGN.md) | GitHub Actions runs through `gh`: download a run's artifacts in parallel |
 | [`admin`](../packages/tabsdata-dev-tool-admin/DESIGN.md) | the aws, az, gcloud or snow (Snowflake) CLI run as the administrator a cloud admin system's descriptor holds (`adminaws`, `adminazure`, `admingcp`, `adminsnowflake`); `--status` checks access |
 | [`_1p`](../packages/tabsdata-dev-tool-1p/DESIGN.md) | 1Password: the crypto key and a vault's secrets as export lines (for `tdd env set`), and pushing an item to a vault |

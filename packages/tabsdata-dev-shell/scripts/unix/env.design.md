@@ -18,13 +18,14 @@ crypto key, the 1Password secrets, tabsdata's `TD_*` settings and the Python ind
   becomes a variable in this shell, and that is how an item says it is somebody's note rather
   than a system's config. Until 2026-09-28 these were two `system` verbs (`crypto-key`,
   `secrets`), two child processes in the `systems` env; see the `_1p` design doc.
-- `set --pypi-twine` is the third 1Password selection, in the same one fetch: `_1p fetch
-  --pypi-twine=VAULT` (default the crypto key's vault, `1p:Employee`) reads the fields
-  `PYPI_TWINE_USERNAME` and `PYPI_TWINE_PASSWORD` of `DevSecrets` and prints them as
-  `TWINE_USERNAME`/`TWINE_PASSWORD`, the names `twine upload` reads -- the rename lives in `_1p`,
-  so this half only applies lines. Unlike `--crypto` it is fetched every time: nothing else in
-  tdd needs the variables, so there is no "already set" to save a trip for. `unset --pypi-twine`
-  removes both; `show` lists them in the PyPi group, the password masked by name.
+- `set --pypi-uv-publish` is the third 1Password selection, in the same one fetch: `_1p fetch
+  --pypi-uv-publish=VAULT` (default the crypto key's vault, `1p:Employee`) reads the fields
+  `PYPI_USERNAME` and `PYPI_PASSWORD` of `DevSecrets` and prints them as
+  `UV_PUBLISH_USERNAME`/`UV_PUBLISH_PASSWORD`, the names `uv publish` reads -- the rename
+  lives in `_1p`, so this half only applies lines. Unlike `--crypto` it is fetched every time:
+  nothing else in tdd needs the variables, so there is no "already set" to save a trip for.
+  `unset --pypi-uv-publish` removes both; `show` lists them in the PyPi group, the password
+  masked by name.
 - `--vault` takes the aliases `@dev` (`1p:dev_xp`) and `@admin` (`1p:dev_admin_cloud`, the cloud
   admin systems' items: `set --secrets --vault @admin` feeds their create). `_1p` holds what each
   stands for and resolves it; this half only accepts the two names and passes them on, so the

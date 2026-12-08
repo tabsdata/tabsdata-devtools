@@ -5,21 +5,21 @@
 """``tdd _1p`` -- what tdd fetches from and pushes to 1Password.
 
     tdd _1p fetch [--crypto [1p:VAULT] [--item ITEM] [--field FIELD]]
-                  [--secrets [1p:VAULT]] [--pypi-twine [1p:VAULT]]
+                  [--secrets [1p:VAULT]] [--pypi-uv-publish [1p:VAULT]]
                   [--format export|github|json|view] [--device console|file]
     tdd _1p push --vault 1p:VAULT --entry PATH|-
 
 ``--crypto`` reads the one field that is the descriptor key
 (``_TDD_CRYPTO_KEY``) out of a personal vault; ``--secrets`` sweeps a shared
 vault, every item's fields becoming ``<ITEM>__<FIELD>`` variables, plus
-``_TDD_SYSTEMS``, the list of the prefixes it set; ``--pypi-twine`` reads the
-package-upload credentials next to the key and names them as twine reads them,
-``TWINE_USERNAME``/``TWINE_PASSWORD``. Any mix, one call: the result is
+``_TDD_SYSTEMS``, the list of the prefixes it set; ``--pypi-uv-publish`` reads the
+package-upload credentials next to the key and names them as uv publish reads them,
+``UV_PUBLISH_USERNAME``/``UV_PUBLISH_PASSWORD``. Any mix, one call: the result is
 ``export`` lines, printed as the outcome for the caller to apply -- or, as
 ``github``, the same variables as a GitHub Actions step appends them to
 ``$GITHUB_ENV``, every value first masked out of the job log.
 
-This is plumbing for ``tdd env set --crypto/--secrets/--pypi-twine`` and for
+This is plumbing for ``tdd env set --crypto/--secrets/--pypi-uv-publish`` and for
 the CI step that loads the secrets of a run. A Python process cannot change
 the shell that runs it, so ``env`` -- a shell command -- runs this and applies
 the lines, and nothing is written to disk unless ``--device file`` asks for a
@@ -77,19 +77,19 @@ DEFAULT_CRYPTO_VAULT = "1p:Employee"
 DEFAULT_SECRETS_VAULT = "1p:dev_xp"
 DEFAULT_CRYPTO_ITEM = "DevSecrets"
 # Short names for the shared vaults, taken wherever a vault is (`--crypto`,
-# `--secrets`, `--pypi-twine`, `push --vault`, and `tdd env set --vault`, which
+# `--secrets`, `--pypi-uv-publish`, `push --vault`, and `tdd env set --vault`, which
 # hands them on as they are): the team's, and the one holding the cloud admin
 # systems' items. An alias, never a default: --secrets alone still reads
 # DEFAULT_SECRETS_VAULT.
 VAULT_ALIASES = {"@dev": "1p:dev_xp", "@admin": "1p:dev_admin_cloud"}
 DEFAULT_CRYPTO_FIELD = "TD_BACKENDS_CRYPTO_KEY"
 # The PyPI upload credentials live in the crypto key's item, under names of
-# their own; exported under the names twine reads, so `twine upload` (and
-# `uv publish`'s twine fallback) needs nothing else.
-TWINE_ITEM = DEFAULT_CRYPTO_ITEM
-TWINE_FIELDS = (
-    ("PYPI_TWINE_USERNAME", "TWINE_USERNAME"),
-    ("PYPI_TWINE_PASSWORD", "TWINE_PASSWORD"),
+# their own; exported under the names uv publish reads (`--username`/`--password`), so
+# `uv publish` needs nothing else.
+UV_PUBLISH_ITEM = DEFAULT_CRYPTO_ITEM
+UV_PUBLISH_FIELDS = (
+    ("PYPI_USERNAME", "UV_PUBLISH_USERNAME"),
+    ("PYPI_PASSWORD", "UV_PUBLISH_PASSWORD"),
 )
 
 
@@ -194,29 +194,29 @@ def _push(args: argparse.Namespace, out: render.Renderer) -> int:
 def _fetch(args: argparse.Namespace, out: render.Renderer) -> int:
     args.crypto = resolve_vault("--crypto", args.crypto)
     args.secrets = resolve_vault("--secrets", args.secrets)
-    args.pypi_twine = resolve_vault("--pypi-twine", args.pypi_twine)
-    if not args.crypto and not args.secrets and not args.pypi_twine:
+    args.pypi_uv_publish = resolve_vault("--pypi-uv-publish", args.pypi_uv_publish)
+    if not args.crypto and not args.secrets and not args.pypi_uv_publish:
         raise ToolError(
             "nothing to fetch: pass --crypto [1p:VAULT], --secrets [1p:VAULT] "
-            "and/or --pypi-twine [1p:VAULT]"
+            "and/or --pypi-uv-publish [1p:VAULT]"
         )
     if (args.item or args.field) and not args.crypto:
         raise ToolError("--item and --field say where the crypto key is; pass --crypto")
     if args.secrets:
         _ref("--secrets", args.secrets)  # refused before anything is read
-    if args.pypi_twine:
-        _ref("--pypi-twine", args.pypi_twine)
+    if args.pypi_uv_publish:
+        _ref("--pypi-uv-publish", args.pypi_uv_publish)
     found: dict[str, str] = {}
     if args.crypto:
         item = args.item or DEFAULT_CRYPTO_ITEM
         field = args.field or DEFAULT_CRYPTO_FIELD
         out.debug(f"reading {args.crypto}/{item}/{field}")
         found[secrets.CRYPTO_KEY_ENV] = crypto_key(args.crypto, item, field)
-    if args.pypi_twine:
-        scheme, vault = _ref("--pypi-twine", args.pypi_twine)
-        for field, name in TWINE_FIELDS:
-            out.debug(f"reading {args.pypi_twine}/{TWINE_ITEM}/{field}")
-            found[name] = secrets.read_field(scheme, vault, TWINE_ITEM, field)
+    if args.pypi_uv_publish:
+        scheme, vault = _ref("--pypi-uv-publish", args.pypi_uv_publish)
+        for field, name in UV_PUBLISH_FIELDS:
+            out.debug(f"reading {args.pypi_uv_publish}/{UV_PUBLISH_ITEM}/{field}")
+            found[name] = secrets.read_field(scheme, vault, UV_PUBLISH_ITEM, field)
     if args.secrets:
         out.debug(f"reading every item of {args.secrets}")
         found.update(secrets.with_systems_var(secrets.fetch(args.secrets)))
@@ -332,7 +332,7 @@ def configure(p: argparse.ArgumentParser) -> None:
         description=(
             "Fetches the descriptor crypto key (--crypto), every secret of a "
             "shared vault (--secrets) and/or the PyPI upload credentials "
-            "(--pypi-twine) from 1Password. By default (--format export) "
+            "(--pypi-uv-publish) from 1Password. By default (--format export) "
             "they are printed as export lines, the outcome of the command, for a "
             "shell to apply -- `tdd env set --crypto --secrets` does; github "
             "prints them as a GitHub Actions step appends them to $GITHUB_ENV, "
@@ -374,14 +374,14 @@ def configure(p: argparse.ArgumentParser) -> None:
         "set; an item titled _* is skipped",
     )
     fetch.add_argument(
-        "--pypi-twine",
+        "--pypi-uv-publish",
         nargs="?",
         const=DEFAULT_CRYPTO_VAULT,
         default=None,
         metavar="1p:VAULT",
-        help=f"fetch {' and '.join(f for f, _ in TWINE_FIELDS)} from item "
-        f"{TWINE_ITEM} of this vault (alone: {DEFAULT_CRYPTO_VAULT}) as "
-        f"{' and '.join(n for _, n in TWINE_FIELDS)}, the names twine reads",
+        help=f"fetch {' and '.join(f for f, _ in UV_PUBLISH_FIELDS)} from item "
+        f"{UV_PUBLISH_ITEM} of this vault (alone: {DEFAULT_CRYPTO_VAULT}) as "
+        f"{' and '.join(n for _, n in UV_PUBLISH_FIELDS)}, the names uv publish reads",
     )
     fetch.add_argument(
         "--platform",

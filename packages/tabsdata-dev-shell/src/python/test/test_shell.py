@@ -380,7 +380,7 @@ def test_env_routes_set_unset_show_and_owns_every_managed_variable():
     for opt in (
         "--crypto)",
         "--secrets)",
-        "--pypi-twine)",
+        "--pypi-uv-publish)",
         "--anthropic | --anthropic=*)",
         "--openai | --openai=*)",
         "--td)",
@@ -468,7 +468,8 @@ def test_env_set_takes_provider_refs_a_literal_default_and_a_crypto_value():
     assert '_tdd_args=" --crypto=${_tdd_vault:-$_TDD_VAULT_CRYPTO}"' in text
     assert '_tdd_args="$_tdd_args --secrets=${_tdd_vault:-$_TDD_VAULT_SECRETS}"' in text
     assert (
-        '_tdd_args="$_tdd_args --pypi-twine=${_tdd_vault:-$_TDD_VAULT_CRYPTO}"' in text
+        '_tdd_args="$_tdd_args --pypi-uv-publish=${_tdd_vault:-$_TDD_VAULT_CRYPTO}"'
+        in text
     )
     assert "_tdd_vars_apply _1p fetch $(printf '%s' \"$_tdd_args\")" in text
     assert 'tdd-exe "$@"' in text
@@ -477,7 +478,7 @@ def test_env_set_takes_provider_refs_a_literal_default_and_a_crypto_value():
     assert (
         '$fetchArgs += "--crypto=$v"' in ps1 and '$fetchArgs += "--secrets=$v"' in ps1
     )
-    assert '$fetchArgs += "--pypi-twine=$v"' in ps1
+    assert '$fetchArgs += "--pypi-uv-publish=$v"' in ps1
     assert "_tdd_vars_apply (@('_1p', 'fetch') + $fetchArgs)" in ps1
     assert "tdd-exe @ExeArgs" in ps1 and "tdd-exe system" not in ps1
     # --value: the key itself, at least MIN_SECRET_LEN characters, crypto only
@@ -1309,8 +1310,8 @@ def test_a_shell_command_named_with_an_underscore_is_hidden_like_a_tool():
         assert "tdd_fn_register _tdd-env " in text
 
 
-def _pypi_twine(resource_folder, shell_bin: str, tmp_path) -> tuple[str, str]:
-    """`env set --pypi-twine` then `env unset --pypi-twine` in one half, against
+def _pypi_uv_publish(resource_folder, shell_bin: str, tmp_path) -> tuple[str, str]:
+    """`env set --pypi-uv-publish` then `env unset --pypi-uv-publish` in one half, against
     a stand-in `tdd-exe` that records its argv and prints what `_1p fetch`
     would: (the argv it got, `rc USER PASS` after set + `rc USER PASS` after
     unset)."""
@@ -1325,10 +1326,10 @@ def _pypi_twine(resource_folder, shell_bin: str, tmp_path) -> tuple[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("TWINE_USERNAME", "TWINE_PASSWORD")
+        if k not in ("UV_PUBLISH_USERNAME", "UV_PUBLISH_PASSWORD")
     }
     done = subprocess.run(
-        _half(resource_folder, shell_bin, "pypi_twine"),
+        _half(resource_folder, shell_bin, "pypi_uv_publish"),
         check=False,
         capture_output=True,
         text=True,
@@ -1344,21 +1345,21 @@ def _pypi_twine(resource_folder, shell_bin: str, tmp_path) -> tuple[str, str]:
     return calls.read_text().strip(), done.stdout.strip()
 
 
-def test_pypi_twine_exports_twines_names_from_the_crypto_vault(
+def test_pypi_uv_publish_exports_uv_publishs_names_from_the_crypto_vault(
     tmp_path,
     resource_folder,
 ):
-    """`env set --pypi-twine` asks `_1p fetch` for the upload credentials in the
-    crypto key's vault and exports what it prints -- TWINE_USERNAME and
-    TWINE_PASSWORD, the names twine reads -- and `unset --pypi-twine` removes
+    """`env set --pypi-uv-publish` asks `_1p fetch` for the upload credentials in the
+    crypto key's vault and exports what it prints -- UV_PUBLISH_USERNAME and
+    UV_PUBLISH_PASSWORD, the names uv publish reads -- and `unset --pypi-uv-publish` removes
     both, in every half."""
     import shutil
 
     for shell_bin in [s for s in ("bash", "zsh", "pwsh") if shutil.which(s)]:
         run = tmp_path / shell_bin
         run.mkdir()
-        argv, out = _pypi_twine(resource_folder, shell_bin, run)
-        assert argv == "_1p fetch --pypi-twine=1p:Employee", (shell_bin, argv)
+        argv, out = _pypi_uv_publish(resource_folder, shell_bin, run)
+        assert argv == "_1p fetch --pypi-uv-publish=1p:Employee", (shell_bin, argv)
         assert out.splitlines() == ["0 __token__ p w", "0 unset unset"], (
             shell_bin,
             out,

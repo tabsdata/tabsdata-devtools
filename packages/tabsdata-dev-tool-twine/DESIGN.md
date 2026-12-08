@@ -5,15 +5,17 @@ Copyright 2026 Tabsdata Inc.
 # twine
 
 `tdd twine ARGS...`: run twine (`upload`, `check`) with every argument passed through, e.g.
-`tdd env set --pypi-twine && tdd twine upload --repository-url URL dist/*`.
+`tdd env set --pypi-uv-publish`, then
+`tdd twine upload -u "$UV_PUBLISH_USERNAME" -p "$UV_PUBLISH_PASSWORD" --repository-url URL dist/*`.
 
 ## Shape
 
 - Toolset `twine`; depends on `deps-twine` alone (`twine==7.0.0`). No `bin-reqs`: the program
   is pinned and sits in the toolset's scripts dir.
 - `launcher = true`: every argument is twine's, so no options, no `twine.toml`, no `config`.
-- Credentials are twine's own variables, `TWINE_USERNAME`/`TWINE_PASSWORD`, which
-  `tdd env set --pypi-twine` exports from 1Password.
+- Credentials are twine's own: `-u`/`-p`, or `TWINE_USERNAME`/`TWINE_PASSWORD`. tdd sets neither;
+  `tdd env set --pypi-uv-publish` exports the 1Password ones under `uv publish`'s names
+  (`UV_PUBLISH_USERNAME`/`UV_PUBLISH_PASSWORD`), which `-u`/`-p` pass on.
 
 ## Decisions
 
