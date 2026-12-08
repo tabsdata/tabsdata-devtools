@@ -14,14 +14,15 @@ put every ``src/main/python`` of a checkout on the path. This tool runs in its
 toolset venv instead, which has griffe and no tabsdata, so it asks the venv
 active in the caller's shell for its ``sys.path`` and hands griffe exactly that.
 
-The spec is a file of the caller's, or the one this package carries (a copy of
-tabsdata-os's ``variant/config/apidoc-spec.json``); ``export-spec`` writes that
-copy out to edit. README.md beside pyproject.toml documents the spec.
+The spec is a file of the caller's, or the one this package carries -- the only
+copy, edited at ``<repo>/apidoc-tool/``; ``export-spec`` writes it out to edit.
+README.md beside pyproject.toml documents the spec.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.resources
 import json
 import logging
 import os
@@ -35,20 +36,39 @@ from tabsdata_dev.common.core import (
     managedvenv,
     proc,
     render,
-    resources,
 )
 
 DESCRIPTION = "generates a Python package's API as JSON, for documentation generation"
 
-#: The spec this package carries: tabsdata-os's variant/config/apidoc-spec.json.
+#: The spec this package carries, the only copy there is.
 SPEC_NAME = "apidoc-spec.json"
-#: This package, whose resources hold the spec.
+#: This package, beside which a wheel build puts the spec.
 PACKAGE = "tabsdata_dev.tool.apidoc"
+#: The checkout keeps the spec here, at the repo root, where it is edited; a
+#: wheel build copies it in beside this module (force-include). One name in
+#: both layouts, so nothing has to say which is which.
+TREE_DIR = "apidoc-tool"
 
 
 def bundled_spec() -> pathlib.Path:
-    """The carried spec, one of this package's resources."""
-    return resources.path(PACKAGE, SPEC_NAME)
+    """The carried spec.
+
+    A wheel install has it beside this module. An editable install copies
+    nothing -- a link has no build step to hook -- so there it is still at the
+    repo root, which is where it is meant to be edited anyway. Both layouts are
+    normal; probe for the file to tell them apart.
+    """
+    here = pathlib.Path(str(importlib.resources.files(PACKAGE)))
+    beside = here / TREE_DIR / SPEC_NAME
+    if beside.is_file():
+        return beside
+    # .../packages/<pkg>/src/python/main/tabsdata_dev/tool/apidoc -> the repo
+    repo = here.parents[7] / TREE_DIR / SPEC_NAME
+    if repo.is_file():
+        return repo
+    raise errors.ToolError(
+        f"the bundled spec is not beside {beside.parent} nor at {repo.parent}"
+    )
 
 
 def load_spec(path: pathlib.Path | None) -> tuple[dict, pathlib.Path]:
@@ -238,8 +258,8 @@ def configure(p: argparse.ArgumentParser) -> None:
             "managed venv that is active, else of the venv VIRTUAL_ENV (or a "
             "conda env's CONDA_PREFIX) names -- so install tabsdata there, "
             "regularly or editable from a checkout, and activate it first. The "
-            "spec is --spec, else the bundled one (tabsdata-os "
-            "variant/config/apidoc-spec.json); its format is in the tool's "
+            "spec is --spec, else the bundled one (edited at the dt repo's "
+            "apidoc-tool/apidoc-spec.json); its format is in the tool's "
             "README.md."
         ),
     )

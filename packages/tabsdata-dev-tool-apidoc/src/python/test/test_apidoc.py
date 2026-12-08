@@ -162,6 +162,8 @@ def test_an_unmatched_allow_list_entry_is_a_warning(pkg):
 def test_the_bundled_spec_is_consistent():
     spec, path = apidoc.load_spec(None)
     assert path == apidoc.bundled_spec() and path.name == "apidoc-spec.json"
+    # apidoc-tool/ at the repo root (editable) or beside the module (wheel).
+    assert path.parent.name == apidoc.TREE_DIR
     assert apidoc.root_package(spec) == "tabsdatak"
     categories, to_group = generate.parse_category_spec(spec)
     assert set(to_group) == set(categories)

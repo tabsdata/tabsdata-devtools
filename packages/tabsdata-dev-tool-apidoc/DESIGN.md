@@ -54,12 +54,15 @@ but `json` is already the event stream's there: `--format json` could not mean b
 goes to `--out`, never stdout, so the event stream stays the only thing on stdout; `--out` is
 required rather than defaulted, since a document is only useful where the caller put it.
 
-**The spec is one of the package's resources.** It is edited in tabsdata-os
-(`variant/config/apidoc-spec.json`, copied from `064c2c66c`); `src/resources/main/apidoc-spec.json`
-is the copy the tool ships, read through `common.core.resources` in both install layouts. Refresh it by
-copying the file over — a test checks it stays consistent (every category grouped), not that it
-matches upstream, which a test here cannot see. `export-spec` refuses an existing file without
-`--force`: the reason to export is to edit.
+**There is one spec, `<repo>/apidoc-tool/apidoc-spec.json`.** It is edited there, like xp's
+suites and smoke's scripts, and `force-include`d beside the module as `apidoc-tool/` when a wheel
+is built; `bundled_spec()` probes for the file beside the module, then at the repo root (an
+editable install copies nothing). It used to be a copy of tabsdata-os's
+`variant/config/apidoc-spec.json` in `src/resources/main/`, refreshed by copying the file over;
+the two drifted both ways (the bundled one lacked awsglue and five TableFrame modules,
+tabsdata-os's the `type` and `udf` categories its own docstrings use), so they were merged into
+one, here, and tabsdata-os's was deleted. A test checks it stays consistent (every category grouped).
+`export-spec` refuses an existing file without `--force`: the reason to export is to edit.
 
 **The stub policy patches griffe's internals.** `install_pyi_wins_policy` replaces
 `merge_stubs` in `griffe._internal.loader` and `griffe._internal.mixins`, as the original does;

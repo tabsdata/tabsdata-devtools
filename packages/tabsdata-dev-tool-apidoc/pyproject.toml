@@ -27,8 +27,11 @@ build-backend = "hatchling.build"
 only-include = ["src/python/main/tabsdata_dev"]
 sources = ["src/python/main"]
 
+# The spec lives at the repo root, where it is edited, and is copied in when a
+# wheel is built. An editable install copies nothing -- a link has no build step
+# to hook -- so there the tool reads it where it is; see `bundled_spec()`.
 [tool.hatch.build.targets.wheel.force-include]
-"src/resources/main" = "tabsdata_dev/tool/apidoc/resources"
+"../../apidoc-tool" = "tabsdata_dev/tool/apidoc/apidoc-tool"
 
 [tool.pytest.ini_options]
 testpaths = ["src/python/test"]
