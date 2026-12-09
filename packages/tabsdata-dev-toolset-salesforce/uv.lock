@@ -31,30 +31,30 @@ wheels = [
 
 [[package]]
 name = "boto3"
-version = "1.44.19"
+version = "1.44.21"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "botocore" },
     { name = "jmespath" },
     { name = "s3transfer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/44/c7/818162a4f641b24c30e04075256817fd8f781da0b7da3fbb47c635bff433/boto3-1.44.19.tar.gz", hash = "sha256:34e1d0fd923c25435c95131e9c2da4bef1c937d2fe2655d59f200601ab53f3fd", size = 113572, upload-time = "2026-12-04T20:21:46.104Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/59/18/ca05affed0493f6669225ccac04548d286e59862c49df3a79ab5cdd27553/boto3-1.44.21.tar.gz", hash = "sha256:4fd91567b81c77f45ef55843998a1f8a9afe1cd76b5696564911ad8ef7917803", size = 113618, upload-time = "2026-12-08T20:18:07.003Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/96/6c/3e29cde4d4145bc5a9b550098694d8461b7c08f9925b37c92adc4d4e8b96/boto3-1.44.19-py3-none-any.whl", hash = "sha256:44a0df026f03730a3b075c0aa21262d2d8361d1457d6d9c86a038548f7e4b537", size = 140588, upload-time = "2026-12-04T20:21:44.886Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/79/783518d9fedae15923fd96393320aa80dd45d3dfbf888d5e84c65277cb92/boto3-1.44.21-py3-none-any.whl", hash = "sha256:a205e807ca85035f6984b2b10da71085e8bb0f7641e849f496bcddff9a3232a2", size = 140587, upload-time = "2026-12-08T20:18:05.515Z" },
 ]
 
 [[package]]
 name = "botocore"
-version = "1.44.19"
+version = "1.44.21"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jmespath" },
     { name = "python-dateutil" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/05/05/5f8a00fb3304d9861944b087c360ea67539ea2515188e9bc5390653237ac/botocore-1.44.19.tar.gz", hash = "sha256:52d58a57c30c460fd167c6548327636cb1c9f03e99a0a9194827589d5e843a57", size = 17807334, upload-time = "2026-12-04T20:21:40.887Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/a9/3ceed4110435d335a6988c64ef319c4a102f4b6bad383e042f1ee527af1f/botocore-1.44.21.tar.gz", hash = "sha256:fef991323c5a2eb9beb64fbb90e955464596ff697aa5271edaa93e243139c354", size = 17849075, upload-time = "2026-12-08T20:18:01.028Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/00/d8/2fd3579cd466dc24fddb092a767ee2addfd36914765d3499b0a2dc531eae/botocore-1.44.19-py3-none-any.whl", hash = "sha256:9988f00452e58376f2836b27af8572747f14ac00a873b3f4132efeac9c0a12a0", size = 17519907, upload-time = "2026-12-04T20:21:38.456Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/93/ec87fe1047375834385848e07c486cafbfc6f1cd553e3e37da182fae7818/botocore-1.44.21-py3-none-any.whl", hash = "sha256:34ec56405f4fc3a55c26062c3cdf15dcd93b54e9fdceccbe44637560a66ae984", size = 17559270, upload-time = "2026-12-08T20:17:58.111Z" },
 ]
 
 [[package]]
@@ -1136,11 +1136,11 @@ wheels = [
 
 [[package]]
 name = "xmltodict"
-version = "1.0.6"
+version = "1.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/98/bb/9756e227d7e4c42e113a0b478da37e6d71993e91c361bc028aecb536f35b/xmltodict-1.0.6.tar.gz", hash = "sha256:396182a5be302c02b50e7bc0f82bc08e12b82c351454318813cc4f1ce2a61c39", size = 33747, upload-time = "2026-12-04T17:00:02.896Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c4/7e/1559c2aa98835b285fbde2bbac3cac0699eae46e4f1483fc4761de75c2d5/xmltodict-1.1.0.tar.gz", hash = "sha256:5e4286de30b4379722733b782c6e2aa9f18aa5194abef49cd2c11e7f65246a35", size = 33857, upload-time = "2026-12-07T22:18:26.086Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2e/f4/5dc2f6d0c555fe6552af35395fb94bc71bcd9b2e9b833e2675a32aed3294/xmltodict-1.0.6-py3-none-any.whl", hash = "sha256:5f589176a225584a0f8332ccf58af15d6188339ab1b8700e49ec7b08ba34c29e", size = 14917, upload-time = "2026-12-04T17:00:01.813Z" },
+    { url = "https://files.pythonhosted.org/packages/17/82/9fb5016046558655b34d9fcf099056b0b57efba1b34a44a1837490f458fb/xmltodict-1.1.0-py3-none-any.whl", hash = "sha256:895a5e7f380d1500dc7c5169e91dd751e04ca2a1d8d4b816d94e6fb2c2700ccd", size = 14900, upload-time = "2026-12-07T22:18:25.062Z" },
 ]
 
 [[package]]
