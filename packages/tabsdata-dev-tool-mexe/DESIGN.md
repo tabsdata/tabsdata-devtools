@@ -40,6 +40,15 @@ every output line prefixed `[DIR]`.
   they are `info` events (`dir`, `line` fields; the `ok`/`error` carries per-dir status, exit
   code, failed command, seconds). stderr is merged into stdout per directory, keeping its order
   and never leaving a pipe unread; stdin is `/dev/null`, since parallel commands cannot share a terminal.
+- **Colour survives the pipe on a terminal**: a command writing to mexe's pipe sees no
+  terminal and turns its colour off, which a plain run in the shell keeps. When mexe's own stdout
+  is a terminal, in view, without `NO_COLOR`, the commands' environment asks for colour anyway:
+  `FORCE_COLOR=1` and `CLICOLOR_FORCE=1` (node, pytest, rich, uv, ruff, BSD ls), and for git
+  `color.ui=always` as the next `GIT_CONFIG_COUNT` entry (git 2.31+); pwsh gets
+  `$PSStyle.OutputRendering = 'Ansi'` before the command. A value the user exported, or a
+  `color.ui` already among their entries, stays. A row carrying an escape is closed with a reset,
+  so an open colour never paints the next `[DIR]`; the failure log's tails are stripped of them.
+  In a pipe and in json nothing changes: the lines stay plain.
 - **The run is `batch.execute`, streamed** (no `spawn`): one task per directory, its `cwd` the
   directory, `heaviest_first=False` so `serial` is the order given, `workers` 1 for `serial` and
   `TDD_PARALLELISM` (default 10) for `parallel`, `kill_on_fail` for `--on-error abort`, and a
@@ -82,5 +91,10 @@ every output line prefixed `[DIR]`.
   preset -- `--` avoids it. Under PowerShell a bare `--` never arrives: pwsh's binder takes it
   as its own end-of-parameters for any function, `tdd` included, so there it is typed `'--'`. `--dirs` is not `required=True` for the same reason: a preset one
   arrives after the command.
+- **Colour by environment, not a pseudo-terminal per command** (user request: "the terminal
+  color coded outputs ... the old `tdexe git status` does it"). A pty would colour every program,
+  `grep` and GNU `ls` included, but the standard library has none on Windows (ConPTY is ctypes
+  work), and a command that believes it has a terminal pages (`git log` into `less`) and
+  prompts. The variables are the switches the tools read; a tool reading none stays plain.
 - **Every directory is checked before anything runs**: a typo found after half the directories
   ran leaves half a run to undo.

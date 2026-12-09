@@ -5,13 +5,14 @@
 """mexe end to end against real directories and a real POSIX shell, plus the
 pieces that decide which shell and which environment a command gets."""
 
+import io
 import json
 import os
 import pathlib
 import sys
 
 import pytest
-from tabsdata_dev.common.core import cli
+from tabsdata_dev.common.core import cli, render
 from tabsdata_dev.tool import mexe
 
 posix = pytest.mark.skipif(os.name == "nt", reason="drives sh")
@@ -274,3 +275,82 @@ def test_in_view_the_output_is_on_stdout_and_the_rest_on_stderr(dirs, capsys):
     ]
     assert "[a]" not in got.err
     assert "1 dir(s), one at a time" in got.err
+
+
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def test_color_only_in_view_on_a_terminal_without_no_color(monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    assert mexe.wants_color(render.Renderer(mexe.NAME, "view", out=Tty()))
+    assert not mexe.wants_color(render.Renderer(mexe.NAME, "view", out=io.StringIO()))
+    assert not mexe.wants_color(render.Renderer(mexe.NAME, "json", out=Tty()))
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert not mexe.wants_color(render.Renderer(mexe.NAME, "view", out=Tty()))
+
+
+def test_color_env_asks_for_color_and_keeps_the_users_choices():
+    env = {}
+    mexe.color_env(env)
+    assert env == {
+        "FORCE_COLOR": "1",
+        "CLICOLOR_FORCE": "1",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "color.ui",
+        "GIT_CONFIG_VALUE_0": "always",
+    }
+
+    # The user's own git entries stay; color.ui goes after them.
+    env = {"FORCE_COLOR": "0", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b"}
+    env["GIT_CONFIG_VALUE_0"] = "c"
+    mexe.color_env(env)
+    assert env["FORCE_COLOR"] == "0"
+    assert env["GIT_CONFIG_COUNT"] == "2"
+    assert (env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == ("a.b", "c")
+    assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == (
+        "color.ui",
+        "always",
+    )
+
+    # A color.ui the user set themselves wins.
+    env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "Color.UI"}
+    env["GIT_CONFIG_VALUE_0"] = "never"
+    mexe.color_env(env)
+    assert env["GIT_CONFIG_COUNT"] == "1"
+
+
+def test_pwsh_renders_ansi_only_when_color_is_on(monkeypatch):
+    monkeypatch.setenv(mexe.FAMILY_ENV, "powershell")
+    monkeypatch.setattr(mexe.shutil, "which", lambda name, path=None: "pwsh")
+    assert mexe.PWSH_ANSI not in mexe.shell_argv("ls", [])[-1]
+    assert mexe.shell_argv("ls", [], color=True)[-1].startswith(
+        mexe.PWSH_UTF8 + mexe.PWSH_ANSI
+    )
+
+
+@posix
+def test_on_a_terminal_the_commands_color_and_each_row_is_closed(
+    dirs, capsys, monkeypatch
+):
+    monkeypatch.setattr(mexe, "wants_color", lambda out: True)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    code = cli.run(
+        mexe.NAME,
+        mexe.DESCRIPTION,
+        mexe.body,
+        argv=[
+            "--dirs",
+            "a",
+            'printf "\\033[31m%s %s\\n" "$FORCE_COLOR" "$GIT_CONFIG_VALUE_0"; exit 3',
+        ],
+        configure=mexe.configure,
+    )
+    got = capsys.readouterr()
+    assert code == 1
+    assert got.out.splitlines()[0] == "[a] \x1b[31m1 always\x1b[0m"
+    # The failure log is a file, not a terminal: no escapes in its details.
+    log = next(p for p in got.err.split() if p.endswith(".log"))
+    assert "\x1b[" not in pathlib.Path(log).read_text(encoding="utf-8")

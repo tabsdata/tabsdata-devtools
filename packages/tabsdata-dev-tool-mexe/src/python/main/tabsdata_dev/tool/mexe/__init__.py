@@ -50,6 +50,15 @@ POWERSHELL = "powershell"
 #: per directory; the terminal already showed them all.
 TAIL = 40
 
+#: Asks a command to colour its output though it writes to a pipe: the
+#: de-facto switches (node, pytest, rich, uv, ruff and anstream's Rust tools,
+#: BSD ls). git reads none of them; it gets `color.ui=always` (color_env).
+COLOR_ENV = {"FORCE_COLOR": "1", "CLICOLOR_FORCE": "1"}
+
+#: An SGR escape, stripped from the failure log: a file is not a terminal.
+SGR = re.compile(r"\x1b\[[0-9;]*m")
+RESET = "\x1b[0m"
+
 
 # ------------------------------------------------------------------ the shell
 def user_path() -> list[str]:
@@ -74,7 +83,12 @@ def powershell() -> bool:
     return family == POWERSHELL or (not family and os.name == "nt")
 
 
-def shell_argv(command: str, path: list[str]) -> list[str]:
+#: Put before a pwsh command when colour is on: redirected, pwsh renders its
+#: own formatting (errors, tables) as plain text.
+PWSH_ANSI = "$PSStyle.OutputRendering = 'Ansi'; "
+
+
+def shell_argv(command: str, path: list[str], color: bool = False) -> list[str]:
     """The argv that runs `command` in the user's shell.
 
     Not through `proc.run` and not in bin-reqs.txt: the shell is whichever one
@@ -97,7 +111,7 @@ def shell_argv(command: str, path: list[str]) -> list[str]:
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            f"{PWSH_UTF8}{command}",
+            f"{PWSH_UTF8}{PWSH_ANSI if color else ''}{command}",
         ]
     shell = os.environ.get("SHELL", "").strip() or shutil.which("sh", path=search)
     if not shell:
@@ -183,6 +197,45 @@ def child_env() -> tuple[dict[str, str], str | None]:
     return env, (venv.name or str(venv.path)) if venv is not None else None
 
 
+# ----------------------------------------------------------------- the colour
+def wants_color(out: render.Renderer) -> bool:
+    """Whether the commands are asked to colour their output: the view format,
+    stdout a terminal, NO_COLOR unset -- what a command run there would decide
+    itself, had mexe not put a pipe in between to prefix its lines. In a pipe
+    (`| grep`) and in json the lines stay plain."""
+    if out.fmt != "view" or os.environ.get("NO_COLOR"):
+        return False
+    try:
+        return out.out.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def color_env(env: dict[str, str]) -> None:
+    """Ask every command in `env` to colour its output, leaving any choice the
+    user already exported -- their FORCE_COLOR=0 or git config entries -- as
+    it is.
+
+    git's switch is configuration, so it goes in as the next of the
+    GIT_CONFIG_COUNT entries (git 2.31+), after any the user has; an older git
+    ignores them. Environment, not a pseudo-terminal per command: the same on
+    every OS (Windows has no pty in the standard library), and a command that
+    believed it had a terminal would page and prompt.
+    """
+    for key, value in COLOR_ENV.items():
+        env.setdefault(key, value)
+    try:
+        count = int(env.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        return  # a broken count is git's to report, not mexe's to overwrite
+    keys = {env.get(f"GIT_CONFIG_KEY_{i}", "").lower() for i in range(count)}
+    if "color.ui" in keys:
+        return
+    env[f"GIT_CONFIG_KEY_{count}"] = "color.ui"
+    env[f"GIT_CONFIG_VALUE_{count}"] = "always"
+    env["GIT_CONFIG_COUNT"] = str(count + 1)
+
+
 # ------------------------------------------------------------------ the runs
 def parse_dirs(value: str) -> list[batch.Task]:
     """One task per directory in `value`, each checked before anything runs:
@@ -231,6 +284,10 @@ class Reporter(batch.Reporter):
         # result goes -- stdout, for `| grep` -- as it arrives: an `ok` message
         # would hold it until the end. Written as is, like a launcher passing
         # its program's output through; the renderer keeps stdout for `ok`.
+        # A coloured line is closed, so a colour left open never bleeds into
+        # the next row's [DIR] -- rows of parallel commands interleave.
+        if "\x1b[" in line:
+            text += RESET
         print(text, file=self.out.out, flush=True)
 
     def begin(self, tasks, workers, heaviest_first) -> None:
@@ -265,7 +322,7 @@ def _details(tasks: list[batch.Task]) -> str:
     for task in tasks:
         if task.status != "fail":
             continue
-        tail = task.output.split("\n")[-TAIL:]
+        tail = SGR.sub("", task.output).split("\n")[-TAIL:]
         blocks.append(
             f"[{task.name}] exit {task.returncode}\n"
             f"cwd: {task.cwd.resolve()}\n" + "\n".join(tail)  # type: ignore[union-attr]
@@ -288,12 +345,16 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
         raise ToolError("no command to run (see --help)")
     command = command_line(words)
     env, venv = child_env()
-    argv = shell_argv(command, env["PATH"].split(os.pathsep))
+    color = wants_color(out)
+    if color:
+        color_env(env)
+    argv = shell_argv(command, env["PATH"].split(os.pathsep), color)
     for task in tasks:
         task.steps = [argv]
     workers = min(batch.parallelism(), len(tasks)) if args.execution == PARALLEL else 1
     out.debug(f"shell: {argv[0]}")
     out.debug(f"venv: {venv or 'none'}")
+    out.debug(f"color: {'forced' if color else 'off'}")
     out.debug(f"command: {command}")
     out.info(
         f"{len(tasks)} dir(s), "
@@ -338,7 +399,8 @@ def configure(p: argparse.ArgumentParser) -> None:
         "the calling shell would otherwise act on itself. The shell is pwsh "
         "under tdd's PowerShell loader, $SHELL (else sh) under the POSIX one; with "
         "a managed venv active (tdd venv) the commands run inside it. Output lines "
-        "are prefixed with [DIR]."
+        "are prefixed with [DIR], and keep their colors on a terminal (FORCE_COLOR, "
+        "CLICOLOR_FORCE, git's color.ui=always; NO_COLOR turns it off)."
     )
     p.epilog = (
         "examples:\n"
