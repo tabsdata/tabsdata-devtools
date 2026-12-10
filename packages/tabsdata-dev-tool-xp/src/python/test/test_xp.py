@@ -4316,3 +4316,36 @@ def test_a_kept_groups_note_names_its_lanes_projects(xp_root, monkeypatch, capsy
     assert "project(s) one_1, two_1 " in note
     assert "run-triggers --project P " in note and ", P one of them" in note
     assert "destroy-project --project demo_1 --force" in note
+
+
+def test_list_suites_lists_the_groups_a_selector_runs(xp_root, capsys):
+    """Every dir a --suite runs as a group, at every level, with its lanes; a
+    `_` dir marked as run only when named; and every @group declared."""
+    root = xp_root / "suites"
+    for rel, groups in (
+        ("conn/pg/source", ["incrementals"]),
+        ("conn/s3/source", []),
+        ("conn/_volume/big", []),
+    ):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / f"{rel}.json").write_text(
+            json.dumps([{"suite_groups": groups}, MONITOR]), encoding="utf-8"
+        )
+    (root / "conn" / "pg" / "functions").mkdir()  # code, not a group
+    assert _run(["list-suites", *_suites_dir(xp_root), "--format", "json"]) == 0
+    listed = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert listed["suite_groups"] == [
+        {"suite": "conn", "lanes": 2, "manual": False},
+        {"suite": "conn/_volume", "lanes": 1, "manual": True},
+        {"suite": "conn/pg", "lanes": 1, "manual": False},
+        {"suite": "conn/s3", "lanes": 1, "manual": False},
+        {"suite": "demo", "lanes": 2, "manual": False},
+    ]
+    assert listed["groups"] == ["incrementals"]
+    assert _run(["list-suites", *_suites_dir(xp_root)]) == 0
+    out = capsys.readouterr().out
+    assert "6 group(s), each a --suite that runs all its lanes:" in out
+    assert re.search(
+        r"\n  conn/_volume\s+lanes=1\s+\(manual: runs only when named\)", out
+    )
+    assert re.search(r"\n  @incrementals\s+lanes=1", out)

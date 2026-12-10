@@ -844,6 +844,10 @@ so a list refuses them, and every selector is resolved before the first child st
 `list-suites` reports what `ALL` stands for as `dirs` (`suites.suite_dirs`, the one
 definition of it), so the smoke scripts expand `--xp-suites ALL` the way xp does and keep a
 stage and a named project per dir -- which a one-shot over many selectors would refuse.
+It lists the groups too, after the lanes and as `suite_groups`: every dir a `--suite` runs as a
+group, at every level, with its lane count, a `_` dir marked as run only when named, then each
+declared `@group`. A tree that nests by concern (`cross-cutting-connectors/cdc`) is selected by
+its dirs far more than by its files, and those were nowhere to be read but the tree itself.
 
 The pointer store is `<tdd_dir>/data/xp/`: `i-<R>` for a suite run (a definition file is
 recorded as its path, re-read live for the run, with the run's `xp_id` and `xp_short_id`; a

@@ -178,6 +178,28 @@ def suite_dirs(root: pathlib.Path) -> list[str]:
     )
 
 
+def suite_groups(root: pathlib.Path) -> list[dict]:
+    """Every dir under `root` that a selector runs as a group, at every level --
+    ``container-connectors``, ``container-connectors/postgres`` -- with the
+    number of lanes it fans out to; ``manual`` for a ``_`` dir, or one under
+    it, which runs only when named. In path order, ``/``-separated on every OS."""
+    rows = []
+    for directory in sorted(p for p in root.rglob("*") if p.is_dir()):
+        parts = directory.relative_to(root).parts
+        if set(parts) & NOT_SUITES:
+            continue
+        lanes = lane_files(directory)
+        if lanes:
+            rows.append(
+                {
+                    "suite": "/".join(parts),
+                    "lanes": len(lanes),
+                    "manual": any(part.startswith("_") for part in parts),
+                }
+            )
+    return rows
+
+
 #: The checkout keeps the XP tree here, at the repo root, where it is read and
 #: edited; a wheel build copies it in beside this module (force-include). One
 #: name in both layouts, so nothing has to say which is which.
