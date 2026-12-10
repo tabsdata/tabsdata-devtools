@@ -188,7 +188,7 @@ own `--uv-index` to the pods.
 pod. kminus deletes a worker's pod as soon as it finishes (`ttlSecondsAfterFinished: 0`), so
 `tdk worker logs` can only answer from the pod runner's archive (`/getPodLogs`, through the
 apiserver). The xp stages remove their projects, and the workers with them, so the stage runs
-`test/test` itself as `sm_<NAME>__logs` with `--keep`, then `common_worker_logs_archived` reads
+`test/smoke` itself as `sm_<NAME>__logs` with `--keep`, then `common_worker_logs_archived` reads
 the finished workers (`tdd _smoke finished-workers`) and each one's log, retried 12 times 5s
 apart: ready when every log has the pod runner's `POD STARTED` line -- the live Kubernetes log
 never does -- and holds a `1000-` container (a pod's last) and at least one earlier container,
@@ -216,7 +216,7 @@ when a step fails the stage says which in a remark and `worker-logs` is closed a
 CloudWatch's reader writes the live log's own `container: <name>` headers, so its log cannot be
 told from the live one by shape -- and so the live one is what it is judged against. The stage
 first checks the apiserver pod got the role (`AWS_ROLE_ARN`, which EKS injects from the
-annotation) and runs `test/test`. Right after, `common_worker_logs_live` reads the log of each
+annotation) and runs `test/smoke`. Right after, `common_worker_logs_live` reads the log of each
 finished worker whose pod has ended (`tdd _smoke live-workers`) into
 `<log>-worker-logs/<worker>.live`, 5 times 3s apart: `tdk worker logs` has no follow, so the live
 log is readable only between the pod's end and its Job's time to live (60s), and a pod listed

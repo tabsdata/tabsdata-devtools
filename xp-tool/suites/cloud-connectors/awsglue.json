@@ -3,6 +3,9 @@
     "_comment": "CAPABILITY suite for the AWS Glue dest (Apache Iceberg tables on S3, registered in the Glue Data Catalog), via `--type connectors/awsglue.json`. Functions in functions/caps_awsglue.py; input from dev datagen caps_input. Targets are bare names, completed from the connection's database -- the domain's Glue database, which the domain creates (the connector creates a missing table, never a missing database); tables land under the domain's own prefix, the connection's base_path. append/replace on cap_append/cap_replace; awsglue_out_none returns None onto cap_none, which is never created; awsglue_out_multi writes two tables from one function, one slot each, the second named database.table. SCHEMA EVOLUTION two-phase: caps_evo_v1 -> awsglue_evolve_v1 creates cap_evolve (narrow); THEN caps_evo_v2 -> awsglue_evolve_v2 appends wide with schema_evolution=update, which adds the population column. caps_evo_v2 is not auto-triggered. The connector only writes and tabsdata has no Glue source, so after the monitor an actions stage reads the tables from the catalog itself with pyiceberg (scripts/verify_awsglue.py, tagged check, over the domain descriptor's CATALOG_DEFINITION) and fails unless each holds exactly its phase's columns and rows, under the domain's prefix: `first` after the triggers; `again` after a second caps_rows (a tdk fn trigger --wait: the connector came with tdk 2.4, whose trigger waits for the plan's writes only when told to in a machine run, and exits non-zero when one failed) -- the appended tables hold the rows twice, the replaced one once; `evolved` after caps_evo_v2 -- cap_evolve has the new column, NULL in the rows written before it. What `strict` refuses is not here: a refused write fails its transaction, and the monitor fails a run holding one. Domains: dev, awsglue."
   },
   {
+    "local_pkg": "lib"
+  },
+  {
     "domain-manifest": {
       "domains": [
         {

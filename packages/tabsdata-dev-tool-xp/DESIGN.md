@@ -24,15 +24,25 @@ times the phases, `--dry-run` prints the commands.
   copies nothing -- a link has no build step to hook -- so there `builtin_root()` finds them at
   the repo root instead, probing for `suites/` to tell the layouts apart. Same arrangement as
   the smoke scripts and the shell package's assets.
-- **`xp-tool/suites2/` is the tree the suites move to**, by what they test (`api/`,
-  `executions/`, `container-connectors/<c>/`, ...), selected with `--suites-dir` until it
-  replaces `suites/`; its README is the map. Its lanes share `lib/xpharness` as their
+- **`xp-tool/suites/` is laid out by what the suites test** (`api/`, `executions/`,
+  `container-connectors/<c>/`, ...); its README is the map. It was built beside the first tree
+  as `suites2/`, a concern per PR, each checked live, and then replaced it: the first tree is
+  `xp-tool/suites.old/`, which only `--suites-dir` selects and the wheel does not carry, and the
+  smoke scripts' worker-logs stage runs `test/smoke` where it ran `test/test`. Its lanes share `lib/xpharness` as their
   `local_pkg` (so they need tdk 2.5): an API lane is a publisher, a transformer per 30 checks
   writing a table per check, and a verifier writing a verdict table, a row per check, which a
   `check` step reads and fails on -- a handful of function runs where `tableframe_api` ran three
   per file, and every failing check named rather than the first. Each area's wiring and suite
   are written by `lib/xpharness/gen.py`, signatures spelled out: tdk finds a function by its
   `def` and checks its arity, so they cannot be made at run time.
+
+  The suites described below by their old path moved to: `tableframe_api/` ->
+  `api/tableframe/`, `dataquality/` -> `api/data-quality/`, `register/` ->
+  `api/pub-sub/register/`, `lifecycle/` and `regressions/` -> `executions/`, `cdc/`,
+  `incremental/`, `schema-evolution/` -> `cross-cutting-connectors/`, `kafka/` ->
+  `container-connectors/kafka/`, `medallion/` -> `medallion/m1/`, `grok/`, `showcase/`,
+  `demo/`, `blogs-material/` -> `examples/`, `test/test` -> `test/smoke`. `customer360/` and
+  `performance/` did not move: they are in `suites.old/` only.
 - tabsdata-xp's `connectors` dir is split here into `container-connectors` (docker/local
   systems) and `cloud-connectors` (lanes needing a cloud store or warehouse: awsglue, az,
   bigquery, databricks, gcs, redshiftprovisioned, redshiftserverless, s3, snowflake). The awsglue lane writes Iceberg tables into its
@@ -477,10 +487,10 @@ times the phases, `--dry-run` prints the commands.
   - HEAD is `xp_<USER>_<BUILD>_<YYYYMMDD>T<HHMM>`, the XP_ID to the minute without its slot;
     `--name N` makes it N, and `--name ""` drops it (`customer360_1`).
   - LEAF is the suite file's name (`suite.json` takes its dir's), or the `{"project": P}` it
-    declares. Not its path: under suites2's tree the path put 9 lanes over the server's 94, and
+    declares. Not its path: under the suites' tree the path put 9 lanes over the server's 94, and
     the same lane got another name from another selector. Two `source.json` lanes are apart by
     their counter; the **description** says which: the suite's path from its XP root, and when
-    the run was launched, `suites2/container-connectors/mysql/source.json (20261210T0047)`, its
+    the run was launched, `suites/container-connectors/mysql/source.json (20261210T0047)`, its
     longest parts cut to end in `...` past the server's 200.
   - N counts from 1, reserved as XP_IDs are (an empty file created exclusively under
     `<xp store>/projects/`, atomic between processes on every OS), past every name a run holds
@@ -657,7 +667,7 @@ comment). Kinds repeat, in any order the dependencies allow:
   one harness, and a check reads the plan its functions were built from, rather than each suite
   carrying a copy (`_harness.py`, `caps_datagen.py`) or a check importing across the tree. The
   dir is relative and found up from the suite's dir to its XP root, the first ancestor holding
-  it, as `connections/` is: a tree keeps it at its top (`suites2/lib/`). A function's own
+  it, as `connections/` is: a tree keeps it at its top (`suites/lib/`). A function's own
   `"local_pkg"` overrides the suite's, found the same way. tdk takes one dir, outside the
   function's folder and with no module that folder also has, and refuses the rest itself; a
   local package is importable from tdk 2.5.0 (OS-6495; it was copied into the bundle and never

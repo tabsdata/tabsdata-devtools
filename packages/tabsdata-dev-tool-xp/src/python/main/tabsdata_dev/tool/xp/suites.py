@@ -294,7 +294,7 @@ def export(dest: pathlib.Path, force: bool) -> dict:
 def _rel_parts(path: pathlib.Path) -> tuple[str, ...]:
     """`path` under its suites dir, as parts: the dir between the XP root (the
     ancestor holding ``connections/``) and `path` is the suites dir, whatever
-    its name (``suites``, ``suites2``, an export's). A path under no XP root
+    its name (``suites``, ``suites.old``, an export's). A path under no XP root
     keeps the last two parts, all a label had before suites nested."""
     path = pathlib.Path(path)
     stem = path.with_suffix("") if path.suffix == ".json" else path

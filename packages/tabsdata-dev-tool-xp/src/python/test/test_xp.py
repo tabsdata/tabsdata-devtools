@@ -905,8 +905,10 @@ def test_the_built_in_suites_are_carried_at_the_repo_root_and_packed_into_a_whee
     assert not (module / suites.TREE_DIR).exists()
 
     wheel = tomllib.loads((pkg / "pyproject.toml").read_text(encoding="utf-8"))
+    # the suites and their connections; not suites.old, the tree they replaced
     assert wheel["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"] == {
-        f"../../{suites.TREE_DIR}": f"tabsdata_dev/tool/xp/{suites.TREE_DIR}"
+        f"../../{suites.TREE_DIR}/{d}": f"tabsdata_dev/tool/xp/{suites.TREE_DIR}/{d}"
+        for d in ("suites", "connections")
     }
 
     # and whichever of the two layouts this install is, that is what was found
@@ -920,11 +922,11 @@ def test_the_built_in_suites_are_the_default_and_export(tmp_path, monkeypatch, c
 
     monkeypatch.setenv("TDD_DIR", str(tmp_path / "tdd"))
     root = suites.builtin_root()
-    assert (root / "suites" / "test" / "test.json").is_file() and (
+    assert (root / "suites" / "test" / "smoke.json").is_file() and (
         root / "connections" / "datagen_in.yaml"
     ).is_file()
-    path, lanes = suites.resolve("test/test")
-    assert path == root / "suites" / "test" / "test.json" and lanes is None
+    path, lanes = suites.resolve("test/smoke")
+    assert path == root / "suites" / "test" / "smoke.json" and lanes is None
     assert suites.resolve("container-connectors")[1]  # a type dir fans out
     assert (
         suites.base_dir(path.parent) == root
@@ -932,21 +934,23 @@ def test_the_built_in_suites_are_the_default_and_export(tmp_path, monkeypatch, c
     assert _run(["list-suites", "--format", "json"]) == 0
     last = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert last["builtin"] is True and len(last["suites"]) > 100
-    assert {"test/test", "container-connectors/localfile"} <= {
-        s["suite"] for s in last["suites"]
-    }
+    listed = {s["suite"] for s in last["suites"]}
+    assert {"test/smoke", "container-connectors/localfile/source"} <= listed
+    assert "test/test" not in listed  # suites.old's, which only --suites-dir selects
     out = tmp_path / "xp"
     assert _run(["export-suites", "--dir", str(out)]) == 0
-    assert (out / "suites" / "test" / "test.json").is_file() and (
+    assert (out / "suites" / "test" / "smoke.json").is_file() and (
         out / "connections" / "datagen_in.yaml"
     ).is_file()
+    assert (out / "suites" / "lib" / "xpharness").is_dir()  # the lanes' local_pkg
+    assert not (out / "suites.old").exists()
     assert not list(out.rglob("__pycache__"))
     assert _run(["export-suites", "--dir", str(out)]) == 1
     assert "--force" in capsys.readouterr().err
     assert _run(["export-suites", "--dir", str(out), "--force"]) == 0
     assert (
-        suites.resolve("test/test", out / "suites")[0]
-        == out / "suites" / "test" / "test.json"
+        suites.resolve("test/smoke", out / "suites")[0]
+        == out / "suites" / "test" / "smoke.json"
     )
 
 
@@ -2708,7 +2712,12 @@ def test_a_cdc_keys_suite_waits_for_its_tail_streams_to_attach(xp_root, source):
     from tabsdata_dev.tool.xp import suites
     from tabsdata_dev.tool.xp.models import build_instance
 
-    path = suites.suites_dir(None) / "cdc" / f"{source}_keys.json"
+    path = (
+        suites.suites_dir(None)
+        / "cross-cutting-connectors"
+        / "cdc"
+        / f"{source}_keys.json"
+    )
     inst = build_instance(f"{source}_keys", path)
     kinds = [st.kind for st in inst.stages]
     attach = inst.stages[kinds.index("sentinel")]
@@ -3205,15 +3214,15 @@ def test_enable_and_disable_a_registered_function(xp_root, capsys):
     assert rc == 1 and "is a group" in capsys.readouterr().err
 
 
-def test_every_suites2_suite_reads_and_shares_the_harness(tmp_path, monkeypatch):
-    """suites2, the tree the built-in suites move to: every definition reads,
+def test_every_suite_reads_and_shares_the_harness(tmp_path, monkeypatch):
+    """The built-in suites: every definition reads,
     names the shared `lib/` as its local_pkg, and its python steps' scripts are
     there; every function file it registers exists."""
     from tabsdata_dev.tool.xp import suites
     from tabsdata_dev.tool.xp.models import build_instance
 
     monkeypatch.setenv("TDD_DIR", str(tmp_path))
-    root = suites.builtin_root() / "suites2"
+    root = suites.builtin_root() / "suites"
     lib = (root / "lib").resolve()
     files = sorted(pathlib.Path(r["path"]) for r in suites.list_suites(root))
     assert root / "test" / "smoke.json" in files
@@ -3234,14 +3243,20 @@ def test_every_built_in_suite_reads(tmp_path, monkeypatch):
 
     monkeypatch.setenv("TDD_DIR", str(tmp_path))
     root = suites.builtin_root() / "suites"
-    # Every level, `_` dirs too (dataquality/_trends), which no parent takes.
+    # Every level, `_` dirs too (api/data-quality/_trends), which no parent takes.
     files = sorted({pathlib.Path(r["path"]) for r in suites.list_suites(root)})
     assert len(files) > 100
-    assert root / "dataquality" / "_trends" / "mysqlcdc_airportdb.json" in files
+    assert (
+        root / "api" / "data-quality" / "_trends" / "mysqlcdc_airportdb.json" in files
+    )
     for f in files:
         assert build_instance("i", f).stages, f
     staged = build_instance(
-        "i", root / "cdc" / "postgrescdc_initial_load_live_serial.json"
+        "i",
+        root
+        / "cross-cutting-connectors"
+        / "cdc"
+        / "postgrescdc_initial_load_live_serial.json",
     )
     assert [s.kind for s in staged.stages] == [
         "domain-manifest",
@@ -4253,11 +4268,11 @@ def test_a_one_shot_reads_the_servers_projects_to_pass_over_theirs(
 def test_a_long_description_cuts_its_longest_parts():
     from tabsdata_dev.tool.xp import project
 
-    parts = ["suites2", "a" * 120, "b" * 90, "lane.json"]
+    parts = ["suites", "a" * 120, "b" * 90, "lane.json"]
     fitted = project.fit_path(parts, 200)
     assert (
         len(fitted) == 200
-        and fitted.startswith("suites2/")
+        and fitted.startswith("suites/")
         and fitted.endswith("/lane.json")
     )
     assert "..." in fitted
@@ -4265,7 +4280,7 @@ def test_a_long_description_cuts_its_longest_parts():
     assert project.fit_path(["abcdef"] * 100, 50) is None
 
 
-def test_every_suites2_lane_fits_the_servers_project_name(tmp_path, monkeypatch):
+def test_every_lane_fits_the_servers_project_name(tmp_path, monkeypatch):
     """With a head as long as a CI's (a 16-character user, a 6-digit build) and
     a two-digit counter, every lane's project fits in 94 characters and its
     path in the 200 of a description -- checked here, not by a run refused."""
@@ -4273,7 +4288,7 @@ def test_every_suites2_lane_fits_the_servers_project_name(tmp_path, monkeypatch)
 
     monkeypatch.setenv("TDD_DIR", str(tmp_path))
     head = "xp_" + "u" * 16 + "_" + "9" * 6 + "_20261210T0047"
-    root = suites.builtin_root() / "suites2"
+    root = suites.builtin_root() / "suites"
     for row in suites.list_suites(root):
         path = pathlib.Path(row["path"])
         name = f"{head}_{project.lane_leaf(path)}_99"

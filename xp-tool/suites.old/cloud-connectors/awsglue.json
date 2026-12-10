@@ -1,0 +1,206 @@
+[
+  {
+    "_comment": "CAPABILITY suite for the AWS Glue dest (Apache Iceberg tables on S3, registered in the Glue Data Catalog), via `--type connectors/awsglue.json`. Functions in functions/caps_awsglue.py; input from dev datagen caps_input. Targets are bare names, completed from the connection's database -- the domain's Glue database, which the domain creates (the connector creates a missing table, never a missing database); tables land under the domain's own prefix, the connection's base_path. append/replace on cap_append/cap_replace; awsglue_out_none returns None onto cap_none, which is never created; awsglue_out_multi writes two tables from one function, one slot each, the second named database.table. SCHEMA EVOLUTION two-phase: caps_evo_v1 -> awsglue_evolve_v1 creates cap_evolve (narrow); THEN caps_evo_v2 -> awsglue_evolve_v2 appends wide with schema_evolution=update, which adds the population column. caps_evo_v2 is not auto-triggered. The connector only writes and tabsdata has no Glue source, so after the monitor an actions stage reads the tables from the catalog itself with pyiceberg (scripts/verify_awsglue.py, tagged check, over the domain descriptor's CATALOG_DEFINITION) and fails unless each holds exactly its phase's columns and rows, under the domain's prefix: `first` after the triggers; `again` after a second caps_rows (a tdk fn trigger --wait: the connector came with tdk 2.4, whose trigger waits for the plan's writes only when told to in a machine run, and exits non-zero when one failed) -- the appended tables hold the rows twice, the replaced one once; `evolved` after caps_evo_v2 -- cap_evolve has the new column, NULL in the rows written before it. What `strict` refuses is not here: a refused write fails its transaction, and the monitor fails a run holding one. Domains: dev, awsglue."
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        },
+        {
+          "name": "${xp:name(awsglue)}",
+          "system": "awsglue"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "caps_input",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "awsglue_out",
+        "type": "awsglue_out",
+        "connection_template": "connection-file:connections/awsglue_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(awsglue)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "caps_input",
+        "functionpath": "functions/caps_datagen.py::caps_rows"
+      },
+      {
+        "collection": "caps_input",
+        "functionpath": "functions/caps_datagen.py::caps_evo_v1"
+      },
+      {
+        "collection": "caps_input",
+        "functionpath": "functions/caps_datagen.py::caps_evo_v2"
+      },
+      {
+        "collection": "awsglue_out",
+        "functionpath": "functions/caps_awsglue.py::awsglue_out_append"
+      },
+      {
+        "collection": "awsglue_out",
+        "functionpath": "functions/caps_awsglue.py::awsglue_out_replace"
+      },
+      {
+        "collection": "awsglue_out",
+        "functionpath": "functions/caps_awsglue.py::awsglue_out_none"
+      },
+      {
+        "collection": "awsglue_out",
+        "functionpath": "functions/caps_awsglue.py::awsglue_out_multi"
+      },
+      {
+        "collection": "awsglue_out",
+        "functionpath": "functions/caps_awsglue.py::awsglue_evolve_v1"
+      },
+      {
+        "collection": "awsglue_out",
+        "functionpath": "functions/caps_awsglue.py::awsglue_evolve_v2"
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "caps_input",
+        "function": "caps_rows",
+        "detached": true
+      },
+      {
+        "collection": "caps_input",
+        "function": "caps_evo_v1",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "check-first",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_awsglue.py",
+          "params": [
+            "--domain",
+            "${xp:name(awsglue)}",
+            "--phase",
+            "first"
+          ],
+          "reqs": [
+            "pyiceberg[glue,pyarrow]==0.12.0"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "rows-again",
+          "tags": [
+            "write"
+          ],
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "caps_input",
+            "--name",
+            "caps_rows",
+            "--wait",
+            "--timeout",
+            "600",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "check-again",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_awsglue.py",
+          "params": [
+            "--domain",
+            "${xp:name(awsglue)}",
+            "--phase",
+            "again"
+          ],
+          "reqs": [
+            "pyiceberg[glue,pyarrow]==0.12.0"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "evolve-v2",
+          "tags": [
+            "write"
+          ],
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "caps_input",
+            "--name",
+            "caps_evo_v2",
+            "--wait",
+            "--timeout",
+            "600",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "check-evolved",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_awsglue.py",
+          "params": [
+            "--domain",
+            "${xp:name(awsglue)}",
+            "--phase",
+            "evolved"
+          ],
+          "reqs": [
+            "pyiceberg[glue,pyarrow]==0.12.0"
+          ]
+        }
+      }
+    ]
+  }
+]

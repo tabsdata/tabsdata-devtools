@@ -129,7 +129,7 @@ What the venv-update stage adds to the instance's fn and ag venvs (tdkserver ven
   older tabsdata, the DB drivers: psycopg2-binary==2.9.12  oracledb==3.2.0
 
 Worker logs: the run gives the apiserver the IAM role tabsdata-<namespace>-apiserver
-(reused if it exists), runs test/test, reads its workers' logs while their pods
+(reused if it exists), runs test/smoke, reads its workers' logs while their pods
 are there, and checks the copies the CloudWatch log group /tabsdata/<namespace>
 returns once the pods are gone match them line for line. It needs the
 aws CLI with an identity that can manage IAM, the cluster's OIDC provider in IAM
@@ -452,7 +452,7 @@ common_screen "  --tdd-dir           $TDD_DIR_OPT"
 common_screen "  --verbose           $([ "$VERBOSE" = 1 ] && echo yes || echo "no (rolling window of $WINDOW log lines)")"
 common_screen "  server              $SERVER through kubectl port-forward service/net-apiserver $FORWARD_PORT:$PORT"
 common_screen "  added to fn/ag      $(printf '%s' "$REQUIREMENTS" | tr '\n' ' ')"
-common_screen "  worker logs         role $EKS_ROLE, then test/test as $LOGS_PROJECT, read live, then back from CloudWatch $EKS_LOG_GROUP once its pods are gone, and compared"
+common_screen "  worker logs         role $EKS_ROLE, then test/smoke as $LOGS_PROJECT, read live, then back from CloudWatch $EKS_LOG_GROUP once its pods are gone, and compared"
 common_xp_expand_all
 
 common_stage unset-td "unset every TD_* variable (tdd env unset --td spares the crypto key)"
@@ -677,14 +677,14 @@ for suite in "${SUITE_LIST[@]}"; do
     common_run tdd xp one-shot --suite "$suite" --suite-run "$project" --project "$project" --profile "$PROFILE" ${KEEP:+--keep}
 done
 
-common_stage --continue worker-logs "run test/test as $LOGS_PROJECT, read its workers' live logs, then their copies from CloudWatch once their pods are gone, line for line (continue on error)"
+common_stage --continue worker-logs "run test/smoke as $LOGS_PROJECT, read its workers' live logs, then their copies from CloudWatch once their pods are gone, line for line (continue on error)"
 if [ -z "$WORKER_LOGS" ]; then
     common_stage_skip "worker-logs-setup did not complete"
 else
     XP_PROJECTS="$XP_PROJECTS $LOGS_PROJECT"
     common_kubeportforward_ensure &&
         common_run_shown "kubectl get pods --selector app.kubernetes.io/component=apiserver: AWS_ROLE_ARN is $EKS_ROLE_ARN" eks_apiserver_has_role &&
-        common_run tdd xp one-shot --suite test/test --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
+        common_run tdd xp one-shot --suite test/smoke --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
         LOGS_SETUP=1 &&
         common_run_retry 5 3 common_worker_logs_live "$RUN_KUBECONFIG" "$CONTEXT" "$NAMESPACE" "$PROFILE" "$LOGS_PROJECT" "$LOGS_DIR" &&
         common_run_retry 30 10 common_worker_pods_gone "$RUN_KUBECONFIG" "$CONTEXT" "$NAMESPACE" "$PROFILE" "$LOGS_PROJECT" &&

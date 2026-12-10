@@ -273,7 +273,7 @@ common_screen "  --td-storage        $TD_STORAGE   -> $([ -n "$STORAGE_SYSTEM" ]
 common_screen "  --port              $PORT   -> server $SERVER"
 common_screen "  --uv-index          $(common_display "${UV_INDEX_URI:-(none)}")"
 common_screen "  --xp-suites            $SUITES   -> xp projects ${BASE}__xp_<ts>_<suite>"
-common_screen "  worker logs         test/test as $LOGS_PROJECT, read back from the pod runner once its pods are gone"
+common_screen "  worker logs         test/smoke as $LOGS_PROJECT, read back from the pod runner once its pods are gone"
 common_screen "  --llm-domain        ${LLM_SYSTEM:-(none)}${LLM_SYSTEM:+   -> domain $LLM_DOMAIN}"
 common_screen "  --expect-pods       $EXPECT_PODS"
 common_screen "  --force             $([ -n "$FORCE" ] && echo "yes (replace an existing venv/instance)" || echo "no (an existing venv/instance is an error)")"
@@ -525,17 +525,17 @@ done
 # A worker's pod is deleted as soon as it finishes (ttlSecondsAfterFinished: 0
 # on kminus), so its log must come back from the pod runner's archive
 # (/getPodLogs), whole, through `tdk worker logs`. The xp stages remove their
-# projects and the workers with them, so this one runs test/test itself and
+# projects and the workers with them, so this one runs test/smoke itself and
 # keeps it until the logs are read; the cleanup removes it.
 XP_PROJECTS="$XP_PROJECTS $LOGS_PROJECT"
-common_stage --continue worker-logs "run test/test as $LOGS_PROJECT, then read its workers' logs back from the pod runner (continue on error)"
-common_run tdd xp one-shot --suite test/test --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
+common_stage --continue worker-logs "run test/smoke as $LOGS_PROJECT, then read its workers' logs back from the pod runner (continue on error)"
+common_run tdd xp one-shot --suite test/smoke --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
     LOGS_SETUP=1 &&
     common_run_retry 12 5 common_worker_logs_archived "$PROFILE" "$LOGS_PROJECT" pod-runner
 
 if [ -n "$KEEP" ]; then
     common_stage cleanup "keeping the whole setup as it is (--keep)"
-    common_note "logged in as admin on $SERVER; tdd xp one-shot --suite test/test --profile $PROFILE works as is"
+    common_note "logged in as admin on $SERVER; tdd xp one-shot --suite test/smoke --profile $PROFILE works as is"
     common_tabsdata_setup_info common_note
 else
     common_stage cleanup "destroy the domains, stop and trash the instance $INSTANCE, delete the venv $VENV"

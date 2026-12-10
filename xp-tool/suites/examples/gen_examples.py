@@ -37,8 +37,8 @@ WHAT IT DOES NOT EMIT
 
     Run it from anywhere; paths are resolved relative to this file.
 
-        python suites/examples/gen_examples.py            # write everything
-        python suites/examples/gen_examples.py --list     # just name the suites
+        python xp-tool/suites/examples/gen_examples.py            # write everything
+        python xp-tool/suites/examples/gen_examples.py --list     # just name the suites
 """
 from __future__ import annotations
 
@@ -3620,12 +3620,18 @@ def main() -> int:
     suites = build()
     for name, doc in sorted(suites.items()):
         (SUITE_DIR / f"{name}.json").write_text(
-            json.dumps(as_stages(doc), indent=2, ensure_ascii=False) + "\n",
+            json.dumps(with_local_pkg(as_stages(doc)), indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
     print(f"wrote {len(suites)} suite(s) + their functions/ dirs under {SUITE_DIR}")
     print(f"hand-written and untouched: {', '.join(sorted(HANDWRITTEN))}")
     return 0
+
+
+def with_local_pkg(doc: list) -> list:
+    """The suite with the suites' shared harness on its path (lib/xpharness),
+    right after its comment, as every suite has it."""
+    return doc[:1] + [{"local_pkg": "lib"}] + doc[1:]
 
 
 if __name__ == "__main__":

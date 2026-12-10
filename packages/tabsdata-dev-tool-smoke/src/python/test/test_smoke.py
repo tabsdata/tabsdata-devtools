@@ -524,7 +524,7 @@ def test_a_cloud_smoke_compares_the_archived_logs_with_the_live_ones(script, arc
     live = check.index("common_worker_logs_live ")
     gone = check.index("common_worker_pods_gone ")
     kept = check.index("common_worker_logs_archived ")
-    assert check.index("tdd xp one-shot --suite test/test") < live < gone < kept
+    assert check.index("tdd xp one-shot --suite test/smoke") < live < gone < kept
     assert (
         f'common_worker_logs_archived "$PROFILE" "$LOGS_PROJECT" {archive} "$LOGS_DIR"'
         in check

@@ -339,7 +339,7 @@ def _headed(head: str, leaf: str) -> str:
 def describe(definition: pathlib.Path, when: str) -> str:
     """The project's description: the suite's path from its XP root, which the
     name alone no longer says, and when the run was launched --
-    ``suites2/cross-cutting-connectors/cdc/x.json (20261210T0047)``. Past the
+    ``suites/cross-cutting-connectors/cdc/x.json (20261210T0047)``. Past the
     server's 200 characters the path's longest parts are cut to end in ``...``
     until it fits."""
     definition = pathlib.Path(definition).resolve()

@@ -271,7 +271,7 @@ common_screen "  --td-storage        $TD_STORAGE   -> $(if ($STORAGE_SYSTEM) { "
 common_screen "  --port              $PORT   -> server $SERVER"
 common_screen "  --uv-index          $(common_display $(if ($UV_INDEX_URI) { $UV_INDEX_URI } else { '(none)' }))"
 common_screen "  --xp-suites            $SUITES   -> xp projects ${BASE}__xp_<ts>_<suite>"
-common_screen "  worker logs         test/test as $LOGS_PROJECT, read back from the pod runner once its pods are gone"
+common_screen "  worker logs         test/smoke as $LOGS_PROJECT, read back from the pod runner once its pods are gone"
 common_screen "  --llm-domain        $(if ($LLM_SYSTEM) { "$LLM_SYSTEM   -> domain $LLM_DOMAIN" } else { '(none)' })"
 common_screen "  --expect-pods       $EXPECT_PODS"
 common_screen "  --force             $(if ($FORCE) { 'yes (replace an existing venv/instance)' } else { 'no (an existing venv/instance is an error)' })"
@@ -494,8 +494,8 @@ foreach ($suite in $SUITE_LIST) {
 # A worker's pod is deleted as soon as it finishes on kminus, so its log must
 # come back from the pod runner's archive (see smoke-km.sh).
 $XP_PROJECTS.Add($LOGS_PROJECT)
-common_stage --continue worker-logs "run test/test as $LOGS_PROJECT, then read its workers' logs back from the pod runner (continue on error)"
-common_run tdd xp one-shot --suite test/test --suite-run $LOGS_PROJECT --project $LOGS_PROJECT --profile $PROFILE_NAME --keep
+common_stage --continue worker-logs "run test/smoke as $LOGS_PROJECT, then read its workers' logs back from the pod runner (continue on error)"
+common_run tdd xp one-shot --suite test/smoke --suite-run $LOGS_PROJECT --project $LOGS_PROJECT --profile $PROFILE_NAME --keep
 if ($LASTEXITCODE -eq 0) {
     $LOGS_SETUP = $true
     common_run_retry 12 5 common_worker_logs_archived $PROFILE_NAME $LOGS_PROJECT pod-runner
@@ -503,7 +503,7 @@ if ($LASTEXITCODE -eq 0) {
 
 if ($KEEP) {
     common_stage cleanup 'keeping the whole setup as it is (--keep)'
-    common_note "logged in as admin on $SERVER; tdd xp one-shot --suite test/test --profile $PROFILE_NAME works as is"
+    common_note "logged in as admin on $SERVER; tdd xp one-shot --suite test/smoke --profile $PROFILE_NAME works as is"
     common_tabsdata_setup_info common_note
 } else {
     common_stage cleanup "destroy the domains, stop and trash the instance $INSTANCE, delete the venv $VENV"
