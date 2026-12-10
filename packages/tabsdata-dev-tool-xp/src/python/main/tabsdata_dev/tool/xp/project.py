@@ -72,6 +72,7 @@ def cmd_list_suites(args) -> tuple[str, dict]:
     lines = [
         f"  {r['suite']:<{width}}  domains={r['domains']:<3} collections={r['collections']:<3} "
         f"functions={r['functions']:<3} triggers={r['triggers']}"
+        + (f"  @{' @'.join(r['groups'])}" if r["groups"] else "")
         + (
             "  (single object: no longer read, convert it to a list of stages)"
             if r["old_form"]
@@ -82,14 +83,16 @@ def cmd_list_suites(args) -> tuple[str, dict]:
     text = (
         f"{len(rows)} suite(s), {where} ({root})\n"
         + "\n".join(lines)
-        + "\n  --suite <type>/<name> = one descriptor; --suite <type> = every *.json in it, "
-        "one instance/project per file"
+        + "\n  --suite <type>/<name> = one descriptor; --suite <type> = every *.json at or "
+        "under it, one instance/project per file; --suite [<type>]@<group> = the ones "
+        "in that suite group"
     )
     return text, {
         "root": str(root),
         "builtin": not override,
         "suites": rows,
         "dirs": suites.suite_dirs(root),
+        "groups": sorted({g for r in rows for g in r["groups"]}),
     }
 
 

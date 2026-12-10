@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import shutil
 from importlib.resources import files
 
@@ -87,8 +88,80 @@ def lane_key(directory: pathlib.Path, definition: pathlib.Path) -> str:
     (``postgres_source`` for ``postgres/source.json``). The stem alone was
     enough while a dir's lanes were its own files; nested, every connector has
     its ``source.json``."""
+    if directory.name.startswith("@"):  # a group's: its lanes are under its dir
+        directory = directory.parent
     rel = definition.relative_to(directory).with_suffix("")
     return _ident("_".join(rel.parts))
+
+
+#: A suite's groups: ``{"suite_groups": ["incrementals", "formats"]}``, an
+#: entry beside its stages. A group selects one concern across the tree --
+#: ``@incrementals`` -- where a dir selects one place in it.
+SUITE_GROUPS = "suite_groups"
+_GROUP_RE = re.compile(r"[a-z][a-z0-9-]{0,39}")
+
+
+def groups_of(doc, definition: pathlib.Path) -> list[str]:
+    """The suite groups `doc` declares, in order, each once. A malformed entry
+    dies naming it -- `build_instance` reads every suite through here."""
+    groups: list[str] = []
+    for i, element in enumerate(doc if isinstance(doc, list) else [], 1):
+        if not isinstance(element, dict) or SUITE_GROUPS not in element:
+            continue
+        value = element[SUITE_GROUPS]
+        names = [value] if isinstance(value, str) else value
+        if not (
+            isinstance(names, list)
+            and names
+            and all(isinstance(n, str) and _GROUP_RE.fullmatch(n) for n in names)
+        ):
+            state.die(
+                f"suite {definition}: stage {i}: suite_groups takes a name or a list "
+                "of names, each a lower-case letter, then up to 39 lower-case letters, "
+                'digits or dashes (e.g. {"suite_groups": ["incrementals"]})'
+            )
+        groups += [n for n in names if n not in groups]
+    return groups
+
+
+def declared_groups(definition: pathlib.Path) -> list[str]:
+    """`groups_of` a suite file as it is now; none for one that does not read
+    (selecting it fails later, where the reason is said)."""
+    try:
+        doc = json.loads(pathlib.Path(definition).read_text(encoding="utf-8"))
+        return groups_of(doc, definition)
+    except (OSError, json.JSONDecodeError, state.XpError):
+        return []
+
+
+def _group_lanes(
+    root: pathlib.Path, spec: str
+) -> tuple[pathlib.Path, list[pathlib.Path]] | None:
+    """``<dir>@<group>`` or ``@<group>``: the lanes under the dir (the whole
+    tree without one) declaring the group, as ``(<dir>/@<group>, lanes)`` --
+    a path that names the selection, so a label (``cloud-connectors@formats``)
+    and a project name (``cloud_connectors_formats``) come from it as from a
+    dir. None when `spec` is no group selector."""
+    if "@" not in spec:
+        return None
+    where, group = spec.rsplit("@", 1)
+    if not _GROUP_RE.fullmatch(group):
+        state.die(
+            f"suite selector {spec!r}: {group!r} is no suite group name (a lower-case "
+            "letter, then lower-case letters, digits or dashes)"
+        )
+    directory = root / where.strip("/") if where.strip("/") else root
+    if not directory.is_dir():
+        state.die(f"suite selector {spec!r}: no suite dir {where!r} under {root}")
+    every = lane_files(directory)
+    lanes = [f for f in every if group in declared_groups(f)]
+    if not lanes:
+        known = sorted({g for f in every for g in declared_groups(f)})
+        state.die(
+            f"no suite under {directory} is in suite group {group!r}"
+            + (f"; the groups there: {', '.join(known)}" if known else "")
+        )
+    return directory.resolve() / f"@{group}", lanes
 
 
 def suite_dirs(root: pathlib.Path) -> list[str]:
@@ -150,6 +223,9 @@ def resolve(
     nothing there matches, taken as a path of its own."""
     root = suites_root if suites_root is not None else builtin_root() / "suites"
     sel = spec.strip().strip("/")
+    grouped = _group_lanes(root, sel)
+    if grouped is not None:
+        return grouped
     candidates = [root / sel, root / f"{sel}.json"]
     own = pathlib.Path(spec).expanduser()
     candidates += (
@@ -236,7 +312,7 @@ def label(path: pathlib.Path) -> str:
     """What names the suite on every progress line: its path under the suites
     dir, ``<type>/<name>`` for a top-level file and ``api/tableframe/window``
     for a nested one, a dir's the same way."""
-    return "/".join(_rel_parts(path))
+    return "/".join(_rel_parts(path)).replace("/@", "@")
 
 
 def token(path: pathlib.Path) -> str:
@@ -246,7 +322,7 @@ def token(path: pathlib.Path) -> str:
     parts = _rel_parts(path)
     if pathlib.Path(path).suffix == ".json" and len(parts) > 1 and parts[-1] == "suite":
         parts = parts[:-1]
-    return _ident("_".join(parts))
+    return _ident("_".join(p.lstrip("@") for p in parts))
 
 
 def _ident(text: str) -> str:
@@ -279,6 +355,7 @@ def list_suites(root: pathlib.Path) -> list[dict]:
                 "suite": str(path.relative_to(root).with_suffix("")),
                 "path": str(path),
                 "old_form": isinstance(doc, dict),
+                "groups": declared_groups(path),
                 **{
                     k: _count(doc, k)
                     for k in ("domains", "collections", "functions", "triggers")

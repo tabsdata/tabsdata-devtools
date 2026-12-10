@@ -60,8 +60,9 @@ from .reporter import render_summary
 NAME = state.TOOL
 DESCRIPTION = "run tabsdata example suites: suite runs, domains, projects, triggers, one-shot and bench"
 SUITE_HELP = (
-    "<type>/<name> (one definition) or <type> (a suite dir: one suite run/project per *.json "
-    "in it), under the built-in suites or --suites-dir; a path works too"
+    "<type>/<name> (one definition), <type> (a suite dir: one suite run/project per *.json "
+    "at or under it, `_` dirs only when named) or [<type>]@<group> (the ones of a suite "
+    "group), under the built-in suites or --suites-dir; a path works too"
 )
 
 

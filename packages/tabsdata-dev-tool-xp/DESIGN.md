@@ -733,7 +733,22 @@ selected by name only; the `_` dirs are the three that relied on it, so every se
   lanes before, would make two lanes one pointer.
 A nested path is in the project's name, so `claim_project` refuses a name over the server's 100
 characters (td-objects' `ProjectName`) before anything is made, naming `--name`/`--project`.
-`ALL` is every top-level dir with a lane beneath it. A selector that resolves
+`ALL` is every top-level dir with a lane beneath it.
+
+**A suite group selects one concern across the tree**, where a dir selects one place in it. A
+suite declares its groups in an entry beside its stages, as `project` and `seq` are declared:
+`{"suite_groups": ["incrementals", "formats"]}`, each name a lower-case letter, then lower-case
+letters, digits or dashes. `--suite @incrementals` runs every lane in the tree that declares it,
+`--suite cloud-connectors@formats` those under one dir; a `_` dir's lanes are passed by, as a
+dir's fan-out passes them. A selection is a group run like a dir's: its path is `<dir>/@<group>`,
+a path that names it, so its label is `cloud-connectors@formats`, its project token
+`cloud_connectors_formats` and its lanes their paths under the dir. A group no lane declares
+fails naming the groups there are; `list-suites` shows each suite's. For a connector's
+incremental, format, schema-evolution and CDC suites, which live in the connector's own dir, and
+run together across connectors by group. Rejected: a dir per concern beside the connector dirs
+(a connector's suites split across the tree, and its code with them), and groups derived from
+file names (a CDC connector has a suite per scenario, and a lane can belong to two concerns). A
+selector holding `@` is always a group's, so a path with one is not taken as a path. A selector that resolves
 to nothing names the suite it probably meant (`--suite s3` -> `cloud-connectors/s3`) rather than
 only pointing at `list-suites`: the name alone is what a reader remembers, and it is exactly the
 shape that stopped working when the connectors were split in two. Offered, never accepted -- a

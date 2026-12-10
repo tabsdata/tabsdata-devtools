@@ -257,6 +257,65 @@ def test_a_nested_group_names_its_lanes_by_their_path(xp_root):
     assert pointers.suite_of_project("p") == "conn"
 
 
+def test_a_suite_group_selects_its_lanes_across_the_tree(xp_root, capsys):
+    """`@incrementals` takes every lane declaring the group, `conn@formats`
+    those under conn; each a group run named after the selection."""
+    from tabsdata_dev.tool.xp import pointers, state, suites
+
+    root = _nest(xp_root)
+    for rel, groups in (
+        ("conn/pg/source", ["incrementals"]),
+        ("conn/s3/source", ["formats", "incrementals"]),
+        ("api/grok/parse", "formats"),
+    ):
+        (root / f"{rel}.json").write_text(
+            json.dumps([{"suite_groups": groups}, MONITOR])
+        )
+    path, lanes = suites.resolve("@incrementals", root)
+    assert [suites.label(f) for f in lanes] == ["conn/pg/source", "conn/s3/source"]
+    assert suites.label(path) == "@incrementals"
+    assert suites.token(path) == "incrementals"
+    assert [suites.lane_key(path, f) for f in lanes] == [
+        "conn_pg_source",
+        "conn_s3_source",
+    ]
+    path, lanes = suites.resolve("conn@formats", root)
+    assert [suites.label(f) for f in lanes] == ["conn/s3/source"]
+    assert suites.label(path) == "conn@formats"
+    assert suites.token(path) == "conn_formats"
+    groups = {r["suite"]: r["groups"] for r in suites.list_suites(root)}
+    assert groups["conn/s3/source"] == ["formats", "incrementals"]
+    assert groups["demo/one"] == []
+    with pytest.raises(state.XpError, match="the groups there: formats, incrementals"):
+        suites.resolve("conn@cdc", root)
+    with pytest.raises(state.XpError, match="no suite group name"):
+        suites.resolve("@Bad", root)
+    assert (
+        _run(
+            ["create-instance", "--suite", "conn@incrementals", *_suites_dir(xp_root)]
+            + ["--suite-run", "g"]
+        )
+        == 0
+    )
+    assert pointers.instance_group("g") == ["g_pg_source", "g_s3_source"]
+    assert pointers.suite_of_instance("g") == "conn@incrementals"
+    capsys.readouterr()
+    assert _run(["list-suites", *_suites_dir(xp_root)]) == 0
+    assert "@formats @incrementals" in capsys.readouterr().out
+
+
+def test_a_malformed_suite_group_is_refused_when_the_suite_is_read(xp_root):
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.tool.xp import state
+    from tabsdata_dev.tool.xp.models import build_instance
+
+    state.bind(render.Renderer(state.TOOL), argparse_ns())
+    path = xp_root / "suites" / "demo" / "bad.json"
+    path.write_text(json.dumps([{"suite_groups": ["Not OK"]}, MONITOR]))
+    with pytest.raises(state.XpError, match="suite_groups takes a name"):
+        build_instance("i", path)
+
+
 def test_a_project_name_over_the_servers_limit_is_refused(xp_root):
     from tabsdata_dev.common.core import render
     from tabsdata_dev.tool.xp import project, state

@@ -797,6 +797,7 @@ def build_instance(
         state.die(str(exc))
     stages = stages_of(doc, definition)
     seq = seq_of(doc, definition)
+    suites.groups_of(doc, definition)  # says what is malformed, at read
     source_dir = definition.parent
 
     def every(kind: str) -> list:
@@ -929,7 +930,7 @@ def stages_of(doc, definition: pathlib.Path) -> list[dict]:
         # `_`-prefixed keys annotate (`_comment`, `_copyright`); an object
         # holding only those is a comment.
         keys = [k for k in element if not k.startswith("_")]
-        if not keys or set(keys) <= {SEQ, PROJECT}:
+        if not keys or set(keys) <= {SEQ, PROJECT, suites.SUITE_GROUPS}:
             continue
         if len(keys) != 1 or keys[0] not in (*STAGE_KINDS, *RETIRED_KINDS):
             state.die(
