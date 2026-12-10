@@ -387,8 +387,9 @@ def test_a_project_name_over_the_servers_limit_is_refused(xp_root):
     from tabsdata_dev.tool.xp import project, state
 
     state.bind(render.Renderer(state.TOOL), argparse_ns())
-    with pytest.raises(state.XpError, match="over the server's 100"):
-        project.claim_project("p" * 101, "r", force=False)
+    # 94: the server also makes the role `<project>_admin`, of up to 100.
+    with pytest.raises(state.XpError, match="is 95 characters, over the server's 94"):
+        project.claim_project("p" * 95, "r", force=False)
 
 
 def test_a_named_one_shot_prefixes_its_project_and_keeps_the_xp_id_on_its_domains(

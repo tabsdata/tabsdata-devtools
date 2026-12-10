@@ -369,9 +369,11 @@ def cmd_destroy_instance(args) -> tuple[str, dict]:
 
 
 # -------------------------------------------------------------- project ----
-#: The server's limit on a project name (td-objects' ProjectName). A nested
-#: suite's path is in its project's name, so a deep one can reach it.
-PROJECT_MAX = 100
+#: The longest project name the server takes. A ProjectName is up to 100
+#: characters, but creating one makes the role ``<project>_admin``, a RoleName
+#: of up to 100 too, so the name can have 94. A nested suite's path is in its
+#: project's name, so a deep one can reach it.
+PROJECT_MAX = 100 - len("_admin")
 
 
 def default_project(suite_run: str, project_name: str | None = None) -> str:

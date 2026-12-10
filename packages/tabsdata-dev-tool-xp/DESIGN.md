@@ -753,8 +753,10 @@ selected by name only; the `_` dirs are the three that relied on it, so every se
 - a **lane** of a dir is its path under that dir, `_`-joined (`pg_source` for
   `conn/pg/source.json`): every connector has a `source.json`, so the stem alone, which named
   lanes before, would make two lanes one pointer.
-A nested path is in the project's name, so `claim_project` refuses a name over the server's 100
-characters (td-objects' `ProjectName`) before anything is made, naming `--name`/`--project`.
+A nested path is in the project's name, so `claim_project` refuses a name over 94 characters
+before anything is made, naming `--name`/`--project`: a `ProjectName` takes 100, but creating
+the project makes the role `<project>_admin`, a `RoleName` of 100 too, and the server refuses
+the project for its role's name.
 `ALL` is every top-level dir with a lane beneath it.
 
 **A suite group selects one concern across the tree**, where a dir selects one place in it. A
