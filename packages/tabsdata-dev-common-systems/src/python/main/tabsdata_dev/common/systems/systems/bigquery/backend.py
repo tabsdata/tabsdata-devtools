@@ -2,24 +2,34 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""BigQuery backend — a GCP-project + GCS-bucket hybrid, stage-only.
+"""BigQuery backend — a GCP-project + GCS-bucket hybrid.
 
 A domain is a BigQuery **dataset** plus a GCS staging **prefix** (both named from
-the domain). BigQuery has no tdx data plane (``supports_models=False``): it only
-provisions the empty dataset + prefix for a connector-under-test to load into, so
-only create / destroy / status / purge are exposed. Config comes from the
-``BIGQUERY__`` environment (``PROJECT`` / ``SERVICE_ACCOUNT_KEY`` [inline JSON or
-a path] / ``BUCKET`` / ``SYS_PATH``); the same service account drives both
+the domain): what a connector-under-test loads into, and stages in. Config comes
+from the ``BIGQUERY__`` environment (``PROJECT`` / ``SERVICE_ACCOUNT_KEY`` [inline
+JSON or a path] / ``BUCKET`` / ``SYS_PATH``); the same service account drives both
 BigQuery and GCS.
+
+The dataset also takes a model and its data, for a source-under-test to read,
+through the client rather than SQLAlchemy, which the toolset has no BigQuery
+dialect for: the DDL runs as query jobs and each table is filled by one load job,
+which costs nothing and has no DML quota to meet. No ``modify-data``
+(``supports_changes=False``): nothing here turns the generator's changes into
+jobs.
 """
 
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from datetime import date, datetime, time
+from decimal import Decimal
 from functools import cached_property
+from typing import Any
 
-from tabsdata_dev.common.systems import constants, options
+from tabsdata_dev.common.systems import constants, emit, options
 from tabsdata_dev.common.systems.errors import TdxError
+from tabsdata_dev.common.systems.sql_runner import split_sql_statements
 from tabsdata_dev.common.systems.systems._common.hosting.attached.remote import (
     RemoteHosting,
 )
@@ -28,10 +38,24 @@ from tabsdata_dev.common.systems.systems._common.nature.database.warehouse impor
 )
 
 
+def json_value(value: Any) -> Any:
+    """`value` as a load job reads it from JSON. An empty string is NULL, as it
+    is in the INSERTs of every SQL system (``emit.sql_literal``)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    return value
+
+
 class BigQuery(RemoteHosting, SqlWarehouse):
     supports_purge: bool = True
-    supports_models: bool = False
-    supports_data: bool = False
+    supports_models: bool = True
+    supports_data: bool = True
     supports_changes: bool = False
     supports_trx_modes: bool = False
     supports_table_capture: bool = False
@@ -145,6 +169,77 @@ class BigQuery(RemoteHosting, SqlWarehouse):
             self._gcs.list_blobs(self._cfg("BUCKET"), prefix=self._prefix(base))
         ):
             blob.delete()
+
+    # ---- data plane (query jobs for the DDL, a load job per table) ------
+
+    def _drop_tables(self, dataset: str) -> None:
+        tables = list(self._bq.list_tables(self._dataset_id(dataset)))
+        if tables:
+            print(f">>> dropping {len(tables)} existing table(s) …")
+        for table in tables:
+            self._bq.delete_table(table.reference, not_found_ok=True)
+
+    def install_schema(
+        self, meta: dict[str, str], model: str, *, force: bool = False
+    ) -> None:
+        from google.cloud import bigquery  # type: ignore[import-untyped]
+
+        dataset = meta["DATASET"]
+        # The DDL names its tables bare, as every system's does.
+        config = bigquery.QueryJobConfig(default_dataset=self._dataset_id(dataset))
+        running = ""
+        try:
+            if force:
+                self._drop_tables(dataset)
+            print(f">>> creating schema for model '{model}' …")
+            for statement in split_sql_statements(self.ddl_text(model)):
+                running = statement
+                self._bq.query(statement, job_config=config).result()
+        except TdxError:
+            raise
+        except Exception as exc:
+            raise TdxError(
+                f"BigQuery could not install model '{model}' in {dataset}: {exc}"
+                + (f" -- running: {running}" if running else "")
+            ) from exc
+        print(">>> schema ready")
+
+    def uninstall_schema(self, meta: dict[str, str], model: str) -> None:
+        try:
+            self._drop_tables(meta["DATASET"])
+        except Exception as exc:
+            raise TdxError(
+                f"BigQuery could not drop the tables of {meta['DATASET']}: {exc}"
+            ) from exc
+        print(f">>> model '{model}' removed")
+
+    @contextmanager
+    def data_plane_uri(self, meta: dict[str, str]):
+        """No URI to connect on: the loader is handed the dataset's id."""
+        yield self._dataset_id(meta["DATASET"])
+
+    def load_tables(self, uri: str, tables: list[emit.Table]) -> dict[str, int]:
+        from google.cloud import bigquery  # type: ignore[import-untyped]
+
+        counts = {tbl.name: len(tbl.rows) for tbl in tables}
+        print(f">>> loading {sum(counts.values())} rows into {len(tables)} tables …")
+        for tbl in tables:
+            if not tbl.rows:
+                continue
+            names = [c.name for c in tbl.columns if not c.auto]
+            rows = [{n: json_value(row.get(n)) for n in names} for row in tbl.rows]
+            target = f"{uri}.{tbl.name}"
+            try:
+                # The table's own schema: left to detect one, a load job reads
+                # a column of digits as numbers whatever the table says.
+                config = bigquery.LoadJobConfig(
+                    schema=self._bq.get_table(target).schema,
+                    write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
+                )
+                self._bq.load_table_from_json(rows, target, job_config=config).result()
+            except Exception as exc:
+                raise TdxError(f"BigQuery could not load {target}: {exc}") from exc
+        return counts
 
     # ---- system lifecycle ----------------------------------------------
 
