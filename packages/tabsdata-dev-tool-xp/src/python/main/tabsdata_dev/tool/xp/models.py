@@ -137,9 +137,10 @@ class Function(BaseModel):
     collection: str
     functionpath: str
     dir_to_bundle: str | None = None
-    # tdk's `fn register --local-pkg` is disabled upstream: a suite that sets it
-    # is rejected at create-project time (bundle via `dir_to_bundle` instead).
-    local_pkg: list[str] = []
+    # tdk's `fn register --local-pkg`: one dir, found up from the suite's dir
+    # (`suites.find_up`), an import root of the function's beside its own
+    # folder. Unset: the suite's own `{"local_pkg": ...}`, if it has one.
+    local_pkg: str | None = None
     # False registers it disabled (`fn register --disabled`): a stream publisher
     # then does not start until `enable-function` -- or a later stage -- says so.
     enabled: bool = True
@@ -638,6 +639,9 @@ class Instance(BaseModel):
     actions: list[Action] = []
     stages: list[Stage] = []
     seq: list[str] = []
+    # The suite's `{"local_pkg": ...}`, found: its functions' and its python
+    # steps' shared code. None when it names none.
+    local_pkg: str | None = None
 
     @model_validator(mode="after")
     def _stages_in_dependency_order(self) -> Instance:
@@ -799,6 +803,8 @@ def build_instance(
     seq = seq_of(doc, definition)
     suites.groups_of(doc, definition)  # says what is malformed, at read
     source_dir = definition.parent
+    shared = local_pkg_of(doc, definition)
+    local_pkg = str(find_local_pkg(source_dir, shared, definition)) if shared else None
 
     def every(kind: str) -> list:
         return [item for s in stages for item in s.get(kind, [])]
@@ -820,6 +826,7 @@ def build_instance(
             triggers=every("triggers"),
             actions=every("actions"),
             stages=stages,
+            local_pkg=local_pkg,
         )
     except ValidationError as exc:
         state.die(f"suite {definition} is not a valid definition: {exc}")
@@ -869,6 +876,48 @@ def seq_of(doc, definition: pathlib.Path) -> list[str]:
             if name not in groups:
                 groups.append(name)
     return groups
+
+
+LOCAL_PKG = "local_pkg"
+
+
+def local_pkg_of(doc, definition: pathlib.Path) -> str | None:
+    """The shared code the suite names for every function and python step
+    (``{"local_pkg": "lib"}``): a relative dir, found up from the suite's dir."""
+    found: str | None = None
+    for i, element in enumerate(doc if isinstance(doc, list) else [], 1):
+        if not isinstance(element, dict) or LOCAL_PKG not in element:
+            continue
+        value = element[LOCAL_PKG]
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or pathlib.PurePosixPath(value).is_absolute()
+            or pathlib.PureWindowsPath(value).is_absolute()
+            or ".." in pathlib.PurePosixPath(value).parts
+        ):
+            state.die(
+                f"suite {definition}: stage {i}: local_pkg takes a relative dir, found "
+                'up from the suite\'s dir (e.g. {"local_pkg": "lib"})'
+            )
+        if found is not None and value != found:
+            state.die(
+                f"suite {definition}: stage {i}: local_pkg names {value!r}, but {found!r} was named first"
+            )
+        found = value
+    return found
+
+
+def find_local_pkg(source_dir: pathlib.Path, rel: str, where: object) -> pathlib.Path:
+    """`rel` found up from `source_dir` to the XP root, or the suite dies
+    naming where it looked."""
+    found = suites.find_up(source_dir, rel)
+    if found is None:
+        state.die(
+            f"{where}: local_pkg {rel!r} is no dir in {source_dir} nor in any "
+            f"ancestor up to {suites.base_dir(source_dir)}"
+        )
+    return found
 
 
 PROJECT = "project"
@@ -930,7 +979,7 @@ def stages_of(doc, definition: pathlib.Path) -> list[dict]:
         # `_`-prefixed keys annotate (`_comment`, `_copyright`); an object
         # holding only those is a comment.
         keys = [k for k in element if not k.startswith("_")]
-        if not keys or set(keys) <= {SEQ, PROJECT, suites.SUITE_GROUPS}:
+        if not keys or set(keys) <= {SEQ, PROJECT, LOCAL_PKG, suites.SUITE_GROUPS}:
             continue
         if len(keys) != 1 or keys[0] not in (*STAGE_KINDS, *RETIRED_KINDS):
             state.die(

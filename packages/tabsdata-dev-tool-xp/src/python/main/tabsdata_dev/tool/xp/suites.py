@@ -342,6 +342,19 @@ def base_dir(source_dir: pathlib.Path) -> pathlib.Path:
     return builtin_root()
 
 
+def find_up(source_dir: pathlib.Path, rel: str) -> pathlib.Path | None:
+    """The dir `rel` names, looked for from the suite's dir up to its XP root:
+    the first ancestor holding it, as ``connections/`` is found. Bounded by the
+    XP root, so a suite tree never reaches into what happens to sit above it."""
+    top = base_dir(source_dir)
+    for ancestor in (source_dir, *source_dir.parents):
+        if (ancestor / rel).is_dir():
+            return (ancestor / rel).resolve()
+        if ancestor == top:
+            break
+    return None
+
+
 def list_suites(root: pathlib.Path) -> list[dict]:
     """Every definition under `root`, recursively, with its section counts."""
     rows = []

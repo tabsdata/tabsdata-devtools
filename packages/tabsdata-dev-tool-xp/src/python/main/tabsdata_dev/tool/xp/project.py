@@ -557,6 +557,28 @@ def fn_name(f) -> str:
     )
 
 
+def local_pkg(inst, f, fn: str) -> str | None:
+    """The ``--local-pkg`` `f` registers with: its own, else its suite's. xp
+    renders ``${KEY}`` references only in a function's own files (a rendered
+    copy under the scratch dir); a shared dir holding one would reach the
+    worker unrendered, so it is refused."""
+    if f.local_pkg:
+        where = f"function {f.collection}:{fn}"
+        pkg = models.find_local_pkg(pathlib.Path(inst.source_dir), f.local_pkg, where)
+    elif inst.local_pkg:
+        pkg = pathlib.Path(inst.local_pkg)
+    else:
+        return None
+    for py in sorted(pkg.rglob("*.py")):
+        if conn.VALUE_RE.search(py.read_text(encoding="utf-8")):
+            state.die(
+                f"function {f.collection}:{fn}: local_pkg {pkg} holds a ${{KEY}} "
+                f"reference ({py.relative_to(pkg)}), which xp renders only in a "
+                "function's own files -- move it there"
+            )
+    return str(pkg)
+
+
 def register_functions(inst, project: str, functions: list) -> None:
     """SERIAL: registration order is what the dependency graph is built from.
     ``enabled: false`` registers disabled -- a stream publisher then does not
@@ -583,10 +605,7 @@ def register_functions(inst, project: str, functions: list) -> None:
     for f in functions:
         fn = fn_name(f)
         with rep().step("register-fn", f"{project}/{f.collection}/{fn}") as step:
-            if f.local_pkg:
-                state.die(
-                    f"function {f.collection}:{fn} sets local_pkg, but tdk's `fn register --local-pkg` is disabled -- bundle via dir_to_bundle instead"
-                )
+            pkg = local_pkg(inst, f, fn)
             path, bundle = conn.render_function(
                 inst, f, lambda coll=f.collection: _values(coll)
             )
@@ -603,6 +622,8 @@ def register_functions(inst, project: str, functions: list) -> None:
             ]
             if bundle:
                 cmd += ["--dir-to-bundle", bundle]
+            if pkg:
+                cmd += ["--local-pkg", pkg]
             if not f.enabled:
                 cmd.append("--disabled")
                 step["note"] = "disabled"

@@ -628,6 +628,19 @@ comment). Kinds repeat, in any order the dependencies allow:
   publisher does not start until `enable-function --project P --collection C --function F`
   (tdk's `fn enable`); `disable-function` stops one. A group project is refused -- its lanes'
   functions are each their own.
+- **Shared code is a `local_pkg`**: `{"local_pkg": "lib"}`, an entry beside a suite's stages,
+  names one dir that every function registers with (`tdk fn register --local-pkg`) and that
+  every python step has on its PYTHONPATH after the `tdd` module -- so the suites of a tree share
+  one harness, and a check reads the plan its functions were built from, rather than each suite
+  carrying a copy (`_harness.py`, `caps_datagen.py`) or a check importing across the tree. The
+  dir is relative and found up from the suite's dir to its XP root, the first ancestor holding
+  it, as `connections/` is: a tree keeps it at its top (`suites2/lib/`). A function's own
+  `"local_pkg"` overrides the suite's, found the same way. tdk takes one dir, outside the
+  function's folder and with no module that folder also has, and refuses the rest itself; a
+  local package is importable from tdk 2.5.0 (OS-6495; it was copied into the bundle and never
+  put on the path), so a suite using one needs a 2.5 server. A `${KEY}` in it is refused: xp
+  renders references only in a function's own files, into a copy, and the shared dir would
+  reach the worker unrendered. It replaces the refusal xp had while tdk's option did nothing.
 
 ## Actions
 

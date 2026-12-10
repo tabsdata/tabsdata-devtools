@@ -316,6 +316,72 @@ def test_a_malformed_suite_group_is_refused_when_the_suite_is_read(xp_root):
         build_instance("i", path)
 
 
+def _with_lib(xp_root, entry: dict | None, fn_pkg: str | None = None) -> None:
+    """demo/pkg: SUITE with a suite-level `local_pkg` entry (or none) and a
+    function's own; `suites/lib/` and `suites/demo/other/` to find."""
+    root = xp_root / "suites"
+    (root / "lib" / "xphelp").mkdir(parents=True)
+    (root / "lib" / "xphelp" / "__init__.py").write_text("X = 1\n")
+    (root / "demo" / "other").mkdir()
+    doc = json.loads(json.dumps(SUITE))
+    if fn_pkg:
+        doc["functions"][1]["local_pkg"] = fn_pkg
+    stages = _stages(doc)
+    (root / "demo" / "pkg.json").write_text(
+        json.dumps(([entry] if entry else []) + stages)
+    )
+
+
+def test_a_suites_local_pkg_is_found_up_the_tree_and_registered_with(xp_root, capsys):
+    """`{"local_pkg": "lib"}` is the nearest `lib/` up from the suite's dir,
+    passed to every registration; a function's own wins over it."""
+    _with_lib(xp_root, {"local_pkg": "lib"}, fn_pkg="other")
+    rc = _run(
+        ["one-shot", "--suite", "demo/pkg", *_suites_dir(xp_root)]
+        + ["--project", "p", "--dry-run"]
+    )
+    out, err = capsys.readouterr()
+    assert rc == 0, err
+    regs = [ln for ln in out.splitlines() if " fn register " in ln]
+    lib = (xp_root / "suites" / "lib").resolve()
+    other = (xp_root / "suites" / "demo" / "other").resolve()
+    assert regs[0].endswith(f"--local-pkg {lib}") or f"--local-pkg {lib}" in regs[0]
+    assert f"--local-pkg {other}" in regs[1]
+
+
+def test_a_local_pkg_that_is_not_there_or_holds_a_reference_is_refused(xp_root, capsys):
+    _with_lib(xp_root, {"local_pkg": "nowhere"})
+    rc = _run(
+        ["one-shot", "--suite", "demo/pkg", *_suites_dir(xp_root)]
+        + ["--project", "p", "--dry-run"]
+    )
+    assert rc == 1 and "local_pkg 'nowhere' is no dir" in capsys.readouterr().err
+    (xp_root / "suites" / "demo" / "pkg.json").write_text(
+        json.dumps([{"local_pkg": "lib"}, *_stages(SUITE)])
+    )
+    (xp_root / "suites" / "lib" / "xphelp" / "conf.py").write_text(
+        'URI = "${D0__URI}"\n'
+    )
+    rc = _run(
+        ["one-shot", "--suite", "demo/pkg", *_suites_dir(xp_root)]
+        + ["--project", "p", "--dry-run"]
+    )
+    assert rc == 1 and "holds a ${KEY} reference" in capsys.readouterr().err
+
+
+def test_a_local_pkg_must_be_a_relative_dir(xp_root):
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.tool.xp import state
+    from tabsdata_dev.tool.xp.models import build_instance
+
+    state.bind(render.Renderer(state.TOOL), argparse_ns())
+    path = xp_root / "suites" / "demo" / "bad.json"
+    for value in ("../x", str(xp_root), ""):
+        path.write_text(json.dumps([{"local_pkg": value}, MONITOR]))
+        with pytest.raises(state.XpError, match="local_pkg takes a relative dir"):
+            build_instance("i", path)
+
+
 def test_a_project_name_over_the_servers_limit_is_refused(xp_root):
     from tabsdata_dev.common.core import render
     from tabsdata_dev.tool.xp import project, state
@@ -2986,6 +3052,33 @@ def test_a_python_step_gets_its_params_env_path_and_the_tdd_module(
         "_TDD_XP_VENV": os.environ.get("VIRTUAL_ENV", ""),
     }
     assert seen["path0"] == "/fake/tdd/bin"
+
+
+def test_a_python_step_imports_its_suites_local_pkg(xp_root, launcher):
+    """A check reads the plan its functions were built from: the suite's
+    `local_pkg` is on a python step's PYTHONPATH."""
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.tool.xp import state
+    from tabsdata_dev.tool.xp.models import build_instance
+
+    lib = xp_root / "suites" / "lib" / "xphelp"
+    lib.mkdir(parents=True)
+    (lib / "__init__.py").write_text("X = 7\n")
+    script = xp_root / "suites" / "staged" / "scripts" / "check.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "import sys\nfrom xphelp import X\nsys.exit(0 if X == 7 else 3)\n"
+    )
+    state.bind(render.Renderer(state.TOOL), argparse_ns())
+    inst = build_instance(
+        "i",
+        _staged_suite(
+            xp_root,
+            [{"local_pkg": "lib"}, {"actions": [_py("c", "scripts/check.py")]}],
+        ),
+    )
+    assert inst.local_pkg == str(lib.parent.resolve())
+    assert launcher.run_script(inst, "p", launcher.Selection()) == 0
 
 
 def test_a_failed_step_stops_the_run_unless_it_continues_on_fail(

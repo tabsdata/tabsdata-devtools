@@ -537,8 +537,16 @@ def _step(a: Action, run: _Run, label: str) -> None:
         return
     env = script_env(inst, run.project)
     if a.kind == "python":
+        # The suite's shared code too, so a check reads the plan its
+        # functions were built from (`local_pkg`).
         env["PYTHONPATH"] = os.pathsep.join(
-            p for p in (str(tdd_module_dir()), os.environ.get("PYTHONPATH", "")) if p
+            p
+            for p in (
+                str(tdd_module_dir()),
+                inst.local_pkg or "",
+                os.environ.get("PYTHONPATH", ""),
+            )
+            if p
         )
     cwd = None if a.kind == "tdd" else inst.source_dir
     t = time.perf_counter()
