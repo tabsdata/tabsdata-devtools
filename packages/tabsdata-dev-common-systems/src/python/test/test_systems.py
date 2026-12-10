@@ -2272,6 +2272,28 @@ def test_every_model_carries_an_empty_sentinel_in_every_ddl():
     assert checked >= 79
 
 
+@pytest.mark.parametrize("slug", ["clickhouse"])
+def test_a_system_added_for_the_bulk_sources_declares_every_employees_column(slug):
+    """Its DDL is written by hand, in a dialect no other system shares, so a
+    column the model gained would otherwise fail at the first load."""
+    import random
+
+    backend = systems.get(slug)
+    assert backend.supports_data and "employees" in backend.available_models()
+    ddl = backend.ddl_text("employees")
+    tables = datagen.load_model("employees").build_initial(
+        random.Random(datagen.INITIAL_SEED), datagen.BASE_SIZE
+    )
+    assert tables
+    for table in tables:
+        body = ddl.split(f"CREATE TABLE {table.name} (", 1)[1].split("\n)", 1)[0]
+        declared = [line.split()[0] for line in body.splitlines() if line.strip()]
+        assert sorted(declared) == sorted(c.name for c in table.columns), (
+            slug,
+            table.name,
+        )
+
+
 def test_sentinel_data_writes_one_stamped_row_and_create_data_keeps_its_count(
     tmp_path, monkeypatch
 ):

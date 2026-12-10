@@ -6,9 +6,10 @@
 
 A domain is a database with a dedicated user. Only dialect hooks live here; the
 container lifecycle comes from :class:`SingleContainerHosting` and the data plane
-from :class:`SqlDatabase` over the ``clickhousedb`` SQLAlchemy dialect (clickhouse-connect, HTTP on 8123). Only
-the ``world`` model ships a ClickHouse schema in v1, and it has no delta
-entities, so ``modify-data`` is not offered (``supports_changes=False``).
+from :class:`SqlDatabase` over the ``clickhousedb`` SQLAlchemy dialect (clickhouse-connect, HTTP on 8123). The
+``world`` and ``employees`` models ship a ClickHouse schema. Their tables are
+MergeTree, which the UPDATE and DELETE the generator emits do not change, so
+``modify-data`` is not offered (``supports_changes=False``).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ class Clickhouse(SingleContainerHosting, SqlDatabase):
     domain_word = "database"
     max_entity_name_length = 255
     login_maxlen = 255  # the owner user is named after the database
-    supports_changes = False  # OLAP; the only model (world) has no delta entities
+    supports_changes = False  # OLAP: a MergeTree table takes no UPDATE or DELETE
     supports_trx_modes = False
 
     image = images.CLICKHOUSE.ref
