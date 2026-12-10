@@ -55,6 +55,13 @@ the operation re-run in polars, or a frame written out (`expected=frame({...})`)
 pins semantics that a polars upgrade could move: windows, conditionals, aggregations. A known
 divergence is `Check(..., known="why")`: it passes while it diverges and fails once it matches.
 
+Where there is no frame to compare with -- polars has no `grok` -- a check states what must hold
+of its result instead: `Check(name, op, holds(has_columns(...), row(...), nulls(...)))`
+(`lib/xpharness/asserts.py`). An area whose cases read files (`TFCase(..., reads={table: path})`)
+publishes with a `LocalFileSrc` reading them as LOG lines from the file domain its `areas.py`
+names (`SOURCE_DOMAIN`), and judges by assertions only: its frames are the offline stand-in for
+the files. `api/grok` reads the world model's staged CSV that way.
+
 Connector lanes read their destinations back from the system itself, through the domain's
 descriptor, in a check step after the run.
 

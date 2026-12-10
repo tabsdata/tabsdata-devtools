@@ -4,7 +4,8 @@
 """An area: the cases one lane runs, and the verdict it writes.
 
 The cases' input frames become the publisher's tables (each name once in the
-area); their checks are split into groups of at most `MAX_GROUP`, one
+area) -- or, when the cases read files (``TFCase(reads=...)``), the publisher
+reads them from the lane's source domain as LOG lines; their checks are split into groups of at most `MAX_GROUP`, one
 transformer each, so a lane is a few function runs however many checks it has,
 and no transformer gets an unwieldy signature. The verifier reads every result
 and every group's errors and writes the verdict: a row per check, never an
@@ -60,13 +61,23 @@ class Area:
         self.cases = list(cases)
         self.sources = list(sources)
         self.inputs: dict[str, pl.DataFrame] = {}
+        self.reads: dict[str, str] = {}
+        if len({bool(case.reads) for case in self.cases}) > 1:
+            raise ValueError(f"area {name}: some cases read files and some do not")
         for case, source in zip(self.cases, self.sources):
             for table, df in case.inputs.items():
                 if table in self.inputs and not self.inputs[table].equals(df):
                     raise ValueError(
                         f"{source}: input {table!r} differs from another case's"
                     )
+                path = case.reads.get(table)
+                if table in self.reads and self.reads[table] != path:
+                    raise ValueError(
+                        f"{source}: input {table!r} is read from another path"
+                    )
                 self.inputs[table] = df
+                if path is not None:
+                    self.reads[table] = path
         names = [c.name for case in self.cases for c in case.checks]
         dup = sorted({n for n in names if names.count(n) > 1})
         if dup:
@@ -113,6 +124,11 @@ class Area:
     def input_names(self) -> list[str]:
         return list(self.inputs)
 
+    @property
+    def paths(self) -> list[str]:
+        """What the publisher reads, a path per input, when the cases read."""
+        return [self.reads[n] for n in self.input_names]
+
     def _group_input_names(self, g: int) -> list[str]:
         names: list[str] = []
         for i in self.groups[g]:
@@ -135,6 +151,14 @@ class Area:
         ]
 
     # ------------------------------------------------------------ worker --
+    def publish(self, *slots) -> tuple:
+        """The publisher's tables from its source's slots: a glob reads every
+        file it matches, a frame each, and they are one table."""
+        return tuple(
+            _cases.TDK_FN.concat(slot) if isinstance(slot, list) else slot
+            for slot in slots
+        )
+
     def transform(self, g: int, *frames: TableFrame) -> tuple:
         """Group `g`'s results, one per check, then its errors table."""
         by_name = dict(zip(self._group_input_names(g), frames))

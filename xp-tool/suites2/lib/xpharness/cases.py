@@ -18,6 +18,10 @@ written out. `TFCase.selfcheck` holds those to polars too, offline, so a stated
 expectation is right when it is written and an upgrade that moves polars shows
 up there as well as live.
 
+ASSERTIONS. Where neither works -- polars has no ``grok``, and a lane that
+reads a real file does not know every row it gets -- a check states what must
+hold of its result instead: ``Check(name, op, holds(...))`` (`asserts`).
+
 ORDER. Neither storage nor most operations keep row order, so the default
 comparison ignores it (`unordered_equal`). An op whose result is ordered sorts
 by a unique key itself and is compared with `ordered_equal`.
@@ -34,6 +38,8 @@ import tabsdatak.tableframe.functions as TDK_FN
 from polars.testing import assert_frame_equal
 from tabsdatak.conn.dev import Data
 from tabsdatak.tableframe import TableFrame
+
+from .asserts import Holds
 
 Frame: TypeAlias = Union[TableFrame, pl.DataFrame]
 CheckOp: TypeAlias = Callable[..., Frame]
@@ -81,7 +87,8 @@ class Check:
                  unique in its lane.
     ``op``       ``op(f, *frames) -> frame``.
     ``verify``   `unordered_equal` (default), `ordered_equal`, a verifier of
-                 its own, or `IGNORE`.
+                 its own, `holds(...)` (assertions over the result, no
+                 expected frame), or `IGNORE`.
     ``expected`` the expectation, if not the op re-run in polars: a function of
                  the polars inputs returning a frame or ``None`` (`frame`
                  writes one out).
@@ -110,6 +117,8 @@ def materialize(got) -> Union[pl.DataFrame, None]:
 
 
 def expected_of(check: Check, pl_inputs: tuple) -> Union[pl.DataFrame, None]:
+    if isinstance(check.verify, Holds):
+        return None  # judged by its assertions alone
     raw = (
         check.expected(*pl_inputs)
         if check.expected is not None
@@ -120,7 +129,12 @@ def expected_of(check: Check, pl_inputs: tuple) -> Union[pl.DataFrame, None]:
 
 def compare(check: Check, got: Union[pl.DataFrame, None], want) -> None:
     """Raise AssertionError unless `got` is `want`; None is a result like any
-    other, both None passing and one None failing."""
+    other, both None passing and one None failing. A `holds` check needs a
+    result and its assertions."""
+    if isinstance(check.verify, Holds):
+        assert got is not None, "expected a frame, received None"
+        check.verify(got)
+        return
     if got is None or want is None:
         assert got is None and want is None, (
             f"expected {'None' if want is None else 'a frame'}, "
@@ -135,14 +149,28 @@ class TFCase:
 
     ``inputs`` maps a published table's name to its eager polars frame, in the
     order the frames are handed to each op.
+
+    ``reads`` maps every input to the path its publisher reads it from, a file
+    of the lane's source domain read as a LOG (a row per line: ``file``,
+    ``message``), instead of publishing the frame. The frame is then the
+    offline stand-in for the file, and every check is judged by `holds`: the
+    live rows are not the frame's.
     """
 
     def __init__(
-        self, inputs: Mapping[str, pl.DataFrame], checks: Sequence[Check]
+        self,
+        inputs: Mapping[str, pl.DataFrame],
+        checks: Sequence[Check],
+        reads: Union[Mapping[str, str], None] = None,
     ) -> None:
         self.inputs = dict(inputs)
         self.checks = tuple(checks)
+        self.reads = dict(reads) if reads else {}
         assert self.checks, "a TFCase needs at least one Check"
+        if self.reads:
+            assert set(self.reads) == set(self.inputs), "a path per input, or none"
+            loose = [c.name for c in self.checks if not isinstance(c.verify, Holds)]
+            assert not loose, f"a case that reads files checks with holds(): {loose}"
 
     @property
     def data(self) -> list[Data]:
