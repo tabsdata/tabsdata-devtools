@@ -5,9 +5,11 @@
 """``tdd ci`` -- GitHub Actions runs.
 
     tdd ci download --action N [--repo ORG/REPO] [--workflow NAME]
-                    [--parallel P] [--dir PATH] [--no-expand]
+                    [--artifacts GLOB] [--parallel P] [--dir PATH] [--no-expand]
 
-`download` fetches every unexpired artifact of run #N and extracts it straight
+`download` fetches every unexpired artifact of run #N whose name matches GLOB
+(default ``tabsdata-*``: a release run's assemblies, which hold the wheels; the
+run's other artifacts are images, logs and reports) and extracts it straight
 into PATH (default: the current directory), P at a time, and expands the
 archives an artifact's zip holds, so a zip holding a tar.gz is expanded twice
 and PATH is left with the tar's contents (``--no-expand`` leaves the archives
@@ -21,6 +23,7 @@ one. All of it goes through ``gh``: its login is the credential.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import gzip
 import io
 import json
@@ -45,6 +48,12 @@ DESCRIPTION = "GitHub Actions runs: download a run's artifacts, in parallel"
 DOWNLOAD = "download"
 DEFAULT_REPO = "tabsdata/tabsdata-ee"
 DEFAULT_PARALLEL = 8
+#: The artifacts a download takes unless told otherwise: a release run's
+#: assemblies (`tabsdata-<version>-<edition>-<platform>-assembly-<stamp>`), the
+#: ones holding the wheels. The same run also uploads `images-tabsdata-...`,
+#: `locktrace-...`, logs and reports, which a person fetching a build does not
+#: want; a prefix glob keeps `images-tabsdata-...` out.
+DEFAULT_ARTIFACTS = "tabsdata-*"
 #: How many of the latest runs a run number is looked for among, a page at a
 #: time; the runs API has no filter by number.
 RUN_WINDOW = 1000
@@ -576,7 +585,15 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
         workflow=run.workflow,
     )
     out.info(f"looking for the artifacts of run #{run.number} (id {run.id})")
-    every = list_artifacts(args.repo, run.id)
+    listed = list_artifacts(args.repo, run.id)
+    every = [a for a in listed if fnmatch.fnmatchcase(a.name, args.artifacts)]
+    skipped = sorted(a.name for a in listed if a not in every)
+    if skipped:
+        out.info(
+            f"{len(skipped)} artifact(s) not matching {args.artifacts!r} skipped "
+            f"(--artifacts '*' takes every one): {', '.join(skipped)}",
+            skipped=skipped,
+        )
     live = [a for a in every if not a.expired]
     out.info(
         f"found {len(live)} artifact(s) to download, "
@@ -589,7 +606,10 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
         out.warn(f"{len(expired)} expired artifact(s) skipped: {', '.join(expired)}")
     dest = pathlib.Path(args.dir)
     if not live:
-        raise ToolError(f"run #{run.number} has no artifacts to download")
+        raise ToolError(
+            f"run #{run.number} has no artifacts matching {args.artifacts!r} "
+            "to download"
+        )
     failed = download(
         args.repo, live, dest, args.parallel, out, expand=not args.no_expand
     )
@@ -611,6 +631,7 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
         dir=str(dest),
         artifacts=got,
         expired=expired,
+        skipped=skipped,
     )
 
 
@@ -639,7 +660,9 @@ def configure(p: argparse.ArgumentParser) -> None:
         DOWNLOAD,
         help="download a run's artifacts and expand the archives they hold",
         description=(
-            "Download every unexpired artifact of an Actions run and extract it "
+            "Download every unexpired artifact of an Actions run whose name "
+            f"matches --artifacts (default: {DEFAULT_ARTIFACTS}, the assemblies "
+            "holding the wheels) and extract it "
             "into PATH, several at a time. The run is found by its number "
             f"among the repository's latest {RUN_WINDOW} runs; when two workflows "
             "each have that number, --workflow picks one. Expired artifacts are "
@@ -665,6 +688,14 @@ def configure(p: argparse.ArgumentParser) -> None:
         metavar="NAME",
         help="the workflow the run belongs to, by name or file name, "
         "when the number alone is ambiguous",
+    )
+    dl.add_argument(
+        "--artifacts",
+        default=DEFAULT_ARTIFACTS,
+        metavar="GLOB",
+        help="only the artifacts whose name matches GLOB, case-sensitive "
+        f"(default: {DEFAULT_ARTIFACTS}, a release run's assemblies, which hold "
+        "the wheels; '*' for every one)",
     )
     dl.add_argument(
         "--parallel",

@@ -4,8 +4,9 @@ Copyright 2026 Tabsdata Inc.
 
 # ci
 
-`tdd ci download --action N [--repo ORG/REPO] [--workflow NAME] [--parallel P] [--dir PATH]
-[--no-expand]`: every unexpired artifact of GitHub Actions run #N, extracted straight into PATH
+`tdd ci download --action N [--repo ORG/REPO] [--workflow NAME] [--artifacts GLOB]
+[--parallel P] [--dir PATH] [--no-expand]`: every unexpired artifact of GitHub Actions run #N
+whose name matches GLOB (default `tabsdata-*`, the assemblies), extracted straight into PATH
 (default: the current directory), P at a time (default 8), and the archives an artifact's zip
 holds expanded too: a zip holding a tar.gz is expanded twice, and PATH is left with the tar's
 contents. `--no-expand` leaves those archives as the zip held them. The repo defaults to
@@ -82,6 +83,13 @@ contents. `--no-expand` leaves those archives as the zip held them. The repo def
   fails the later artifact, naming the earlier one, rather than being silently overwritten;
   with `--no-expand` that is what a release run's three same-named tars do. A file left in PATH
   by an earlier run is replaced.
+- **Only the `tabsdata-*` artifacts by default; `--artifacts GLOB` picks others.** A release
+  run used to upload only its assemblies, the zips holding the wheels, which is what this is
+  for; it now also uploads `images-tabsdata-...`, `locktrace-...`, logs and reports, which
+  multiplied the bytes and the names in PATH. The default is a prefix glob, so
+  `images-tabsdata-...` stays out; `--artifacts '*'` takes every one, and `artifacts = "..."`
+  in `ci.toml` changes the default. The skipped ones are named (an info event, and `skipped`
+  in the ok event), and none matching is an error naming the glob, as no artifacts at all is.
 - **A failed download does not stop the others.** Artifacts are independent; the run ends in one
   error naming the failures (each one's `gh` output in the failure log), with what did download
   listed in the event, rather than leaving a half-fetched set and no word of which half.

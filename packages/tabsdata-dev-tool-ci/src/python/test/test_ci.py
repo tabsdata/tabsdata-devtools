@@ -47,6 +47,10 @@ def gh(tmp_path, monkeypatch, resource_folder):
 
 
 def _run(argv, monkeypatch, capsys):
+    """The tool on `argv`; a download takes every artifact unless the test
+    names --artifacts, since the fakes are not called tabsdata-*."""
+    if argv[:1] == ["download"] and "--artifacts" not in argv:
+        argv = [*argv, "--artifacts", "*"]
     monkeypatch.setattr("sys.argv", ["ci", *argv])
     code = ci.main()
     return code, [json.loads(x) for x in capsys.readouterr().out.splitlines()]
@@ -101,6 +105,36 @@ def test_extracts_every_live_artifact_straight_into_the_dir(
     done = [e for e in events if e["message"].startswith("wheels: downloaded")]
     assert done and done[0]["bytes"] > 0
     assert not list(tmp_path.glob(".*"))  # no zip, no staging dir left behind
+
+
+def test_by_default_only_the_tabsdata_assemblies_are_fetched(
+    gh, tmp_path, monkeypatch, capsys
+):
+    """A release run also uploads images-tabsdata-..., locktrace-..., logs and
+    reports; by default only the tabsdata-* assemblies, which hold the wheels,
+    are fetched, and the rest are named as skipped."""
+    names = ["tabsdata-2.6.0-linux", "images-tabsdata-2.6.0-linux", "locktrace-linux"]
+    gh(RUNS, [_art(n) for n in names])
+    monkeypatch.setattr(
+        "sys.argv", ["ci", "download", "--action", "7", "--format", "json"]
+    )
+    assert ci.main() == 0
+    events = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    ok = events[-1]
+    assert ok["artifacts"] == ["tabsdata-2.6.0-linux"]
+    assert ok["skipped"] == ["images-tabsdata-2.6.0-linux", "locktrace-linux"]
+    assert (tmp_path / "tabsdata-2.6.0-linux.txt").exists()
+    assert not (tmp_path / "locktrace-linux.txt").exists()
+    downloads = [c[1] for c in gh.calls() if c[1].endswith("/zip")]
+    assert downloads == [
+        f"repos/{ci.DEFAULT_REPO}/actions/artifacts/{_art(names[0])['id']}/zip"
+    ]
+    code, events = _run(
+        ["download", "--action", "7", "--artifacts", "x-*", "--format", "json"],
+        monkeypatch,
+        capsys,
+    )
+    assert code == 1 and "no artifacts matching 'x-*'" in events[-1]["message"]
 
 
 def test_an_ambiguous_number_needs_the_workflow(gh, tmp_path, monkeypatch, capsys):
