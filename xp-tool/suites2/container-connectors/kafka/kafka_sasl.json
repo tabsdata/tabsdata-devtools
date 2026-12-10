@@ -1,0 +1,93 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "CAPABILITY suite: the Kafka stream source with SASL CREDENTIALS. Runs on a redpandasasl system (`tdd system create --type redpandasasl`, part of `--type ALL`; the redpanda type with SASL on), on which every Kafka client authenticates (SASL/SCRAM-SHA-256, the system's one user tdd, a generated password); a domain carries them as USER/PASSWORD, and connections/kafka_topic_in_sasl.yaml hands them to the connection's credentials, which the connector speaks as SASL_PLAINTEXT. The domain's own data plane authenticates the same way. functions/caps_kafka.py::kafka_in reads <prefix>.employees, unchanged: credentials are the connection's, not the source's. STAGES: (1) the domain on redpandasasl, the xs seed appended to ${xp:dir}/ops.jsonl; (2) the collection and (3) the function; (4) actions, tagged live -- a batch to employees; (5) actions, tagged check -- scripts/verify_kafka.py: every employees message in kafka_employees exactly once (polling at most 20m); (6) monitor. Run: `tdd xp one-shot --suite container-connectors/kafka/kafka_sasl --keep`."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "domain-manifest": {
+      "emit_ops": "${xp:dir}/ops.jsonl",
+      "domains": [
+        {
+          "name": "${xp:name(redpanda)}",
+          "system": "redpandasasl",
+          "model": "employees",
+          "size": 1
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "sasl",
+        "type": "kafka_topic_in",
+        "connection_template": "connection-file:connections/kafka_topic_in_sasl.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(redpanda)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "sasl",
+        "functionpath": "functions/caps_kafka.py::kafka_in"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "push-employees",
+          "tags": [
+            "live"
+          ],
+          "tool": "domain",
+          "command": "modify-data",
+          "options": [
+            "--domain",
+            "${xp:name(redpanda)}",
+            "--entity",
+            "employees",
+            "--emit-ops",
+            "${xp:dir}/ops.jsonl"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "verify-sasl",
+          "script": "scripts/verify_kafka.py",
+          "params": [
+            "${xp:dir}/ops.jsonl",
+            "sasl",
+            "--expect",
+            "kafka_employees=employees",
+            "--time-out",
+            "20m",
+            "--profile",
+            "${td:profile}"
+          ],
+          "tags": [
+            "check"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  }
+]

@@ -1,0 +1,140 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "CAPABILITY suite: what STAGES a Kafka batch. Three publishers over <prefix>.employees (functions/caps_kafka_topics.py), each in a collection and consumer group of its own, whose only difference is what may stage a batch before a 30-minute clock -- batch_max_secs=1800 on all three: kafka_by_bytes (batch_max_bytes=4096, a few dozen messages), kafka_by_rows (batch_max_rows=50), kafka_by_time (neither -- the control). A batch is never staged sooner than batch_min_secs (60s) after the last one, so the byte and row triggers show as a batch at that mark rather than at 30 minutes. STAGES: (1) the domain, the xs seed (100 employees) appended to ${xp:dir}/ops.jsonl; (2) collections and (3) functions; (4) actions, tagged check -- scripts/verify_kafka.py: kafka_by_bytes and kafka_by_rows each hold every employees message within 20m (a full run took 13-15 minutes to commit a staged batch), which their 30-minute clock could not have staged; then kafka_by_time holds NO row, its clock not yet run out (the whole check takes well under 30 minutes); (5) monitor. Run: `tdd xp one-shot --suite container-connectors/kafka/kafka_triggers --keep`."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "domain-manifest": {
+      "emit_ops": "${xp:dir}/ops.jsonl",
+      "domains": [
+        {
+          "name": "${xp:name(redpanda)}",
+          "system": "redpanda",
+          "model": "employees",
+          "size": 1
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "by_bytes",
+        "type": "kafka_topic_in",
+        "connection_template": "connection-file:connections/kafka_topic_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(redpanda)}"
+        }
+      },
+      {
+        "name": "by_rows",
+        "type": "kafka_topic_in",
+        "connection_template": "connection-file:connections/kafka_topic_in_dlq.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(redpanda)}"
+        }
+      },
+      {
+        "name": "by_time",
+        "type": "kafka_topic_in",
+        "connection_template": "connection-file:connections/kafka_topic_in_time.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(redpanda)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "by_bytes",
+        "functionpath": "functions/caps_kafka_topics.py::kafka_by_bytes"
+      },
+      {
+        "collection": "by_rows",
+        "functionpath": "functions/caps_kafka_topics.py::kafka_by_rows"
+      },
+      {
+        "collection": "by_time",
+        "functionpath": "functions/caps_kafka_topics.py::kafka_by_time"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "parallel": {
+          "name": "verify-counts",
+          "tags": [
+            "check"
+          ],
+          "lanes": 0,
+          "actions": [
+            {
+              "python": {
+                "name": "verify-bytes",
+                "script": "scripts/verify_kafka.py",
+                "params": [
+                  "${xp:dir}/ops.jsonl",
+                  "by_bytes",
+                  "--expect",
+                  "kafka_by_bytes=employees",
+                  "--time-out",
+                  "20m",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            },
+            {
+              "python": {
+                "name": "verify-rows",
+                "script": "scripts/verify_kafka.py",
+                "params": [
+                  "${xp:dir}/ops.jsonl",
+                  "by_rows",
+                  "--expect",
+                  "kafka_by_rows=employees",
+                  "--time-out",
+                  "20m",
+                  "--profile",
+                  "${td:profile}"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "verify-time",
+          "script": "scripts/verify_kafka.py",
+          "params": [
+            "${xp:dir}/ops.jsonl",
+            "by_time",
+            "--empty",
+            "kafka_by_time",
+            "--time-out",
+            "10s",
+            "--profile",
+            "${td:profile}"
+          ],
+          "tags": [
+            "check"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  }
+]

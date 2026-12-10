@@ -27,7 +27,7 @@ api/pub-sub/            the decorators' contract
 api/data-quality/       a lane per area (classifiers, ...); _trends/ the volume runs
 api/grok/
 executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, workers
-container-connectors/<connector>/   source.json, destination.json, incremental.json, ...
+container-connectors/<connector>/   source.json, destination.json (gen.py); kafka/
 cloud-connectors/<connector>/
 medallion/m1/
 examples/
@@ -67,8 +67,15 @@ A data-quality area's cases are `DQCase`s (`lib/xpharness/dq.py`): an action the
 offline. Its transformers pass the inputs through carrying ten cases' actions each, and its verdict
 has a row per table the actions yield.
 
-Connector lanes read their destinations back from the system itself, through the domain's
-descriptor, in a check step after the run.
+A SQL connector's lanes are generated (`container-connectors/gen.py write|check`). Its source
+lane reads the world seed every way the connector offers -- whole tables, a watermark-paged
+query run three times, a query matching nothing, `transactional=False`, the source metadata kept
+and dropped -- and `<c>_verify` judges what was published (`lib/xpharness/sqlsource.py`); a check
+step then compares each table's rows and totals with the database's own. Its destination lane
+writes the same rows twice through `append`, `replace` and a subscriber returning None, and its
+check step reads the tables back from the database: twice, once, absent. Both reach the database
+through the domain's descriptor (`lib/xpharness/systems.py`, `conncheck.py`); a setup step drops
+the destination tables first, so a lane holds however often it runs.
 
 ## Adding to an area
 
