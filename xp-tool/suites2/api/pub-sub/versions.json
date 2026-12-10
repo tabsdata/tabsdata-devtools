@@ -1,0 +1,219 @@
+[
+  {
+    "_comment": "API -- pub-sub -- versions: what a function is handed for each way of naming a table version (@HEAD, @HEAD^, @HEAD~2, HEAD~2..HEAD, @NEW, @INITIAL, INITIAL~1..NEW:2) over two of its runs, and what a None output and an empty one are to a reader. ps_pub (DataGenSrc of one-row chunks) writes a row a run, its id the run's number. The actions: publish 1-3, ps_read (run A, TablesTrigger(tables=[]): never on its own), publish 4-5, ps_read (run B). ps_read writes the ids each spec handed it, a table per spec, and a None and an empty table; ps_verify reads them at @HEAD and @HEAD^ and writes ps_verdict, a row per spec and run against stated ids (functions/ps_versions.py), and the verdict step fails the lane on any failed row."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "src",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "ops",
+        "type": "transform",
+        "group": "ops"
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "src",
+        "functionpath": "functions/ps_versions.py::ps_pub"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/ps_versions.py::ps_read"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/ps_versions.py::ps_verify"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "publish-1",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "ps_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "publish-2",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "ps_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "publish-3",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "ps_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "read-a",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--name",
+            "ps_read",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "publish-4",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "ps_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "publish-5",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "ps_pub",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "read-b",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--name",
+            "ps_read",
+            "--wait",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "verdict",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verdict.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--table",
+            "ps_verdict",
+            "--checks",
+            "16",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]
