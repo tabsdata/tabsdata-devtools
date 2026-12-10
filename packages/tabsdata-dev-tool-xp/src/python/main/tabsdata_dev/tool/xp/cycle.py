@@ -109,10 +109,10 @@ def cmd_run_suite(args) -> None:
     ):
         members = pointers.instance_group(args.suite_run)
         if members is not None:
-            pairs = [
-                (m, f"{args.project}_{lanes.lane_of(args.suite_run, m)}")
-                for m in members
-            ]
+            pairs = project.lane_projects(args.suite_run, args.project)
+            # Before any lane makes anything: a name the server refuses would
+            # fail its lane after the others had made their domains.
+            project.check_project_names([mp for _, mp in pairs])
             # Written first: a failed lane is torn down through this pointer.
             pointers.write_group_project(args.project, [mp for _, mp in pairs])
             plans = {}
@@ -230,7 +230,7 @@ def cmd_one_shot(args) -> None:
     if getattr(args, "id_slot", None) is not None:
         ids.use_slot(args.id_slot)
     project_name = getattr(args, "name", None)
-    if project_name and args.project:
+    if project_name is not None and args.project:
         state.die("--name and --project both name the project: give one")
     # Fail fast, before any pointer or domain: every lane's domains phase needs
     # the key, and it is checked first because it costs nothing.
@@ -240,10 +240,18 @@ def cmd_one_shot(args) -> None:
     path, files = suites.resolve(args.suite, suites.suites_dir(suites_dir))
     senv = state.run.secret_env
     with reporting(args, "one-shot", None, suite=suites.label(path)):
+        # The server's projects, so a counter passes over a name one holds.
+        taken = set() if state.run.dry_run else shell.project_names()
         name, path, files = project.create_suite_run(
-            args.suite, suites_dir, getattr(args, "suite_run", None), project_name
+            args.suite,
+            suites_dir,
+            getattr(args, "suite_run", None),
+            project_name,
+            taken,
         )
-        proj = args.project or project.default_project(name, project_name)
+        proj = args.project or project.default_project(name)
+        if files is None:
+            project.check_project_names([proj])
         run_ids = pointers.ids_of(name) or ("", "")
         rep().target = name
         rep().note(
@@ -279,8 +287,18 @@ def cmd_one_shot(args) -> None:
             )
             state.die(f"{len(dead)} lane(s) failed")
         if args.keep:
+            # A group's project is the handle its lanes are torn down by, not
+            # one on the server: name the lanes' own, which run-triggers takes.
+            kept = (
+                [proj]
+                if files is None
+                else [p for _, p in project.lane_projects(name, args.project or None)]
+            )
+            rerun = f"tdd xp run-triggers --project {kept[0] if len(kept) == 1 else 'P'} --monitor --time-out 30m{_profile_hint()}"
             rep().note(
-                f"one-shot: keeping suite run '{name}' and project '{proj}' -- re-run with `tdd xp run-triggers --project {proj} --monitor --time-out 30m{_profile_hint()}`"
+                f"one-shot: keeping suite run '{name}' and project(s) {', '.join(kept)} -- re-run with `{rerun}`"
+                + ("" if len(kept) == 1 else ", P one of them")
+                + f"; tear down with `tdd xp destroy-project --project {proj} --force{_profile_hint()}`"
             )
             return
         rep().note(f"one-shot: tearing down '{name}' (use --keep to preserve)")

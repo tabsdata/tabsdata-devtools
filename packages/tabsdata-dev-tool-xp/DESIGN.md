@@ -316,10 +316,9 @@ times the phases, `--dry-run` prints the commands.
   model. The Snowflake connector truncates and copies the tables one after another with no
   transaction around them, so the write is one function, not one atomic commit.
 - The customer360 suites are numbered `01`-`05` in the order they build on each other; with
-  `--name acme` their projects are `acme_customer360_01_medallion` ...
-  `acme_customer360_03_medallion_sparse_redeploy` and `acme_customer360_05_medallion_model_publish`,
-  and 04, the full demo, names its own:
-  `acme_customer360` (`{"project": "customer360"}`; without `--name`, `<XP_ID>_customer360`). Their sources, destination and domains carry
+  `--name acme` their projects are `acme_01_medallion_1` ... `acme_05_medallion_model_publish_1`,
+  and 04, the full demo, names its own: `acme_customer360_1` (`{"project": "customer360"}`;
+  with `--name ""`, `customer360_1`). Their sources, destination and domains carry
   business names: collections `billing` (the MySQL CDC stream, `stream_billing_changes`, its
   tables `billing_<entity>`), `crm_and_usage` (the S3 files, `load_crm_and_usage_files`:
   `crm_accounts`, `crm_opportunities`, `product_usage_daily`) and `analytics_warehouse` (one
@@ -474,23 +473,38 @@ times the phases, `--dry-run` prints the commands.
 - **A suite run is `--suite-run R`** (it was `--instance`): a pointer holding the run's IDs, by
   default named by its XP_ID, so it is always a file holding its XP_ID. An existing R is reused,
   its IDs with it -- how a failed run is finished a phase at a time; one of another suite is
-  refused. **The project is `<XP_ID>_<suite>`** unless `--project P` names one; XP_ID is in no
-  entity name inside it, which the project scopes. A project on the server that the run does not
-  hold is refused unless `--force`, which deletes it and creates it again.
-- **`--name N` heads the project instead** (`one-shot`, `create-instance`): `<N>_<suite>`, so a
-  demo is `acme_customer360_01_medallion`, not `xp_tucu_0_s00_<time>_customer360_01_medallion`. The suite run's
-  pointer keeps N, so its later commands (`run-actions`, `destroy-project`) default to the same
-  project; a comma list or ALL hands N to every child, each project `<N>_<its suite>`. With
-  `--project` it is refused, as two names for one thing. The domains keep the XP_ID: a second
-  run of one name gets databases of its own, and its project is refused as one it does not
-  hold. Not the pointer's name either (bench's `--name` is that): a pointer named N would be
-  reused by the next run of N, of whatever suite.
+  refused. **A lane's project is `<HEAD>_<LEAF>_<N>`** unless `--project P` names one:
+  - HEAD is `xp_<USER>_<BUILD>_<YYYYMMDD>T<HHMM>`, the XP_ID to the minute without its slot;
+    `--name N` makes it N, and `--name ""` drops it (`customer360_1`).
+  - LEAF is the suite file's name (`suite.json` takes its dir's), or the `{"project": P}` it
+    declares. Not its path: under suites2's tree the path put 9 lanes over the server's 94, and
+    the same lane got another name from another selector. Two `source.json` lanes are apart by
+    their counter; the **description** says which: the suite's path from its XP root, and when
+    the run was launched, `suites2/container-connectors/mysql/source.json (20261210T0047)`, its
+    longest parts cut to end in `...` past the server's 200.
+  - N counts from 1, reserved as XP_IDs are (an empty file created exclusively under
+    `<xp store>/projects/`, atomic between processes on every OS), past every name a run holds
+    and every project the server has, so the runs of one minute, or of one `--name` on
+    different days, never draw the same. Destroying a project frees its name; a minute's
+    reservations go a day later, as that minute cannot come round.
+
+  The names are drawn **when the run is made, and kept in its pointers**: a reused suite run
+  keeps its projects, as it keeps its IDs, and a group's lanes keep theirs (the group's own
+  `<HEAD>_<dir>_<N>` is only the handle they are torn down by). A name over the server's 94
+  stops the run before anything is made, its names given back: a lane must not be refused after
+  the others made their domains. A group run under its own `--project P` names its lanes
+  `P_<lane>`, checked the same way. XP_ID is in no entity name inside the project, which scopes
+  them; the domains keep the XP_ID, so a second run of one name gets databases of its own. A
+  project on the server that the run does not hold is refused unless `--force`, which deletes it
+  and creates it again.
+- **`--name N`** (`one-shot`, `create-instance`) is for a project people look at: a demo is
+  `acme_customer360_1`, not `xp_tucu_0_20261210T0047_customer360_1`. A comma list or ALL hands N
+  to every child. With `--project` it is refused, as two names for one thing. Not the pointer's
+  name either (bench's `--name` is that): a pointer named N would be reused by the next run of N,
+  of whatever suite.
 - **A suite may name its project**: an entry `{"project": "customer360"}` -- no stage, as `seq`
-  is none -- makes the default project `<NAME>_customer360`, NAME the run's `--name` or else its
-  XP_ID, instead of `<NAME>_<suite dir>_<suite file>`. For a demo whose project should read as
-  what it builds, not as the file it came from. Two suites naming the same project collide only
-  under the same NAME, and a project the run does not hold is refused as before. A suite dir's
-  lanes keep `<project>_<lane>`.
+  is none -- is its LEAF instead of its file's name. For a demo whose project should read as what
+  it builds, not as the file it came from.
 
 ## Suite stages
 
@@ -753,8 +767,8 @@ selected by name only; the `_` dirs are the three that relied on it, so every se
 - a **lane** of a dir is its path under that dir, `_`-joined (`pg_source` for
   `conn/pg/source.json`): every connector has a `source.json`, so the stem alone, which named
   lanes before, would make two lanes one pointer.
-A nested path is in the project's name, so `claim_project` refuses a name over 94 characters
-before anything is made, naming `--name`/`--project`: a `ProjectName` takes 100, but creating
+A project name is refused over 94 characters before anything is made (`check_project_names`,
+and `claim_project` for one given by `--project`): a `ProjectName` takes 100, but creating
 the project makes the role `<project>_admin`, a `RoleName` of 100 too, and the server refuses
 the project for its role's name.
 `ALL` is every top-level dir with a lane beneath it.

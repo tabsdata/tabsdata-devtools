@@ -65,11 +65,13 @@ def _passthrough(args: argparse.Namespace) -> list[str]:
         ("--tags", getattr(args, "tags", None)),
         ("--skip-tags", getattr(args, "skip_tags", None)),
         ("--profile", getattr(args, "profile", None)),
-        # each selector's project is <NAME>_<its suite>, so one name serves all
-        ("--name", getattr(args, "name", None)),
     ):
         if value:
             words += [flag, value]
+    # each selector's projects are <NAME>_<leaf>_<n>, so one name serves all;
+    # an empty one too (no head)
+    if getattr(args, "name", None) is not None:
+        words += ["--name", args.name]
     secret_env = getattr(args, "secret_env", None)
     if secret_env and secret_env != state.DEFAULT_SECRET_ENV:
         words += ["--secret-env", secret_env]

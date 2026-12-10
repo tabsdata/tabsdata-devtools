@@ -6,9 +6,6 @@
     "local_pkg": "lib"
   },
   {
-    "project": "cdc_postgrescdc_initial_load_live_mix"
-  },
-  {
     "domain-manifest": {
       "emit_ops": "${xp:dir}/ops.jsonl",
       "domains": [

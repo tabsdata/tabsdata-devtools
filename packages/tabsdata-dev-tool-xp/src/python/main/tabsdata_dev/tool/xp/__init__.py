@@ -14,8 +14,9 @@ lane), ``--suite <type>`` a suite DIRECTORY (one lane per definition in it, run
 in parallel). A SUITE RUN is one run of a suite, named ``--suite-run`` (by
 default its XP_ID, ``xp_<user>_<build>_<YYYYMMDD>T<hhmmss>``): the suite is
 resolved for it, so ``${xp:name(x)}`` names its domain ``<XP_ID>_x``; a
-PROJECT is created on the server for it, ``<XP_ID>_<suite>`` unless
-``--project`` names one. Pointers live under
+PROJECT is created on the server for each lane,
+``xp_<user>_<build>_<YYYYMMDD>T<hhmm>_<leaf>_<n>`` unless ``--name`` or
+``--project`` names it, described by the suite's path and launch time. Pointers live under
 ``<tdd_dir>/data/xp``; each run's manifests, logs and report land in one
 scratch dir under ``<temp>/tdd-xp/``, announced at startup.
 
@@ -195,8 +196,9 @@ def _name_opt(c):
         type=project.project_name_arg,
         default=None,
         metavar="N",
-        help="the head of the project's name: <N>_<suite> (demo -> demo_revops_medallion) "
-        "instead of <XP_ID>_<suite>; recorded in the suite run, so its later commands "
+        help="the head of each project's name: <N>_<leaf>_<n> (demo -> demo_customer360_1) "
+        "instead of xp_<user>_<build>_<YYYYMMDD>T<hhmm>_<leaf>_<n>; empty for <leaf>_<n>; "
+        "recorded in the suite run, so its later commands "
         "find that project. The domains keep the XP_ID",
     )
 
@@ -206,7 +208,7 @@ def _project_opt(c):
         "--project",
         default=None,
         metavar="P",
-        help="the project (default: <NAME>_<suite>, NAME the suite run's --name, else its XP_ID); one that exists and is not this suite run's is refused unless --force",
+        help="the project (default: the one the suite run was given, <HEAD>_<leaf>_<n>, HEAD its --name, else xp_<user>_<build>_<YYYYMMDD>T<hhmm>); one that exists and is not this suite run's is refused unless --force",
     )
     c.add_argument(
         "--force",
@@ -361,7 +363,7 @@ def configure(p: argparse.ArgumentParser) -> None:
         "--project",
         default=None,
         metavar="P",
-        help="the project ${xp:project} names (default: <XP_ID>_<suite>)",
+        help="the project ${xp:project} names (default: the suite run's, <HEAD>_<leaf>_<n>)",
     )
     _selection(c, no_actions=False)
     for add in (_secret_env, _latch, _report, _dry_run, _common):

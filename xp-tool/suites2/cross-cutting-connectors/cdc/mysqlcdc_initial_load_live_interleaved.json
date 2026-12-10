@@ -6,9 +6,6 @@
     "local_pkg": "lib"
   },
   {
-    "project": "cdc_mysqlcdc_initial_load_live_interleaved"
-  },
-  {
     "domain-manifest": {
       "emit_ops": "${xp:dir}/ops.jsonl",
       "domains": [

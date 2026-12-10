@@ -6,9 +6,6 @@
     "local_pkg": "lib"
   },
   {
-    "project": "cdc_mysqlcdc_from_empty"
-  },
-  {
     "domains": [
       {
         "name": "${xp:name(employeescdc_empty)}",

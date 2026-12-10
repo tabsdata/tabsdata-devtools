@@ -46,8 +46,11 @@ def _write(path: pathlib.Path, doc: dict) -> None:
     path.write_text(json.dumps(doc) + "\n", encoding="utf-8")
 
 
-def _named(doc: dict, project_name: str | None) -> dict:
-    return {**doc, "name": project_name} if project_name else doc
+def _named(doc: dict, project_name: str | None, **kept: str | None) -> dict:
+    """`doc` with the --name it was made with (an empty one too: no head) and
+    the names it keeps (its project, that project's description)."""
+    doc = {**doc, "name": project_name} if project_name is not None else doc
+    return {**doc, **{k: v for k, v in kept.items() if v}}
 
 
 def write_instance(
@@ -55,6 +58,8 @@ def write_instance(
     definition: pathlib.Path,
     ids_: tuple[str, str],
     project_name: str | None = None,
+    project: str | None = None,
+    description: str | None = None,
 ) -> None:
     _write(
         instance_file(name),
@@ -65,6 +70,8 @@ def write_instance(
                 "xp_short_id": ids_[1],
             },
             project_name,
+            project=project,
+            description=description,
         ),
     )
 
@@ -75,6 +82,7 @@ def write_group_instance(
     suite_dir: pathlib.Path,
     ids_: tuple[str, str],
     project_name: str | None = None,
+    project: str | None = None,
 ) -> None:
     _write(
         instance_file(name),
@@ -86,6 +94,7 @@ def write_group_instance(
                 "xp_short_id": ids_[1],
             },
             project_name,
+            project=project,
         ),
     )
 

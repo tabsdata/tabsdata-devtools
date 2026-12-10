@@ -270,19 +270,17 @@ def suite(lane: str) -> list:
     ]
 
 
-def with_local_pkg(doc: list, lane: str) -> list:
+def with_local_pkg(doc: list) -> list:
     """The suite with the suites' shared harness on its path (lib/xpharness),
-    right after its comment, as every suites2 suite has it, and a project name
-    of its own: the default, the run's name and the suite's path, can pass the
-    server's 94 characters this deep in the tree."""
-    return doc[:1] + [{"local_pkg": "lib"}, {"project": f"evo_{lane}"}] + doc[1:]
+    right after its comment, as every suites2 suite has it."""
+    return doc[:1] + [{"local_pkg": "lib"}] + doc[1:]
 
 
 def main() -> int:
     assert set(LANES) == set(plan.DESTINATIONS), "a lane without its destination, or the reverse"
     for lane in LANES:
         (SUITE / f"{lane}.json").write_text(
-            json.dumps(with_local_pkg(suite(lane), lane), indent=2, ensure_ascii=False) + "\n",
+            json.dumps(with_local_pkg(suite(lane)), indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         (FUNCTIONS / f"evo_{lane}.py").write_text(functions_module(lane), encoding="utf-8")

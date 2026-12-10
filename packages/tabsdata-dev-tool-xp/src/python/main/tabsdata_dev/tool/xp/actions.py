@@ -694,6 +694,7 @@ def cmd_run_actions(args) -> None:
         members = pointers.instance_group(args.suite_run)
         if members is not None:
             proj = getattr(args, "project", None)
+            lane_project = dict(project.lane_projects(args.suite_run, proj))
             lanes.dispatch(
                 f"run-actions group '{args.suite_run}'",
                 [
@@ -703,14 +704,7 @@ def cmd_run_actions(args) -> None:
                             "run-actions",
                             "--suite-run",
                             m,
-                            *(
-                                [
-                                    "--project",
-                                    f"{proj}_{lanes.lane_of(args.suite_run, m)}",
-                                ]
-                                if proj
-                                else []
-                            ),
+                            *(["--project", lane_project[m]] if proj else []),
                             "--secret-env",
                             state.run.secret_env,
                             *sel.flags(),

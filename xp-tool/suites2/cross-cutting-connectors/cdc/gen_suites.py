@@ -705,12 +705,10 @@ def suites(src: Source) -> dict[str, list]:
     return out
 
 
-def with_local_pkg(doc: list, lane: str) -> list:
+def with_local_pkg(doc: list) -> list:
     """The suite with the suites' shared harness on its path (lib/xpharness),
-    right after its comment, as every suites2 suite has it, and a project name
-    of its own: the default, the run's name and the suite's path, can pass the
-    server's 94 characters this deep in the tree."""
-    return doc[:1] + [{"local_pkg": "lib"}, {"project": f"cdc_{lane}"}] + doc[1:]
+    right after its comment, as every suites2 suite has it."""
+    return doc[:1] + [{"local_pkg": "lib"}] + doc[1:]
 
 
 def main() -> None:
@@ -718,7 +716,7 @@ def main() -> None:
         for name, doc in suites(src).items():
             path = SUITE / f"{name}.json"
             path.write_text(
-                json.dumps(with_local_pkg(doc, name), indent=2, ensure_ascii=False) + "\n",
+                json.dumps(with_local_pkg(doc), indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
             print(f"wrote {path.relative_to(SUITE)}")

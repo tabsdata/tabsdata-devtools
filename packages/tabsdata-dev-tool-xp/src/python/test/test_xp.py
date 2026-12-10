@@ -6,7 +6,7 @@ import argparse
 import json
 import pathlib
 import re
-from datetime import UTC
+from datetime import UTC, datetime
 
 import pytest
 
@@ -395,7 +395,7 @@ def test_a_project_name_over_the_servers_limit_is_refused(xp_root):
 def test_a_named_one_shot_prefixes_its_project_and_keeps_the_xp_id_on_its_domains(
     xp_root, capsys
 ):
-    """`--name demo` is the project people see, `demo_<suite>`; the domains
+    """`--name demo` is the project people see, `demo_<leaf>_<n>`; the domains
     stay the run's own, so a second run of the same name gets other databases."""
     rc = _run(
         ["one-shot", "--suite", "demo/one", *_suites_dir(xp_root)]
@@ -404,7 +404,10 @@ def test_a_named_one_shot_prefixes_its_project_and_keeps_the_xp_id_on_its_domain
     out, err = capsys.readouterr()
     assert rc == 0, err
     lines = [line for line in out.splitlines() if line.startswith("tdd ")]
-    assert "tdd tdk project create --name demo_demo_one" in "\n".join(lines)
+    assert (
+        "tdd tdk project create --name demo_one_1 --description "
+        "'suites/demo/one.json (20261001T0930)'" in "\n".join(lines)
+    )
     assert lines[0].startswith(f"tdd domain create --domain {XP_ID}_fs ")
 
 
@@ -452,7 +455,7 @@ def test_a_project_a_suite_cannot_name_is_refused(xp_root, value):
         models.project_of([{"project": value}], xp_root / "suites" / "demo" / "x.json")
 
 
-@pytest.mark.parametrize("name", ["9demo", "de-mo", "x" * 33, ""])
+@pytest.mark.parametrize("name", ["9demo", "de-mo", "x" * 33])
 def test_a_name_that_cannot_head_a_project_is_refused(xp_root, capsys, name):
     rc = _run(
         ["one-shot", "--suite", "demo/one", *_suites_dir(xp_root)]
@@ -3423,7 +3426,7 @@ def test_a_suite_run_is_named_by_its_xp_id_and_reused_when_named_again(xp_root, 
     args = ["create-instance", "--suite", "demo/one", *_suites_dir(xp_root)]
     assert _run([*args, "--suite-run", XP_ID]) == 0
     assert pointers.ids_of(XP_ID) == (XP_ID, XP_SHORT)
-    assert "reusing it, and its XP_ID" in capsys.readouterr().err
+    assert "reusing it, its XP_ID and its projects" in capsys.readouterr().err
     # ...but never repointed at another suite
     rc = _run(
         [
@@ -3466,7 +3469,8 @@ def test_the_project_is_the_runs_xp_id_and_suite_unless_named(xp_root, capsys):
     rc = _run(["one-shot", "--suite", "demo/one", *_suites_dir(xp_root), "--dry-run"])
     out, err = capsys.readouterr()
     assert rc == 0, err
-    assert f"tdd tdk project create --name {XP_ID}_demo_one" in out
+    # the XP_ID to the minute, without its slot; the suite's leaf; a counter
+    assert "tdd tdk project create --name xp_tucu_0_20261001T0930_one_1 " in out
     assert f"xp id {XP_ID}, short id {XP_SHORT}" in err
 
 
@@ -4072,3 +4076,228 @@ def test_xp_lifts_tdks_agent_wait_cap_unless_it_is_set(xp_root, monkeypatch):
     monkeypatch.setenv("TDK_AGENT_MAX_WAIT", "42")
     assert _run(["list-suites", *_suites_dir(xp_root), "--format", "json"]) == 0
     assert os.environ["TDK_AGENT_MAX_WAIT"] == "42"
+
+
+# ------------------------------------------------------------ project names ----
+HEAD = "xp_tucu_0_20261001T0930"
+
+
+def test_a_runs_project_head_is_its_xp_id_to_the_minute():
+    from tabsdata_dev.tool.xp import ids
+
+    assert ids.project_head(XP_ID) == HEAD
+    assert (
+        ids.project_head("xp_a_b_c_7_sz9_20261231T235959") == "xp_a_b_c_7_20261231T2359"
+    )
+    with pytest.raises(ValueError):
+        ids.project_head("demo")
+
+
+def test_a_project_counter_is_held_until_its_project_goes(xp_root):
+    """One minute's runs, or one --name's, draw names no other run holds; a
+    name destroyed is free again."""
+    from tabsdata_dev.tool.xp import ids
+
+    assert [ids.reserve_project("demo_one") for _ in range(3)] == [
+        "demo_one_1",
+        "demo_one_2",
+        "demo_one_3",
+    ]
+    ids.release_project("demo_one_2")
+    assert ids.reserve_project("demo_one") == "demo_one_2"
+    assert ids.reserve_project("other") == "other_1"
+
+
+def test_a_minutes_reservations_go_a_day_later_a_names_stay(xp_root):
+    from tabsdata_dev.tool.xp import ids
+
+    for name in (f"{HEAD}_one_1", "demo_one_1"):
+        (ids.projects_reserved()).mkdir(parents=True, exist_ok=True)
+        (ids.projects_reserved() / name).touch()
+    later = datetime(2026, 10, 4, tzinfo=UTC).timestamp()  # three days on
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ids, "clock", lambda: later)
+        assert ids.reserve_project("x") == "x_1"
+    left = sorted(p.name for p in ids.projects_reserved().iterdir())
+    assert left == ["demo_one_1", "x_1"]
+
+
+def test_an_empty_name_gives_projects_no_head(xp_root, capsys):
+    rc = _run(
+        ["one-shot", "--suite", "demo/one", *_suites_dir(xp_root)]
+        + ["--name", "", "--dry-run"]
+    )
+    out, err = capsys.readouterr()
+    assert rc == 0, err
+    assert "tdd tdk project create --name one_1 " in out
+
+
+def test_an_empty_name_and_a_project_together_are_refused(xp_root, capsys):
+    rc = _run(
+        ["one-shot", "--suite", "demo/one", *_suites_dir(xp_root)]
+        + ["--name", "", "--project", "p", "--dry-run"]
+    )
+    assert rc == 1
+    assert "--name and --project both name the project" in capsys.readouterr().err
+
+
+def test_a_groups_lanes_each_get_a_counted_project_and_their_path(xp_root):
+    """The lanes of a dir: `<head>_<leaf>_<n>`, the leaf the file's name -- two
+    files of one name apart by their counter -- and the path in the description."""
+    from tabsdata_dev.tool.xp import pointers, project
+
+    nested = xp_root / "suites" / "demo" / "deep"
+    nested.mkdir()
+    (nested / "one.json").write_text(
+        (xp_root / "suites" / "demo" / "one.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    assert (
+        _run(
+            [
+                "create-instance",
+                "--suite",
+                "demo",
+                *_suites_dir(xp_root),
+                "--suite-run",
+                "g",
+            ]
+        )
+        == 0
+    )
+    pairs = dict(project.lane_projects("g", None))
+    assert sorted(pairs.values()) == [f"{HEAD}_one_1", f"{HEAD}_one_2", f"{HEAD}_two_1"]
+    described = {
+        pointers.doc_of(pointers.instance_file(m))["description"] for m in pairs
+    }
+    assert described == {
+        "suites/demo/one.json (20261001T0930)",
+        "suites/demo/two.json (20261001T0930)",
+        "suites/demo/deep/one.json (20261001T0930)",
+    }
+    # the group's own handle, counted the same way, is what tears them down
+    assert project.default_project("g") == f"{HEAD}_demo_1"
+    # a group run under a --project of its own names its lanes after it
+    assert sorted(mp for _, mp in project.lane_projects("g", "p")) == [
+        "p_deep_one",
+        "p_one",
+        "p_two",
+    ]
+
+
+def test_a_suite_that_names_its_project_puts_it_for_its_leaf(xp_root, capsys):
+    one = xp_root / "suites" / "demo" / "one.json"
+    (one.with_name("c.json")).write_text(
+        json.dumps([{"project": "c360"}, *json.loads(one.read_text())]),
+        encoding="utf-8",
+    )
+    rc = _run(
+        ["one-shot", "--suite", "demo/c", *_suites_dir(xp_root)]
+        + ["--name", "", "--dry-run"]
+    )
+    out, err = capsys.readouterr()
+    assert rc == 0, err
+    assert "tdd tdk project create --name c360_1 " in out
+
+
+def test_a_project_name_over_the_limit_stops_the_run_before_it_starts(xp_root, capsys):
+    """Refused at launch, with every name it drew given back: no domain is made
+    for a lane the server would turn down."""
+    from tabsdata_dev.tool.xp import ids
+
+    one = xp_root / "suites" / "demo" / "one.json"
+    (one.with_name("long.json")).write_text(
+        json.dumps([{"project": "l" * 63}, *json.loads(one.read_text())]),
+        encoding="utf-8",
+    )
+    rc = _run(
+        ["one-shot", "--suite", "demo", *_suites_dir(xp_root)]
+        + ["--name", "n" * 31, "--dry-run"]
+    )
+    out, err = capsys.readouterr()
+    assert rc == 1
+    assert "project name(s) over the server's 94 characters" in err
+    assert "domain create" not in out
+    assert not list(ids.projects_reserved().iterdir())
+
+
+def test_a_name_a_project_on_the_server_holds_is_passed_over(xp_root):
+    """A project the server has -- a run's that was kept, or one made by hand --
+    is not drawn again: the counter goes past it."""
+    from tabsdata_dev.tool.xp import ids, project
+
+    one = xp_root / "suites" / "demo" / "one.json"
+    taken = {"demo_one_1", "demo_one_2"}
+    [(name, description)] = project.name_projects("demo", [one], "20261001T0930", taken)
+    assert name == "demo_one_3"
+    assert description == "suites/demo/one.json (20261001T0930)"
+    assert ids.reserve_project("demo_one") == "demo_one_1"  # only skipped, not held
+
+
+def test_a_one_shot_reads_the_servers_projects_to_pass_over_theirs(
+    xp_root, monkeypatch, capsys
+):
+    from tabsdata_dev.tool.xp import project
+
+    seen = {}
+
+    def create(*args):
+        seen["taken"] = args[4]
+        raise SystemExit(0)
+
+    monkeypatch.setattr(project, "create_suite_run", create)
+    _run(["one-shot", "--suite", "demo/one", *_suites_dir(xp_root), "--dry-run"])
+    assert seen["taken"] == set()  # a dry run asks no server
+
+
+def test_a_long_description_cuts_its_longest_parts():
+    from tabsdata_dev.tool.xp import project
+
+    parts = ["suites2", "a" * 120, "b" * 90, "lane.json"]
+    fitted = project.fit_path(parts, 200)
+    assert (
+        len(fitted) == 200
+        and fitted.startswith("suites2/")
+        and fitted.endswith("/lane.json")
+    )
+    assert "..." in fitted
+    assert project.fit_path(["x"], 200) == "x"
+    assert project.fit_path(["abcdef"] * 100, 50) is None
+
+
+def test_every_suites2_lane_fits_the_servers_project_name(tmp_path, monkeypatch):
+    """With a head as long as a CI's (a 16-character user, a 6-digit build) and
+    a two-digit counter, every lane's project fits in 94 characters and its
+    path in the 200 of a description -- checked here, not by a run refused."""
+    from tabsdata_dev.tool.xp import project, suites
+
+    monkeypatch.setenv("TDD_DIR", str(tmp_path))
+    head = "xp_" + "u" * 16 + "_" + "9" * 6 + "_20261210T0047"
+    root = suites.builtin_root() / "suites2"
+    for row in suites.list_suites(root):
+        path = pathlib.Path(row["path"])
+        name = f"{head}_{project.lane_leaf(path)}_99"
+        assert len(name) <= project.PROJECT_MAX, (len(name), name)
+        described = project.describe(path, "20261210T0047")
+        assert len(described) <= project.DESCRIPTION_MAX, path
+        assert "..." not in described, described  # every path fits uncut
+
+
+def test_a_kept_groups_note_names_its_lanes_projects(xp_root, monkeypatch, capsys):
+    """A group's own project is only the handle its lanes are torn down by: the
+    note names the lanes' projects, which run-triggers takes."""
+    from tabsdata_dev.tool.xp import lanes
+
+    monkeypatch.setattr(lanes, "dispatch", lambda label, argvs, **kw: [])
+    rc = _run(
+        ["one-shot", "--suite", "demo", *_suites_dir(xp_root)]
+        + ["--name", "", "--keep", "--dry-run"]
+    )
+    out, err = capsys.readouterr()
+    assert rc == 0, err
+    note = next(
+        line for line in (out + err).splitlines() if "keeping suite run" in line
+    )
+    assert "project(s) one_1, two_1 " in note
+    assert "run-triggers --project P " in note and ", P one of them" in note
+    assert "destroy-project --project demo_1 --force" in note

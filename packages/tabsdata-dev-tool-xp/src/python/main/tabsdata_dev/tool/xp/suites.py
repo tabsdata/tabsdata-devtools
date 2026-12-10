@@ -325,6 +325,11 @@ def token(path: pathlib.Path) -> str:
     return _ident("_".join(p.lstrip("@") for p in parts))
 
 
+def ident(text: str) -> str:
+    """`text` as an identifier token: letters, digits and underscores."""
+    return _ident(text)
+
+
 def _ident(text: str) -> str:
     import re
 

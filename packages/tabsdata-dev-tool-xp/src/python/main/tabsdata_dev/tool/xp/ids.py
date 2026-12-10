@@ -44,6 +44,7 @@ import pathlib
 import re
 import threading
 import time
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 
 from tabsdata_dev.common.core import datadir
@@ -177,6 +178,77 @@ def new() -> tuple[str, str]:
             made = make(user, build, now, _slot)
             if reserve(made[0]):
                 return made
+
+
+# ------------------------------------------------------------- projects ----
+#: A run's project head without --name: its XP_ID without the slot and seconds.
+_HEAD = re.compile(rf"^(xp_.+)_s[0-9a-z]{{{SLOT_WIDTH}}}_(\d{{8}}T\d{{4}})\d{{2}}$")
+#: The minute in a reserved project name, which lets a reservation go once
+#: that minute can no longer come round.
+_MINUTE = re.compile(r"_(\d{8}T\d{4})_")
+
+
+def project_head(xp_id: str) -> str:
+    """``xp_<USER>_<BUILD>_<YYYYMMDD>T<HHMM>``: the head of the projects a run
+    makes when no --name gives one -- its XP_ID to the minute, without the
+    slot. A counter after the leaf keeps the runs of one minute apart."""
+    m = _HEAD.match(xp_id)
+    if not m:
+        raise ValueError(f"{xp_id!r} is not an XP_ID")
+    return f"{m[1]}_{m[2]}"
+
+
+def launched(xp_id: str) -> str:
+    """``<YYYYMMDD>T<HHMM>``: when the run `xp_id` names was launched (UTC)."""
+    return project_head(xp_id).rsplit("_", 1)[1]
+
+
+def projects_reserved() -> pathlib.Path:
+    """Where `reserve_project` holds the project names it hands out."""
+    return datadir.data_dir(state.TOOL) / "projects"
+
+
+def reserve_project(base: str, taken: Collection[str] = ()) -> str:
+    """``<base>_<n>``, the lowest n from 1 that no run holds and no project in
+    `taken` (the server's) has, held now: an empty file created exclusively,
+    atomic between processes on every OS, so two runs of one minute, or of one
+    --name, never draw the same. A --name's reservations last until
+    `release_project`, as a name comes back days later; the others, a day past
+    their minute."""
+    folder = projects_reserved()
+    folder.mkdir(parents=True, exist_ok=True)
+    _prune_projects(folder, int(clock()))
+    n = 1
+    while True:
+        name = f"{base}_{n}"
+        if name in taken:
+            n += 1
+            continue
+        try:
+            os.close(os.open(folder / name, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        except FileExistsError:
+            n += 1
+            continue
+        return name
+
+
+def release_project(name: str) -> None:
+    """Free `name` for a later run: its project is gone."""
+    try:
+        (projects_reserved() / name).unlink(missing_ok=True)
+    except OSError:
+        pass  # held open by a scanner: the counter only skips it
+
+
+def _prune_projects(folder: pathlib.Path, now: int) -> None:
+    cutoff = datetime.fromtimestamp(now, tz=UTC) - timedelta(days=RESERVATION_DAYS)
+    for entry in folder.iterdir():
+        m = _MINUTE.search(entry.name)
+        if m and datetime.strptime(m[1], "%Y%m%dT%H%M").replace(tzinfo=UTC) < cutoff:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
 
 
 # ------------------------------------------------------------ resolving ----

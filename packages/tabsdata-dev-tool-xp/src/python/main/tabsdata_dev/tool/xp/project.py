@@ -19,6 +19,7 @@ import re
 import secrets
 import subprocess
 import time
+from collections.abc import Collection
 from datetime import UTC, datetime
 
 from tabsdata_dev.common.core import proc
@@ -39,10 +40,11 @@ _NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
 
 
 def project_name_arg(value: str) -> str:
-    """``--name``, checked as argparse parses it."""
-    if not _NAME_RE.fullmatch(value):
+    """``--name``, checked as argparse parses it. Empty is a name too: no head,
+    the projects are ``<leaf>_<n>`` (``customer360_1``)."""
+    if value and not _NAME_RE.fullmatch(value):
         raise argparse.ArgumentTypeError(
-            f"{value!r}: a letter, then up to 31 letters, digits or underscores"
+            f"{value!r}: empty, or a letter, then up to 31 letters, digits or underscores"
         )
     return value
 
@@ -271,35 +273,156 @@ def create_suite_run(
     suites_dir: str | None,
     name: str | None,
     project_name: str | None = None,
+    taken: Collection[str] = (),
 ) -> tuple[str, pathlib.Path, list[pathlib.Path] | None]:
     """The suite run `name` -- default: a new XP_ID -- for `suite`, made or, if
     it exists, reused. A suite dir is a group: an ID of its own, and one member
     per lane (``<name>_<lane>``), each a run with its own ID -- `ids.new` keeps
-    them a second apart. `project_name` (``--name``) is recorded as the head of
-    its default project. ``(name, path, lanes)``."""
+    them a second apart. Each lane's project is named now and kept in its
+    pointer (`name_projects`), so a run reused keeps its projects; `taken`,
+    the server's projects, are passed over. ``(name, path, lanes)``."""
     path, files = suites.resolve(suite, suites.suites_dir(suites_dir))
     if name and _reused(name, path, files is not None):
-        say(f"suite run '{name}' exists: reusing it, and its XP_ID")
+        say(f"suite run '{name}' exists: reusing it, its XP_ID and its projects")
         return name, path, files
     run_ids = ids.new()
     name = name or run_ids[0]
+    head = project_name if project_name is not None else ids.project_head(run_ids[0])
+    when = ids.launched(run_ids[0])
     if files is None:
         inst = build_instance(name, path, *run_ids)  # validates the descriptor
-        pointers.write_instance(name, path, run_ids, project_name)
+        (named,) = name_projects(head, [path], when, taken)
+        pointers.write_instance(name, path, run_ids, project_name, *named)
         return name, path, None
     say(f"create-instance group '{name}' from suite dir {path} ({len(files)} lanes)")
+    named = name_projects(head, files, when, taken)
+    handle = ids.reserve_project(_headed(head, lane_leaf(path)), taken)
     members = []
-    for definition in files:
+    for definition, lane in zip(files, named, strict=True):
         member = f"{name}_{suites.lane_key(path, definition)}"
         member_ids = ids.new()
         inst = build_instance(member, definition, *member_ids)
-        pointers.write_instance(member, definition, member_ids)
+        pointers.write_instance(member, definition, member_ids, None, *lane)
         members.append(member)
         say(
             f"   {member:46} {member_ids[0]} d={len(inst.domains)} c={len(inst.collections)} f={len(inst.functions)} t={len(inst.triggers)}"
         )
-    pointers.write_group_instance(name, members, path, run_ids, project_name)
+    pointers.write_group_instance(name, members, path, run_ids, project_name, handle)
     return name, path, files
+
+
+# --------------------------------------------------------- project names ----
+#: The longest project description the server takes.
+DESCRIPTION_MAX = 200
+#: What stands for the end of a path part cut to fit the description.
+ELLIPSIS = "..."
+
+
+def lane_leaf(definition: pathlib.Path) -> str:
+    """The suite's part of its project's name: the ``{"project": P}`` it
+    declares, else its file's (or dir's) name. A file named ``suite`` is its
+    dir's pipeline, so it takes the dir's name."""
+    definition = pathlib.Path(definition)
+    declared = models.declared_project(definition)
+    if declared:
+        return declared
+    stem = definition.stem if definition.suffix == ".json" else definition.name
+    if stem == "suite":
+        stem = definition.parent.name
+    return suites.ident(stem)
+
+
+def _headed(head: str, leaf: str) -> str:
+    return f"{head}_{leaf}" if head else leaf
+
+
+def describe(definition: pathlib.Path, when: str) -> str:
+    """The project's description: the suite's path from its XP root, which the
+    name alone no longer says, and when the run was launched --
+    ``suites2/cross-cutting-connectors/cdc/x.json (20261210T0047)``. Past the
+    server's 200 characters the path's longest parts are cut to end in ``...``
+    until it fits."""
+    definition = pathlib.Path(definition).resolve()
+    root = suites.base_dir(definition.parent)
+    try:
+        parts = list(definition.relative_to(root).parts)
+    except ValueError:
+        parts = list(definition.parts)
+    stamp = f" ({when})"
+    fitted = fit_path(parts, DESCRIPTION_MAX - len(stamp))
+    if fitted is None:
+        state.die(
+            f"suite {definition}: its path cannot be cut to the server's "
+            f"{DESCRIPTION_MAX} characters for the project's description"
+        )
+    return fitted + stamp
+
+
+def fit_path(parts: list[str], limit: int) -> str | None:
+    """`parts` joined by ``/`` in `limit` characters, the longest part cut each
+    time (its end replaced by ``...``) until they fit; None when even every
+    part cut to almost nothing would not."""
+    parts = list(parts)
+    while len("/".join(parts)) > limit:
+        i = max(range(len(parts)), key=lambda k: len(parts[k]))
+        if len(parts[i]) <= len(ELLIPSIS) + 1:
+            return None
+        excess = len("/".join(parts)) - limit
+        keep = max(1, len(parts[i]) - len(ELLIPSIS) - excess)
+        parts[i] = parts[i][:keep] + ELLIPSIS
+    return "/".join(parts)
+
+
+def name_projects(
+    head: str, definitions: list[pathlib.Path], when: str, taken: Collection[str] = ()
+) -> list[tuple[str, str]]:
+    """``(project, description)`` for each suite file, each project
+    ``<head>_<leaf>_<n>`` (``<leaf>_<n>`` for an empty head), n reserved so no
+    other run draws it and past any project the server has (`taken`); the
+    description is the suite's path and `when` the run was launched. Refused,
+    with every name released, before anything is made when a name would pass
+    the server's limit: a run that starts must not lose lanes to a name the
+    server turns down."""
+    named = []
+    try:
+        for definition in definitions:
+            project = ids.reserve_project(_headed(head, lane_leaf(definition)), taken)
+            named.append((project, describe(definition, when)))
+        check_project_names([project for project, _ in named])
+    except state.XpError:
+        for project, _ in named:
+            ids.release_project(project)
+        raise
+    return named
+
+
+def check_project_names(projects: list[str]) -> None:
+    """Every name in the server's `PROJECT_MAX`, or none is used."""
+    over = [p for p in projects if len(p) > PROJECT_MAX]
+    if over:
+        shown = "; ".join(f"'{p}' ({len(p)})" for p in over[:5])
+        state.die(
+            f"{len(over)} project name(s) over the server's {PROJECT_MAX} characters: "
+            f"{shown}{' ...' if len(over) > 5 else ''} -- give a shorter --name, or "
+            'a shorter {"project": P} in the suite'
+        )
+
+
+def lane_projects(suite_run: str, group_project: str | None) -> list[tuple[str, str]]:
+    """``(member, project)`` for each lane of the group `suite_run`: the project
+    each was given when the group was made. A group run under a --project P of
+    its own instead has ``P_<lane>``, and so has a lane an older xp made, which
+    kept none."""
+    members = pointers.instance_group(suite_run) or []
+    own = pointers.doc_of(pointers.instance_file(suite_run)).get("project")
+    pairs = []
+    for m in members:
+        kept = pointers.doc_of(pointers.instance_file(m)).get("project")
+        if kept and group_project in (None, own):
+            pairs.append((m, str(kept)))
+        else:
+            pairs.append((m, f"{group_project}_{lanes.lane_of(suite_run, m)}"))
+    return pairs
 
 
 def cmd_create_instance(args) -> tuple[str, dict]:
@@ -377,12 +500,17 @@ PROJECT_MAX = 100 - len("_admin")
 
 
 def default_project(suite_run: str, project_name: str | None = None) -> str:
-    """``<NAME>_<suite path>``: the project a suite run gets unless
-    ``--project`` names one -- a group's too, its lanes ``<that>_<lane>``.
-    NAME is `project_name`, else the ``--name`` the run was made with, else its
-    XP_ID; the suite path is the suite's own ``{"project": P}`` when it names one. A name is for a project people look at (``demo_revops_medallion``);
-    the domains keep the XP_ID, so two runs of one name never share a database."""
+    """The project a suite run gets unless ``--project`` names one: the one it
+    was given when it was made (`name_projects`) -- a group's is the handle its
+    lanes' projects are torn down by (`lane_projects`). A name is for a project
+    people look at (``demo_customer360_1``); the domains keep the XP_ID, so two
+    runs of one name never share a database.
+
+    A run an older xp made kept none: ``<NAME>_<suite path>``, NAME
+    `project_name`, else its --name, else its XP_ID."""
     doc = pointers.doc_of(pointers.instance_file(suite_run))
+    if doc.get("project"):
+        return str(doc["project"])
     ref = doc.get("file") or doc.get("suite")
     xp_id = (pointers.ids_of(suite_run) or ("",))[0]
     if not ref or not xp_id:
@@ -400,8 +528,8 @@ def claim_project(project: str, suite_run: str, force: bool) -> None:
     if len(project) > PROJECT_MAX:
         state.die(
             f"project name '{project}' is {len(project)} characters, over the "
-            f"server's {PROJECT_MAX}: name it with --name or --project, or shorten "
-            "the suite's path"
+            f"server's {PROJECT_MAX}: name it with --name or --project, or give the "
+            'suite a shorter {"project": P}'
         )
     if state.run.dry_run:
         return
@@ -429,10 +557,8 @@ def cmd_create_project(args) -> None:
     ):
         members = pointers.instance_group(args.suite_run)
         if members is not None:
-            pairs = [
-                (m, f"{args.project}_{lanes.lane_of(args.suite_run, m)}")
-                for m in members
-            ]
+            pairs = lane_projects(args.suite_run, args.project)
+            check_project_names([mp for _, mp in pairs])
             lanes.dispatch(
                 f"create-project group '{args.project}'",
                 [
@@ -488,7 +614,10 @@ def ensure_project(inst, project: str) -> None:
                     "--name",
                     project,
                     "--description",
-                    f"{inst.type} suite ({inst.name})",
+                    pointers.doc_of(pointers.instance_file(inst.name)).get(
+                        "description"
+                    )
+                    or f"{inst.type} suite ({inst.name})",
                 ],
                 want_json=False,
             )
@@ -702,6 +831,7 @@ def cmd_destroy_project(args) -> None:
                 ],
             )
             pointers.project_file(args.project).unlink(missing_ok=True)
+            ids.release_project(args.project)
             rep().note(f"group pointer {pointers.project_file(args.project)} removed")
             return
         shell.require_login()
@@ -716,6 +846,7 @@ def delete_project(project: str, force: bool) -> None:
         with rep().step("destroy-project", project) as step:
             step["note"] = "absent"
         pointers.project_file(project).unlink(missing_ok=True)
+        ids.release_project(project)
         return
     # A project must be empty before it can be deleted.
     if state.run.dry_run:
@@ -758,6 +889,7 @@ def delete_project(project: str, force: bool) -> None:
         if r.returncode != 0:
             step["note"] = f"delete failed, continuing (--force): {shell.last_err(r)}"
     pointers.project_file(project).unlink(missing_ok=True)
+    ids.release_project(project)
     rep().note(f"pointer {pointers.project_file(project)} removed")
 
 

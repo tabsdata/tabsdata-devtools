@@ -361,9 +361,13 @@ def stored_domains() -> set[str]:
     }
 
 
+def project_names() -> set[str]:
+    """Every project on the server, in one call."""
+    return {str(p.get("name")) for p in tdk(["project", "list"]) or []}
+
+
 def project_exists(project: str) -> bool:
-    data = tdk(["project", "list"]) or []
-    return any(p.get("name") == project for p in data)
+    return project in project_names()
 
 
 def collection_names(project: str) -> set[str]:
