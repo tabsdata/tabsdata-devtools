@@ -12,7 +12,7 @@ import json
 import re
 
 import pytest
-from tabsdata_dev.common.systems import systems
+from tabsdata_dev.common.systems import emit, systems
 from tabsdata_dev.common.systems.errors import TdxError
 from tabsdata_dev.common.systems.systems._common.hosting.container.ports import (
     system_port_range,
@@ -48,6 +48,7 @@ class Warehouse:
         self.connects = []
         self.closed = 0
         self.trips = 0
+        self.tables = []
 
     def connect(self, host, port, db, user, password):
         self.connects.append((db, user))
@@ -71,6 +72,9 @@ class _Conn:
 
     def rollback(self):
         self.wh.ran.append((self.db, self.user, "ROLLBACK"))
+
+    def commit(self):
+        self.wh.ran.append((self.db, self.user, "COMMIT"))
 
     def close(self):
         self.closed = 1
@@ -117,6 +121,10 @@ class _Cursor:
             ]
         elif sql == "SELECT current_user":
             self.rows = [(self.conn.user,)]
+        elif sql.startswith("SELECT tablename"):
+            self.rows = [(t,) for t in wh.tables]
+        elif "refused" in sql:
+            raise RuntimeError("the warehouse refused it")
         else:
             self.rows = [(1,)]
 
@@ -179,17 +187,17 @@ def _backend(slug, wh=None, staging=None, aws=None, **config):
 
 
 @pytest.mark.parametrize("slug", TYPES)
-def test_a_managed_sql_destination_that_holds_no_models(slug):
+def test_a_managed_sql_database_that_holds_employees_and_takes_no_changes(slug):
     cls = systems.get_class(slug)
     assert (cls.hosting, cls.nature, cls.domain_word) == (
         "managed",
         "sql_database",
         "database",
     )
-    assert not (cls.supports_models or cls.supports_data or cls.supports_changes)
-    assert not cls.supports_trx_modes
+    assert cls.supports_models and cls.supports_data
+    assert not (cls.supports_changes or cls.supports_trx_modes)
     assert cls.supports_purge and cls.lowercase_names
-    assert systems.get(slug).available_models() == []
+    assert systems.get(slug).available_models() == ["employees"]
 
 
 def test_each_type_owns_a_port_slot_at_the_end():
@@ -422,3 +430,96 @@ def test_destroy_drops_the_pooled_connection_to_the_database_it_drops():
     assert wh.connects == []  # the maintenance database's connection, still open
     assert wh.closed - closed == 2  # the admin's and the key's inside the database
     assert "d_me_0_rs1" not in wh.dbs
+
+
+def _loaded_domain(slug):
+    backend, _, dmeta, wh, _, _ = _domain(slug)
+    wh.dbs.add("d_me_0_rs1")
+    wh.ran.clear()
+    wh.connects.clear()
+    wh.trips = 0
+    return backend, dmeta, wh
+
+
+@pytest.mark.parametrize("slug", TYPES)
+def test_a_model_is_installed_as_the_owner_in_one_query_and_one_transaction(
+    slug, capsys
+):
+    backend, dmeta, wh = _loaded_domain(slug)
+    backend.install_schema(dmeta, "employees")
+    assert wh.connects == [("d_me_0_rs1", "d_me_0_rs1")] and wh.trips == 1
+    ran = [sql for _, _, sql in wh.ran]
+    assert ran[0] == "BEGIN" and ran[-1] == "COMMIT"
+    created = [s for s in ran if "CREATE TABLE " in s]
+    assert len(created) == 7 and "CREATE TABLE xp_sentinel (" in created[-1]
+    grants = [s for s in ran if s.startswith("GRANT ")]
+    # Serverless reads as the access key's user, which owns no table.
+    assert grants == (
+        [f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{IAM_USER}"']
+        if slug == "redshiftserverless"
+        else []
+    )
+    capsys.readouterr()
+
+
+def test_a_forced_install_and_an_uninstall_drop_the_tables_there(capsys):
+    backend, dmeta, wh = _loaded_domain("redshiftprovisioned")
+    wh.tables = ["old", "Odd"]
+    backend.install_schema(dmeta, "employees", force=True)
+    ran = [sql for _, _, sql in wh.ran]
+    drops = [s for s in ran if s.startswith("DROP TABLE")]
+    assert drops == [
+        'DROP TABLE IF EXISTS public."old" CASCADE',
+        'DROP TABLE IF EXISTS public."Odd" CASCADE',
+    ]
+    assert ran.index(drops[-1]) < ran.index(next(s for s in ran if "CREATE" in s))
+
+    wh.ran.clear()
+    backend.uninstall_schema(dmeta, "employees")
+    assert [s for _, _, s in wh.ran if s.startswith("DROP TABLE")] == drops
+    wh.ran.clear()
+    wh.tables = []
+    backend.uninstall_schema(dmeta, "employees")
+    assert not [s for _, _, s in wh.ran if s not in ("BEGIN",) and "SELECT" not in s]
+    capsys.readouterr()
+
+
+def test_a_load_is_one_transaction_of_few_round_trips(monkeypatch, capsys):
+    from tabsdata_dev.common.systems.systems.redshift import backend as module
+
+    backend, dmeta, wh = _loaded_domain("redshiftprovisioned")
+    backend.insert_batch = 2
+    table = emit.Table(
+        "t",
+        [emit.Column("id", "int"), emit.Column("name", "varchar(8)")],
+        [{"id": n, "name": f"n{n}"} for n in range(6)],
+    )
+    empty = emit.Table("e", [emit.Column("id", "int")], [])
+    with backend.data_plane_uri(dmeta) as uri:
+        assert backend.load_tables(uri, [table, empty]) == {"t": 6, "e": 0}
+    assert wh.connects == [("d_me_0_rs1", "d_me_0_rs1")] and wh.trips == 1
+    inserts = [s for _, _, s in wh.ran if s.startswith("INSERT")]
+    assert inserts[0] == "INSERT INTO t (id,name) VALUES (0,'n0'),(1,'n1')"
+    assert len(inserts) == 3
+    assert [s for _, _, s in wh.ran][-1] == "COMMIT"
+
+    # Past the size of one query, the statements go in more of them.
+    wh.trips = 0
+    monkeypatch.setattr(module, "LOAD_QUERY_BYTES", 60)
+    with backend.data_plane_uri(dmeta) as uri:
+        backend.load_tables(uri, [table])
+    assert wh.trips == 3
+    capsys.readouterr()
+
+
+def test_a_refused_load_is_rolled_back_and_names_the_statement(capsys):
+    backend, dmeta, wh = _loaded_domain("redshiftprovisioned")
+    table = emit.Table("t", [emit.Column("name", "varchar(8)")], [{"name": "refused"}])
+    with (
+        backend.data_plane_uri(dmeta) as uri,
+        pytest.raises(TdxError, match="load: the warehouse refused it") as caught,
+    ):
+        backend.load_tables(uri, [table])
+    assert [s for _, _, s in wh.ran][-1] == "ROLLBACK"
+    assert "INSERT INTO t" in caught.value.details
+    capsys.readouterr()

@@ -28,8 +28,12 @@ Redshift folds identifiers to lower case and ``GetClusterCredentials`` takes
 lower case only, so names are lower-cased (``lowercase_names``). The admin
 connection is psycopg2 directly, not SQLAlchemy: Redshift speaks the PostgreSQL
 8.0 protocol, but the postgresql dialect asks a new connection things Redshift
-does not answer, and nothing here needs more than a cursor. No models: a
-domain is a destination the product fills.
+does not answer, and nothing here needs more than a cursor.
+
+A domain is what the product fills, and also what it reads: it takes a model
+and its data, as the owner, over that same cursor -- the DDL as one query, the
+rows as multi-row INSERTs sent a megabyte at a time, in one transaction. No
+``modify-data``: a source-under-test reads what was loaded.
 
 Round trips are what a create spends its time on -- from a laptop an ocean
 away, 1.6 s to open a connection (TLS and Redshift's sign-in), 0.3 s a
@@ -50,10 +54,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 
-from tabsdata_dev.common.systems import options
+from tabsdata_dev.common.systems import emit, options
 from tabsdata_dev.common.systems.diagnostics import db_failure
 from tabsdata_dev.common.systems.errors import TdxError
 from tabsdata_dev.common.systems.shell import validate_name
+from tabsdata_dev.common.systems.sql_runner import split_sql_statements
 from tabsdata_dev.common.systems.systems._common.hosting.attached.managed import (
     ManagedHosting,
 )
@@ -77,6 +82,8 @@ SCHEMA = "public"
 CREDENTIALS_SECONDS = 900
 #: The table the create-time check makes and drops as the access key's user.
 PROBE_TABLE = "tdd_iam_probe"
+#: The most SQL text a load sends in one round trip (a statement may take 16 MB).
+LOAD_QUERY_BYTES = 1024 * 1024
 
 _VERSION = re.compile(r"Redshift\s+([\d.]+)")
 
@@ -110,10 +117,12 @@ class Redshift(ManagedHosting, SqlDatabase):
     )
     admin_autocommit = True
     driver = "postgresql+psycopg2"
+    # One DDL for both deployments, beside this base.
+    ddl_from_slug = "redshift"
 
-    # A destination: the product writes the tables, tdd only makes room for them.
-    supports_models = False
-    supports_data = False
+    # A source's tests read a model and its data; nothing changes them after.
+    supports_models = True
+    supports_data = True
     supports_changes = False
     supports_trx_modes = False
 
@@ -266,6 +275,115 @@ class Redshift(ManagedHosting, SqlDatabase):
             password=domain_meta.get("SYS_ADMIN_PASSWORD", ""),
             db=domain_meta.get("SYS_DATABASE", "") or DEFAULT_DATABASE,
         )
+
+    # ---- data plane (the owner's cursor, in the domain's database) --------
+
+    def _owner(self, meta: dict[str, str]) -> Admin:
+        return Admin(
+            host=meta.get("HOST", ""),
+            port=meta.get("PORT", "") or DEFAULT_PORT,
+            user=meta.get("USER", ""),
+            password=meta.get("PASSWORD", ""),
+            db=meta.get("DATABASE", ""),
+        )
+
+    def _run_queries(self, owner: Admin, queries: list[str], label: str) -> None:
+        """Run `queries`, each one round trip, in one transaction."""
+        running = ""
+        try:
+            with self._conn(
+                owner.host, owner.port, owner.db, owner.user, owner.password
+            ) as conn:
+                conn.autocommit = False
+                try:
+                    with conn.cursor() as cur:
+                        for query in queries:
+                            running = query
+                            cur.execute(query)
+                    conn.commit()
+                except BaseException:
+                    conn.rollback()
+                    raise
+                finally:
+                    conn.autocommit = True
+        except Exception as exc:
+            raise TdxError(
+                f"SQL error while running {label}: {exc}",
+                db_failure(
+                    exc, statement=running, url=self._target(owner), label=label
+                ),
+            ) from exc
+
+    def _drop_tables_sql(self, owner: Admin) -> list[str]:
+        tables = self._query_admin(
+            owner,
+            f"SELECT tablename FROM pg_tables WHERE schemaname = '{SCHEMA}' "
+            f"ORDER BY tablename",
+        )
+        if tables:
+            print(f">>> dropping {len(tables)} existing table(s) …")
+        return [f'DROP TABLE IF EXISTS {SCHEMA}."{name}" CASCADE' for name in tables]
+
+    def install_schema(
+        self, meta: dict[str, str], model: str, *, force: bool = False
+    ) -> None:
+        owner = self._owner(meta)
+        statements = self._drop_tables_sql(owner) if force else []
+        print(f">>> creating schema for model '{model}' …")
+        statements += split_sql_statements(self.ddl_text(model))
+        if self.grants_to_iam_user:
+            # A test reads as the access key's user, which owns none of them.
+            statements.append(
+                f'GRANT SELECT ON ALL TABLES IN SCHEMA {SCHEMA} TO "{meta["DB_USER"]}"'
+            )
+        self._run_queries(owner, [";\n".join(statements)], "schema")
+        print(">>> schema ready")
+
+    def uninstall_schema(self, meta: dict[str, str], model: str) -> None:
+        owner = self._owner(meta)
+        statements = self._drop_tables_sql(owner)
+        if statements:
+            self._run_queries(owner, [";\n".join(statements)], "schema")
+        print(f">>> model '{model}' removed")
+
+    def load_tables(self, uri: str, tables: list[emit.Table]) -> dict[str, int]:
+        from sqlalchemy.engine import make_url
+
+        url = make_url(uri)
+        owner = Admin(
+            host=url.host or "",
+            port=str(url.port or DEFAULT_PORT),
+            user=url.username or "",
+            password=url.password or "",
+            db=url.database or "",
+        )
+        counts: dict[str, int] = {}
+        queries: list[str] = []
+        pending: list[str] = []
+        size = 0
+        for tbl in tables:
+            counts[tbl.name] = len(tbl.rows)
+            for statement in emit.iter_insert_statements(
+                tbl.name,
+                tbl.columns,
+                tbl.rows,
+                batch=self.insert_batch,
+                quote=self.sql_quote,
+                reserved=self.sql_reserved,
+            ):
+                if pending and size + len(statement) > LOAD_QUERY_BYTES:
+                    queries.append(";\n".join(pending))
+                    pending, size = [], 0
+                pending.append(statement)
+                size += len(statement)
+        if pending:
+            queries.append(";\n".join(pending))
+        if queries:
+            print(
+                f">>> loading {sum(counts.values())} rows into {len(tables)} tables …"
+            )
+            self._run_queries(owner, queries, "load")
+        return counts
 
     def _aws(self, service: str, meta: dict[str, str]):
         import boto3

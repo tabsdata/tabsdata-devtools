@@ -337,7 +337,7 @@ the system tool's [README](../tabsdata-dev-tool-system/README.md).
   make the domain a source nobody asked for. Rejected: pyiceberg in `deps-systems`, since every
   lifecycle call is plain Glue through boto3, already pinned.
 
-## redshiftprovisioned, redshiftserverless: Amazon Redshift as a destination
+## redshiftprovisioned, redshiftserverless: Amazon Redshift
 
 Two types over one base (`redshift/backend.py`, `Redshift`: `ManagedHosting` + `SqlDatabase`):
 an endpoint tdd attaches to, administered as a superuser, an S3 staging area and one IAM access
@@ -385,8 +385,15 @@ signs in as), `CLUSTER_ID` or `WORKGROUP`, `REGION`, the key, `BUCKET`, `STAGING
   key's credentials and sign-in run side by side, as do the listing's database and S3 halves; the
   key's checks go as one query in one transaction, rolled back; an owner is granted nothing it
   owns. A create is 8-9 s from there, most of it three connections and a process start.
-- **No models**: a destination, as awsglue is. Nothing listens here, but each type owns a
-  port slot, as every type with domains does.
+- **One model, employees, and its data; no modify-data.** A domain is what the product writes
+  into and, for a source's tests, what it reads. Model and data go over the owner's cursor, not
+  the shared SQLAlchemy plane, for the reason above: the DDL is one query, and the load is
+  multi-row INSERTs sent a megabyte to a round trip, all in one transaction (a reload of 2,500
+  rows is 7 s from there). One DDL serves both types (`redshift/domain/models`,
+  `ddl_from_slug`). It declares no keys: Redshift enforces none and its planner trusts the ones
+  declared. On serverless a test reads as the access key's user, which owns no table the owner
+  made, so installing the model grants it `SELECT` on them.
+- Nothing listens here, but each type owns a port slot, as every type with domains does.
 
 ## The two backend bases
 
