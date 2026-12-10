@@ -1,0 +1,297 @@
+[
+  {
+    "_comment": "CONTAINER CONNECTORS -- localfile destination: three rows written by LocalFileDest as CSV, JSON, Avro, Parquet, a CSV with ';' as its separator, and by a subscriber returning None. Once they committed, lf_rt_<fmt> read each of CSV, JSON, Avro and Parquet back through LocalFileSrc, and lf_verify (TablesTrigger(tables=[]), run last) writes lf_dest_verdict: each read-back holds the rows (4 checks). The check step reads the files on disk (lib/xpharness/filecheck.py): CSV and JSON hold the rows under a header, the options CSV uses ';', Avro and Parquet were written, and the None subscriber wrote no file."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        },
+        {
+          "name": "${xp:name(fs)}",
+          "system": "fs"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "src",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "out",
+        "type": "local_file_out",
+        "connection_template": "connection-file:connections/local_file_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(fs)}"
+        }
+      },
+      {
+        "name": "rt",
+        "type": "local_file_in",
+        "connection_template": "connection-file:connections/local_file_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(fs)}"
+        }
+      },
+      {
+        "name": "ops",
+        "type": "transform",
+        "group": "ops"
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "src",
+        "functionpath": "functions/localfile_destination.py::lf_rows"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/localfile_destination.py::lf_out_csv"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/localfile_destination.py::lf_out_json"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/localfile_destination.py::lf_out_avro"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/localfile_destination.py::lf_out_parquet"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/localfile_destination.py::lf_out_csv_opts"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/localfile_destination.py::lf_out_none"
+      },
+      {
+        "collection": "rt",
+        "functionpath": "functions/localfile_destination.py::lf_rt_csv"
+      },
+      {
+        "collection": "rt",
+        "functionpath": "functions/localfile_destination.py::lf_rt_json"
+      },
+      {
+        "collection": "rt",
+        "functionpath": "functions/localfile_destination.py::lf_rt_avro"
+      },
+      {
+        "collection": "rt",
+        "functionpath": "functions/localfile_destination.py::lf_rt_parquet"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/localfile_destination.py::lf_verify"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "rows",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "lf_rows",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "read-back-csv",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "rt",
+            "--name",
+            "lf_rt_csv",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "read-back-json",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "rt",
+            "--name",
+            "lf_rt_json",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "read-back-avro",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "rt",
+            "--name",
+            "lf_rt_avro",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "read-back-parquet",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "rt",
+            "--name",
+            "lf_rt_parquet",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "verify",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--name",
+            "lf_verify",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "verdict",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verdict.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--table",
+            "lf_dest_verdict",
+            "--checks",
+            "4",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "check-files",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/check.py",
+          "params": [
+            "dest",
+            "--domain",
+            "${xp:name(fs)}",
+            "--proj",
+            "${xp:project}",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]

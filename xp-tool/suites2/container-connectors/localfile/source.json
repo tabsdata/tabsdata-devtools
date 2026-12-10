@@ -1,0 +1,272 @@
+[
+  {
+    "_comment": "CONTAINER CONNECTORS -- localfile source: the world seed's parquet files (system fs, model world, size 1) read every way LocalFileSrc selects them: a wildcard (city*), a last-modified cutoff (country_2* after 2000), every file unioned, a cutoff in 2999 that matches nothing (None), and one file with and without its @td.file.path metadata. lf_verify (TablesTrigger(tables=[]), run last) writes lf_src_verdict, a row per check (6); the check step counts the seed files' rows on disk with pyarrow and compares each table's (lib/xpharness/filecheck.py)."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(world_xs)}",
+          "system": "fs",
+          "model": "world",
+          "size": 1
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "src",
+        "type": "local_file_in",
+        "connection_template": "connection-file:connections/local_file_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(world_xs)}"
+        }
+      },
+      {
+        "name": "ops",
+        "type": "transform",
+        "group": "ops"
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "src",
+        "functionpath": "functions/localfile_source.py::lf_glob"
+      },
+      {
+        "collection": "src",
+        "functionpath": "functions/localfile_source.py::lf_since"
+      },
+      {
+        "collection": "src",
+        "functionpath": "functions/localfile_source.py::lf_multi"
+      },
+      {
+        "collection": "src",
+        "functionpath": "functions/localfile_source.py::lf_none"
+      },
+      {
+        "collection": "src",
+        "functionpath": "functions/localfile_source.py::lf_meta_keep"
+      },
+      {
+        "collection": "src",
+        "functionpath": "functions/localfile_source.py::lf_meta_drop"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/localfile_source.py::lf_verify"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "glob",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "lf_glob",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "since",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "lf_since",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "multi",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "lf_multi",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "none",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "lf_none",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "meta_keep",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "lf_meta_keep",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "meta_drop",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "lf_meta_drop",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "verify",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--name",
+            "lf_verify",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "verdict",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verdict.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--table",
+            "lf_src_verdict",
+            "--checks",
+            "6",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "python": {
+          "name": "check-files",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/check.py",
+          "params": [
+            "source",
+            "--domain",
+            "${xp:name(world_xs)}",
+            "--proj",
+            "${xp:project}",
+            "--profile",
+            "${td:profile}"
+          ],
+          "reqs": [
+            "pyarrow==26.0.1"
+          ]
+        }
+      }
+    ]
+  }
+]

@@ -1,0 +1,258 @@
+[
+  {
+    "_comment": "CONTAINER CONNECTORS -- datagen source: the dev DataGenSrc's contract. dg_in publishes two Data slots, a frame each, as given; dg_none returns None, so its table has a version and no data; dg_chunk, Data(df, chunk_size=5) over 20 rows, runs five times: the next 5 rows a run, then an empty frame of the same columns. dg_verify (TablesTrigger(tables=[]), run last) reads them, chunk's last five versions included, and writes dg_verdict, a row per check (5); the verdict step judges it. No external system."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "src",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "ops",
+        "type": "transform",
+        "group": "ops"
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "src",
+        "functionpath": "functions/datagen_source.py::dg_in"
+      },
+      {
+        "collection": "src",
+        "functionpath": "functions/datagen_source.py::dg_none"
+      },
+      {
+        "collection": "src",
+        "functionpath": "functions/datagen_source.py::dg_chunk"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/datagen_source.py::dg_verify"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "in",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "dg_in",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "none",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "dg_none",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "chunk-1",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "dg_chunk",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "chunk-2",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "dg_chunk",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "chunk-3",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "dg_chunk",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "chunk-4",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "dg_chunk",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "chunk-5",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "src",
+            "--name",
+            "dg_chunk",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      },
+      {
+        "tdd": {
+          "name": "verify",
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--name",
+            "dg_verify",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "verdict",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verdict.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "ops",
+            "--table",
+            "dg_verdict",
+            "--checks",
+            "5",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]

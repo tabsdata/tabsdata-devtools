@@ -27,7 +27,7 @@ api/pub-sub/            the decorators' contract
 api/data-quality/       a lane per area (classifiers, ...); _trends/ the volume runs
 api/grok/
 executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, workers
-container-connectors/<connector>/   source.json, destination.json (gen.py); kafka/
+container-connectors/<connector>/   source.json, destination[_<staging>].json; kafka/
 cloud-connectors/<connector>/
 medallion/m1/
 examples/
@@ -75,7 +75,12 @@ step then compares each table's rows and totals with the database's own. Its des
 writes the same rows twice through `append`, `replace` and a subscriber returning None, and its
 check step reads the tables back from the database: twice, once, absent. Both reach the database
 through the domain's descriptor (`lib/xpharness/systems.py`, `conncheck.py`); a setup step drops
-the destination tables first, so a lane holds however often it runs.
+the destination tables first, so a lane holds however often it runs. The same generator writes
+MongoDB's destination (an upsert by id as well, read back with pymongo) and ClickHouse's and
+StarRocks' (a lane per staging store: s3, az, gcs; StarRocks' tables made by the setup step, as it
+creates none on write). `localfile` writes every format and reads each file back through the
+connector, and its check step reads the files on disk (`filecheck.py`); `datagen` holds the dev
+source to its contract: slots, None, chunks.
 
 ## Adding to an area
 

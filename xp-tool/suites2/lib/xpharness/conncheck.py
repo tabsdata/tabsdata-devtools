@@ -10,10 +10,13 @@
 ``source`` compares the lane's source tables with the domain's seed, read from
 the database itself (`xpharness.systems`): the same row count for each, and
 the same total of a numeric column. ``dest-setup`` drops the destination
-tables, so a run starts from nothing however often it runs; ``dest`` reads them
+tables, so a run starts from nothing however often it runs, and with
+``--create`` makes the two a destination writes into when it creates none
+itself (StarRocks); ``dest`` reads them
 back after the lane wrote `ROWS` twice through each mode, and fails unless
 append holds them twice, replace once, and the subscriber that returned None
-made no table at all.
+made no table at all; with ``--upsert`` (MongoDB) also that the upserted
+collection holds them once, each document's ``_id`` its ``code``.
 
 Standard library at import; the database client comes with the step's
 ``reqs`` and is imported by `xpharness.systems`.
@@ -36,9 +39,15 @@ ROWS = (
     ("JPN", "Japan", 125836021),
 )
 ROW_COLUMNS = ("code", "name", "population")
+#: Their SQL types, for a destination that cannot create its table on write.
+ROW_TYPES = ("VARCHAR(255)", "VARCHAR(255)", "BIGINT")
 #: How many times the destination lane runs its publisher.
 RUNS = 2
 APPEND, REPLACE, NONE = "cap_append", "cap_replace", "cap_none"
+#: MongoDB's upsert by id: ``code`` the document's ``_id``.
+UPSERT, UPSERT_ID = "cap_upsert", "code"
+#: A document store's own key, not one of the rows' columns.
+DOC_ID = "_id"
 
 #: A source table, the seed table it reads, and a numeric column to total.
 SOURCES = (
@@ -111,12 +120,22 @@ def check_source(args, db: systems.Db) -> list[str]:
 def check_dest(args, db: systems.Db) -> list[str]:
     problems: list[str] = []
     want_once = Counter(ROWS)
-    for table, times in ((APPEND, RUNS), (REPLACE, 1)):
+    tables = [(APPEND, RUNS), (REPLACE, 1)] + ([(UPSERT, 1)] if args.upsert else [])
+    for table, times in tables:
         try:
             columns, rows = _db_rows(db, table)
         except Exception as e:  # the driver's own: the table is not there
             problems.append(f"{table}: not readable: {type(e).__name__}: {str(e)[:200]}")
             continue
+        if table == UPSERT:
+            ids = [r[columns.index(DOC_ID)] for r in rows]
+            codes = [r[columns.index(UPSERT_ID)] for r in rows]
+            if ids != codes:
+                problems.append(f"{table}: _id {ids}, expected each document's {UPSERT_ID} {codes}")
+        if DOC_ID in columns:
+            keep = [i for i, c in enumerate(columns) if c != DOC_ID]
+            columns = [columns[i] for i in keep]
+            rows = [tuple(r[i] for i in keep) for r in rows]
         if sorted(columns) != sorted(ROW_COLUMNS):
             problems.append(f"{table}: columns {columns}, expected {list(ROW_COLUMNS)}")
             continue
@@ -141,14 +160,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--domain", required=True)
     parser.add_argument("--proj", default="")
     parser.add_argument("--profile", default="")
+    parser.add_argument(
+        "--create",
+        action="store_true",
+        help=f"dest-setup also creates {APPEND} and {REPLACE} (StarRocks)",
+    )
+    parser.add_argument(
+        "--upsert", action="store_true", help=f"also {UPSERT}: upserted by {UPSERT_ID} as _id"
+    )
     args = parser.parse_args(argv)
     args.prof = ["--profile", args.profile] if args.profile else []
     db = systems.open_db(args.system, systems.domain_meta(args.domain))
     try:
         if args.action == "dest-setup":
-            for table in (APPEND, REPLACE, NONE):
+            tables = (APPEND, REPLACE, NONE) + ((UPSERT,) if args.upsert else ())
+            for table in tables:
                 db.drop(table)
-            note(f"dropped {APPEND}, {REPLACE} and {NONE}")
+            note(f"dropped {', '.join(tables)}")
+            if args.create:
+                spec = ", ".join(
+                    f"{db.quote(c)} {t}" for c, t in zip(ROW_COLUMNS, ROW_TYPES, strict=True)
+                )
+                for table in (APPEND, REPLACE):
+                    db.execute(f"CREATE TABLE {db.quote(table)} ({spec})")
+                note(f"created {APPEND} and {REPLACE}: the destination makes none on write")
             return 0
         problems = check_source(args, db) if args.action == "source" else check_dest(args, db)
     finally:

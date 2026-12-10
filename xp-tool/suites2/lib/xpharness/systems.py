@@ -8,7 +8,7 @@ tabsdata, which is what is under test. The connection is the domain's own,
 from ``tdd domain info --format json``: the ``ok`` event carries the
 descriptor. A SQL system is reached through SQLAlchemy over the descriptor's
 credential-bearing URI, with the driver the step's ``reqs`` provide; a
-warehouse through its own client, and AWS Glue through the pyiceberg catalog
+warehouse or MongoDB through its own client, and AWS Glue through the pyiceberg catalog
 the descriptor defines. Redshift is read as the system's administrator, whose
 credentials the descriptor carries: on a serverless workgroup the tables belong
 to the database user the access key maps to (``IAM:<name>``), which the
@@ -258,6 +258,38 @@ class RedshiftDb(Db):
         self.conn.close()
 
 
+class MongoDb(Db):
+    """A MongoDB domain: its database, as the domain's own user (created in it,
+    so it authenticates there). A collection reads as the union of its
+    documents' fields, ``_id`` included; a missing one raises LookupError."""
+
+    def __init__(self, meta: dict[str, str]):
+        from pymongo import MongoClient
+
+        self.client = MongoClient(
+            host=meta["HOST"],
+            port=int(meta["PORT"]),
+            username=meta["USER"],
+            password=meta["PASSWORD"],
+            authSource=meta["DB"],
+        )
+        self.db = self.client[meta["DB"]]
+
+    def read(self, table):
+        if table not in self.db.list_collection_names():
+            raise LookupError(f"no collection {table}")
+        docs = list(self.db[table].find())
+        columns = sorted({key for doc in docs for key in doc})
+        return columns, [tuple(doc.get(c) for c in columns) for doc in docs]
+
+    def drop(self, table):
+        self.db.drop_collection(table)
+
+    def close(self):
+        self.client.close()
+
+
+#: The systems a SQLAlchemy URI does not reach, and their client.
 WAREHOUSES = {
     "bigquery": BigQueryDb,
     "snowflake": SnowflakeDb,
@@ -265,6 +297,7 @@ WAREHOUSES = {
     "awsglue": GlueDb,
     "redshiftprovisioned": RedshiftDb,
     "redshiftserverless": RedshiftDb,
+    "mongodb": MongoDb,
 }
 
 

@@ -1,8 +1,10 @@
 #
 # Copyright 2026 Tabsdata Inc.
 #
-"""Write, or check, the SQL connectors' lanes: ``<connector>/source.json`` and
-``<connector>/destination.json``, their functions and their check step.
+"""Write, or check, the database connectors' lanes, their functions and their
+check step: a SQL connector's ``source.json`` and ``destination.json``
+(`CONNECTORS`), a bulk one's ``destination_<staging>.json`` per staging store
+(`BULK`, `STAGINGS`), a document store's ``destination.json`` (`DOC_STORES`).
 
     python xp-tool/suites2/container-connectors/gen.py write
     python xp-tool/suites2/container-connectors/gen.py check
@@ -19,9 +21,11 @@ last by hand, writes ``source_verdict``; the verdict step judges it, and a
 check step compares each table's rows with the database's.
 
 DEST. Three rows published twice; a subscriber each to ``cap_append``
-(append), ``cap_replace`` (replace) and ``cap_none`` (returns None). A setup
-step drops them first; the check step reads them back from the database
-(`xpharness.conncheck`): the rows twice, once, and no table.
+(append), ``cap_replace`` (replace) and ``cap_none`` (returns None), and for a
+document store ``cap_upsert`` (upserted by ``code``). A setup step drops them
+first, and creates the two a destination cannot create on write (StarRocks);
+the check step reads them back from the database (`xpharness.conncheck`): the
+rows twice, once, no table, and once more with ``_id`` the ``code``.
 """
 
 from __future__ import annotations
@@ -47,6 +51,22 @@ CONNECTORS = {
     "db2": ("db2", "Db2Src", "Db2Dest", "db2", "db2_sql",
             "FETCH FIRST 10 ROWS ONLY", ["ibm_db==3.3.0", "ibm_db_sa==0.4.4"]),
 }  # fmt: skip
+
+#: The destination-only connectors: module, class, system, collection kind,
+#: the check step's driver. A document store upserts by id as well.
+DOC_STORES = {
+    "mongodb": ("mongodb", "MongoDBDest", "mongodb", "mongodb", ["pymongo==4.19.0"]),
+}
+
+#: The bulk destinations, writing through a staging store: module, class,
+#: system, the check step's driver, and whether the table must exist first
+#: (StarRocks creates none on write, so the setup step creates them).
+BULK = {
+    "clickhouse": ("clickhouse", "ClickHouseDest", "clickhouse", ["clickhouse-connect==1.11.0"], False),
+    "starrocks": ("starrocks", "StarRocksDest", "starrocks", ["pymysql==1.2.3"], True),
+}
+#: A bulk lane per staging store: its connection's suffix and its system.
+STAGINGS = {"s3": "s3", "az": "azureblob", "gcs": "gcs"}
 
 #: The connectors whose read of no rows publishes no table, and why.
 UNTYPED_EMPTY = {
@@ -91,7 +111,9 @@ def _trigger(name: str, coll: str, fn: str) -> dict:
     }  # fmt: skip
 
 
-def _check(name: str, action: str, system: str, domain: str, reqs: list[str]) -> dict:
+def _check(
+    name: str, action: str, system: str, domain: str, reqs: list[str], *extra: str
+) -> dict:
     return {
         "python": {
             "name": name,
@@ -99,9 +121,9 @@ def _check(name: str, action: str, system: str, domain: str, reqs: list[str]) ->
             "script": "scripts/check.py",
             "params": [
                 action, "--system", system, "--domain", domain,
-                "--proj", "${xp:project}", "--profile", "${td:profile}",
+                "--proj", "${xp:project}", "--profile", "${td:profile}", *extra,
             ],
-            "reqs": [SQLALCHEMY, *reqs],
+            "reqs": reqs,
         }
     }  # fmt: skip
 
@@ -209,11 +231,57 @@ def {c}_verify(
     )
 
 
+def _dest(c: str) -> tuple[str, str, str, str, list[str], bool]:
+    """A destination's module, class, system, kind, check-step reqs, and
+    whether it upserts by id (a document store)."""
+    if c in DOC_STORES:
+        mod, dest, system, kind, reqs = DOC_STORES[c]
+        return mod, dest, system, kind, reqs, True
+    if c in BULK:
+        mod, dest, system, reqs, _create = BULK[c]
+        return mod, dest, system, f"{c}_bulk", [SQLALCHEMY, *reqs], False
+    mod, _src, dest, system, kind, _limit, reqs = CONNECTORS[c]
+    return mod, dest, system, kind, [SQLALCHEMY, *reqs], False
+
+
+def _subscriber(c: str, dest: str, mode: str, table: str, doc: bool, ret: str) -> str:
+    if doc:
+        id_field = "K.UPSERT_ID" if mode == "upsert" else "None"
+        exists = "append" if mode in ("upsert", "none") else mode
+        args = (
+            f"collections_with_ids=[({table}, {id_field})],\n"
+            f'        if_collection_exists="{exists}",\n'
+            f"        update_existing={mode == 'upsert'},\n    "
+        )
+        destination = f"{dest}(\n        {args})"
+    else:
+        exists = "append" if mode == "none" else mode
+        destination = f'{dest}(tables=[{table}], if_table_exists="{exists}")'
+    return f"""
+
+@subscriber(
+    destination={destination},
+    input_tables=["src/rows"],
+)
+def {c}_out_{mode}(rows: TableFrameSpec) -> TableFrameSpec:
+    return {ret}
+"""
+
+
+def _modes(doc: bool) -> list[tuple[str, str, str]]:
+    """Each subscriber's mode, table and return."""
+    modes = [("append", "K.APPEND", "rows"), ("replace", "K.REPLACE", "rows")]
+    if doc:
+        modes.append(("upsert", "K.UPSERT", "rows"))
+    return modes + [("none", "K.NONE", "None")]
+
+
 def dest_functions(c: str) -> str:
-    mod, _src, dest, _system, _kind, _limit, _reqs = CONNECTORS[c]
+    mod, dest, _system, _kind, _reqs, doc = _dest(c)
+    upsert = ", upserted by code" if doc else ""
     return (
         HEADER
-        + f'''"""{c}: three rows written twice through {dest}'s modes (xpharness.conncheck).
+        + f'''"""{c}: three rows written twice through {dest}'s modes{upsert} (xpharness.conncheck).
 
 Generated by container-connectors/gen.py: do not edit."""
 
@@ -233,31 +301,8 @@ _ROWS = pl.DataFrame(
 @publisher(source=DataGenSrc(data=[Data(_ROWS)]), output_tables=["rows"])
 def {c}_rows(rows: TableFrameSpec) -> TableFrameSpec:
     return rows
-
-
-@subscriber(
-    destination={dest}(tables=[K.APPEND], if_table_exists="append"),
-    input_tables=["src/rows"],
-)
-def {c}_out_append(rows: TableFrameSpec) -> TableFrameSpec:
-    return rows
-
-
-@subscriber(
-    destination={dest}(tables=[K.REPLACE], if_table_exists="replace"),
-    input_tables=["src/rows"],
-)
-def {c}_out_replace(rows: TableFrameSpec) -> TableFrameSpec:
-    return rows
-
-
-@subscriber(
-    destination={dest}(tables=[K.NONE], if_table_exists="append"),
-    input_tables=["src/rows"],
-)
-def {c}_out_none(rows: TableFrameSpec) -> TableFrameSpec:
-    return None
 '''
+        + "".join(_subscriber(c, dest, m, t, doc, r) for m, t, r in _modes(doc))
     )
 
 
@@ -319,15 +364,19 @@ def source_suite(c: str) -> list:
                         ],
                     }
                 },
-                _check("check-source", "source", system, world, reqs),
+                _check("check-source", "source", system, world, [SQLALCHEMY, *reqs]),
             ]
         },
     ]  # fmt: skip
 
 
-def dest_suite(c: str) -> list:
-    _mod, _src, dest, system, kind, _limit, reqs = CONNECTORS[c]
+def dest_suite(c: str, staging: str | None = None) -> list:
+    _mod, dest, system, kind, reqs, doc = _dest(c)
+    create = c in BULK and BULK[c][4]
+    extra = ["--upsert"] if doc else ["--create"] if create else []
     dev, out = "${xp:name(dev)}", "${xp:name(%s)}" % c
+    stage = staging and ("${xp:name(%s)}" % STAGINGS[staging])
+    ctype = f"{kind}_out" + (f"_{staging}" if staging else "")
     fn = f"functions/{c}_destination.py"
     return [
         {
@@ -335,16 +384,33 @@ def dest_suite(c: str) -> list:
             f"written by {dest} to cap_append (append), cap_replace (replace) and cap_none (its "
             "subscriber returns None). A setup step drops the three tables; the check step reads "
             f"them back from the {system} database (lib/xpharness/conncheck.py): cap_append the "
-            "rows twice, cap_replace once, cap_none not there. Generated by "
-            "container-connectors/gen.py.",
+            "rows twice, cap_replace once, cap_none not there"
+            + (
+                "; cap_upsert (upserted with code as _id) once, each document's _id its code"
+                if doc
+                else ""
+            )
+            + (
+                f". It writes through {STAGINGS[staging]} staging (domain D1)"
+                if staging
+                else ""
+            )
+            + (
+                "; the setup step creates cap_append and cap_replace, which "
+                f"{dest} cannot create on write"
+                if create
+                else ""
+            )
+            + ". Generated by container-connectors/gen.py.",
         },
         {"local_pkg": "lib"},
         {
             "domain-manifest": {
                 "domains": [{"name": dev, "system": "dev"}, {"name": out, "system": system}]
+                + ([{"name": stage, "system": STAGINGS[staging]}] if staging else [])
             }
         },
-        {"actions": [_check("setup", "dest-setup", system, out, reqs)]},
+        {"actions": [_check("setup", "dest-setup", system, out, reqs, *extra)]},
         {
             "collections": [
                 {
@@ -356,10 +422,10 @@ def dest_suite(c: str) -> list:
                 },
                 {
                     "name": "out",
-                    "type": f"{kind}_out",
-                    "connection_template": f"connection-file:connections/{kind}_out.yaml",
+                    "type": ctype,
+                    "connection_template": f"connection-file:connections/{ctype}.yaml",
                     "group": "destinations",
-                    "domains": {"D0": out},
+                    "domains": {"D0": out, **({"D1": stage} if staging else {})},
                 },
             ]
         },
@@ -368,13 +434,13 @@ def dest_suite(c: str) -> list:
                 {"collection": "src", "functionpath": f"{fn}::{c}_rows"},
                 *[
                     {"collection": "out", "functionpath": f"{fn}::{c}_out_{m}"}
-                    for m in ("append", "replace", "none")
+                    for m, _t, _r in _modes(doc)
                 ],
             ]
         },
         {"actions": [_trigger(f"rows-{i}", "src", f"{c}_rows") for i in (1, 2)]},
         {"monitor": {"time_out": "30m"}},
-        {"actions": [_check("check-dest", "dest", system, out, reqs)]},
+        {"actions": [_check("check-dest", "dest", system, out, reqs, *extra)]},
     ]
 
 
@@ -388,6 +454,19 @@ def files() -> dict[Path, str]:
         out[d / "destination.json"] = json.dumps(dest_suite(c), indent=2) + "\n"
         out[d / "scripts" / "check.py"] = CHECK_STEP
         out[d / "scripts" / "verdict.py"] = VERDICT_STEP
+    for c in BULK:
+        d = HERE / c
+        out[d / "functions" / f"{c}_destination.py"] = dest_functions(c)
+        for staging in STAGINGS:
+            out[d / f"destination_{staging}.json"] = (
+                json.dumps(dest_suite(c, staging), indent=2) + "\n"
+            )
+        out[d / "scripts" / "check.py"] = CHECK_STEP
+    for c in DOC_STORES:
+        d = HERE / c
+        out[d / "functions" / f"{c}_destination.py"] = dest_functions(c)
+        out[d / "destination.json"] = json.dumps(dest_suite(c), indent=2) + "\n"
+        out[d / "scripts" / "check.py"] = CHECK_STEP
     return out
 
 
