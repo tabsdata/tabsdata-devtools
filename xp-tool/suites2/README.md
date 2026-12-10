@@ -10,7 +10,7 @@ selected with `--suites-dir`:
 ```bash
 tdd xp one-shot --suites-dir xp-tool/suites2 --suite test            # the smoke lane
 tdd xp one-shot --suites-dir xp-tool/suites2 --suite api/tableframe  # every lane beneath
-tdd xp one-shot --suites-dir xp-tool/suites2 --suite @incrementals   # a suite group
+tdd xp one-shot --suites-dir xp-tool/suites2 --suite cross-cutting-connectors/cdc  # a concern
 ```
 
 Every lane registers its functions with the shared `lib/` as their `local_pkg`, which a function
@@ -29,14 +29,18 @@ api/grok/
 executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, workers
 container-connectors/<connector>/   source.json, destination[_<staging>].json; kafka/
 cloud-connectors/       a lane per connector, <connector>.json (shared functions/)
+cross-cutting-connectors/{incrementals,schema-evolution,cdc}/   a concern across connectors
 medallion/m1/
 examples/
 ```
 
 A dir runs every lane beneath it; a `_` dir only when named (a manual lane: a divergence
-catalog, a volume run). A connector's incremental, format, schema-evolution and CDC lanes live in
-its own dir and declare their concern, `{"suite_groups": ["incrementals"]}`, so `@incrementals`
-runs them across connectors.
+catalog, a volume run). A concern that spans connectors -- incremental reads,
+schema evolution, CDC -- is a dir of `cross-cutting-connectors/`, a lane per connector and mode,
+written by its `gen_suites.py`; formats have no dir of their own: the object-store and localfile
+lanes write and read back every format. A lane this deep names its project (`{"project":
+"cdc_<lane>"}`), as the default, the run's name and the suite's path, can pass the server's 94
+characters.
 
 ## How a lane checks what it ran
 
