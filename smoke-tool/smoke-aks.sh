@@ -106,11 +106,12 @@ options:
                       (default: none -- whatever uv is already configured with)
   --xp-suites LIST    comma-separated xp suite selectors, one stage each;
                       ALL for every suite dir
-                      (default: test,tableframe_api,dataquality,grok/s3_examples,
-                      grok/s3_world_csv,cloud-connectors/az -- az is the object-store
-                      suite of this cloud; container-connectors and the fs-backed
-                      grok suites stay out: docker systems and local paths are
-                      unreachable from function pods running in AKS)
+                      (default: @smoke_aks -- the suite group of test/smoke,
+                      api/tableframe, api/data-quality, examples/grok/s3_examples,
+                      examples/grok/s3_world_csv and cloud-connectors/az, the
+                      object-store suite of this cloud; container-connectors and
+                      the fs-backed grok suites stay out: docker systems and local
+                      paths are unreachable from function pods running in AKS)
   --storage-domain SYSTEM
                       the system the instance's storage comes from (default:
                       azureblob). The config filling knows this cloud's option
@@ -194,7 +195,10 @@ UV_INDEX_URI=""
 # `xp list-systems --suite cloud-connectors` exits 1 for the three -- the
 # systems stage would fail before anything is built. az is the
 # object-store suite of this cloud, which is what an AKS run is here to prove.
-SUITES="test,tableframe_api,dataquality,grok/s3_examples,grok/s3_world_csv,cloud-connectors/az"
+# The xp suite group smoke_aks: the lanes that declare it (`tdd xp list-suites`
+# lists them), one stage. A 2.4 or older tabsdata is smoked from the dt branch of
+# its release, whose suites it can register.
+SUITES="@smoke_aks"
 FORCE=""                 # 1 with --force; empty otherwise
 KEEP=""                  # 1 with --keep; empty otherwise (so ${KEEP:+--keep} works)
 PY_CACHE_CLEAN=""        # 1 with --py-cache-clean; empty otherwise
@@ -351,7 +355,7 @@ for stage in clean-previous create-venv install; do STAGE_NAMES[${#STAGE_NAMES[@
 [ "$TD_VERSION" = "2.0.2" ] && STAGE_NAMES[${#STAGE_NAMES[@]}]="cdc-driver"
 for stage in domains namespace worker-logs-setup init configure create start-1 pods-1 forward-1 login-1; do STAGE_NAMES[${#STAGE_NAMES[@]}]="$stage"; done
 for stage in stop-1 venv-update start-2 pods-2 forward-2 login-2; do STAGE_NAMES[${#STAGE_NAMES[@]}]="$stage"; done
-for suite in "${SUITE_LIST[@]}"; do STAGE_NAMES[${#STAGE_NAMES[@]}]="xp-$(printf '%s' "$suite" | tr '/' '_')"; done
+for suite in "${SUITE_LIST[@]}"; do STAGE_NAMES[${#STAGE_NAMES[@]}]="xp-$(printf '%s' "$suite" | tr '/@' '__')"; done
 STAGE_NAMES[${#STAGE_NAMES[@]}]="worker-logs"
 STAGE_NAMES[${#STAGE_NAMES[@]}]="cleanup"
 
@@ -572,7 +576,7 @@ common_screen "  --provider          $PROVIDER   -> tdkserver init --provider $P
 common_screen "  --db-domain         $DB_SYSTEM   -> domain $DB_DOMAIN"
 common_screen "  storage             azureblob   -> domain $STORAGE_DOMAIN (a prefix of the azureblob system's container)"
 common_screen "  --uv-index          $(common_display "${UV_INDEX_URI:-(none)}")"
-common_screen "  --xp-suites            $SUITES   -> xp projects ${BASE}__xp_<ts>_<suite>"
+common_screen "  --xp-suites            $SUITES   -> xp suite runs ${BASE}__xp_<ts>_<suite>, projects ${BASE}_<lane>_<n>"
 common_screen "  --storage-domain    $STORAGE_SYSTEM   -> domain $STORAGE_DOMAIN"
 common_screen "  --llm-domain        ${LLM_SYSTEM:-(none)}${LLM_SYSTEM:+   -> domain $LLM_DOMAIN}"
 common_screen "  --expect-pods       $EXPECT_PODS"
@@ -821,14 +825,14 @@ common_stage login-2 "tdk login as admin on $SERVER (profile $PROFILE)"
 common_run_retry 30 5 tdd tdk login --profile "$PROFILE" --server "$SERVER" --user admin --password tabsdata
 
 for suite in "${SUITE_LIST[@]}"; do
-    project="${BASE}__xp_$(date -u +%Y%m%dT%H%M%S)_$(printf '%s' "$suite" | tr -c 'A-Za-z0-9\n' '_')"
-    XP_PROJECTS="$XP_PROJECTS $project"
-    common_stage --continue "xp-$(printf '%s' "$suite" | tr '/' '_')" "xp one-shot $suite as $project (continue on error)"
+    run="${BASE}__xp_$(date -u +%Y%m%dT%H%M%S)_$(printf '%s' "$suite" | tr -c 'A-Za-z0-9\n' '_')"
+    XP_PROJECTS="$XP_PROJECTS $run"
+    common_stage --continue "xp-$(printf '%s' "$suite" | tr '/@' '__')" "xp one-shot $suite as $run (continue on error)"
     # the forward is one stream through the cluster's tunnel and can drop between
     # suites; a suite started over a dead one fails lane by lane as "not logged in"
     common_kubeportforward_ensure || continue
     # shellcheck disable=SC2086
-    common_run tdd xp one-shot --suite "$suite" --suite-run "$project" --project "$project" --profile "$PROFILE" ${KEEP:+--keep}
+    common_run tdd xp one-shot --suite "$suite" --suite-run "$run" --name "$BASE" --profile "$PROFILE" ${KEEP:+--keep}
 done
 
 common_stage --continue worker-logs "run test/smoke as $LOGS_PROJECT, read its workers' live logs, then their copies from Log Analytics once their pods are gone, line for line (continue on error)"

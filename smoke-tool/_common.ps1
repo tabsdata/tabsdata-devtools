@@ -655,21 +655,6 @@ function common_resolve_uv_index {
     $url
 }
 
-# common_cloud_connectors TD_VERSION -- the cloud-connectors selectors a script's
-# DEFAULT suites take for that tabsdata: the dir, or before 2.5.0, which has no
-# Redshift connector, the suites it held before the Redshift ones, and before
-# 2.4.0, which has no AWS Glue connector, those before awsglue (see _common.sh).
-function common_cloud_connectors {
-    param([string]$Version)
-    if ($Version -match '^(1\.|2\.0\.|2\.1\.|2\.2\.|2\.3\.)') {
-        return 'cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake'
-    }
-    if ($Version -match '^2\.4\.') {
-        return 'cloud-connectors/awsglue,cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake'
-    }
-    'cloud-connectors'
-}
-
 # common_venv_requirements TD_VERSION -- what the venv-update stage adds to the
 # instance's fn and ag venvs, one requirement each: the DB drivers before 2.5.0,
 # which ships its own; from 2.5.0 a dummy package, only to exercise `tdkserver
@@ -743,7 +728,7 @@ function common_tabsdata_setup_info {
     foreach ($x in @($script:XP_PROJECTS)) {
         if (-not $x) { continue }
         $any = $true
-        & $Out "xp         $x -- tdd xp destroy-project --project $x --force; tdd xp destroy-domains --suite-run $x --force; tdd xp destroy-instance --suite-run $x"
+        & $Out "xp         $x -- tdd xp destroy-project --suite-run $x --force; tdd xp destroy-domains --suite-run $x --force; tdd xp destroy-instance --suite-run $x"
     }
     if (-not $any) { & $Out 'nothing    this run had built no instance, venv or domain yet' }
     if ($script:NAMES_PREFIX) {

@@ -5,6 +5,8 @@
 `lib/xpharness/gen.py write` turns this into the lanes' wiring and suites."""
 
 TITLE = "API -- TableFrame"
+# The smoke scripts' groups this dir's lanes are in (smoke-<x>.sh runs @smoke_<x>).
+SUITE_GROUPS = ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km"]
 
 AREAS = {
     "shape": (

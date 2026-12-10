@@ -786,7 +786,7 @@ the project for its role's name.
 **A suite group selects one concern across the tree**, where a dir selects one place in it. A
 suite declares its groups in an entry beside its stages, as `project` and `seq` are declared:
 `{"suite_groups": ["incrementals", "formats"]}`, each name a lower-case letter, then lower-case
-letters, digits or dashes. `--suite @incrementals` runs every lane in the tree that declares it,
+letters, digits, underscores or dashes. `--suite @incrementals` runs every lane in the tree that declares it,
 `--suite cloud-connectors@formats` those under one dir; a `_` dir's lanes are passed by, as a
 dir's fan-out passes them. A selection is a group run like a dir's: its path is `<dir>/@<group>`,
 a path that names it, so its label is `cloud-connectors@formats`, its project token

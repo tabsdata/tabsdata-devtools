@@ -47,6 +47,11 @@ lanes write and read back every format.
 A lane's project is `xp_<user>_<build>_<YYYYMMDD>T<hhmm>_<leaf>_<n>` (`<name>_<leaf>_<n>` with
 `--name`), the leaf its file's name; its description is its path here and the launch time.
 
+A suite group selects lanes across the tree (`--suite @<group>`, `tdd xp list-suites` lists
+them). The smoke scripts' are `@smoke_km`, `@smoke_eks`, `@smoke_gke` and `@smoke_aks`: each
+smoke-<x>.sh runs its own by default, so a lane joins a smoke run by declaring it
+(`{"suite_groups": [...]}`, after `local_pkg`; a generated lane through its generator).
+
 `examples/demo/_live/local` is a demo of a project that keeps changing, all on local systems:
 MySQL read by a cron publisher, a Postgres CDC stream, a Kafka stream whose messages change shape
 (and its dead letters), local files in csv, parquet, avro and log lines read incrementally, a

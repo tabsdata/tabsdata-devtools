@@ -7,6 +7,8 @@ and the op builder). `lib/xpharness/gen.py write` turns this into the lane's
 wiring and suite."""
 
 TITLE = "API -- grok"
+# The smoke scripts' groups this dir's lanes are in (smoke-<x>.sh runs @smoke_<x>).
+SUITE_GROUPS = ["smoke_km"]
 
 # The file domain the cases read their lines from: it stages each world entity
 # as csv/<entity>_<stamp>.csv.

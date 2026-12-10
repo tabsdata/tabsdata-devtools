@@ -290,10 +290,20 @@ def as_stages(doc: dict) -> list:
     return stages
 
 
+#: Each lane's suite groups: the smoke scripts' (smoke-<x>.sh runs @smoke_<x>).
+SUITE_GROUPS = {
+    "examples": ["smoke_km"],
+    "s3_examples": ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km"],
+    "s3_world_csv": ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km"],
+}
+
+
 def write(path: Path, obj: dict) -> None:
     doc = as_stages(obj)
-    # The suites' shared harness on the path, right after the comment.
-    doc = doc[:1] + [{"local_pkg": "lib"}] + doc[1:]
+    # The suites' shared harness on the path, right after the comment, then
+    # the lane's groups.
+    groups = SUITE_GROUPS.get(path.stem)
+    doc = doc[:1] + [{"local_pkg": "lib"}] + ([{"suite_groups": groups}] if groups else []) + doc[1:]
     path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {path.relative_to(SUITE)}  ({len(obj['functions'])} fns, "
           f"{len(obj['triggers'])} triggers)")

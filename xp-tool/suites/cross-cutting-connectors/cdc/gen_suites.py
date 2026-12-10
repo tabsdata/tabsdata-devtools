@@ -705,10 +705,14 @@ def suites(src: Source) -> dict[str, list]:
     return out
 
 
+#: The suite groups every lane written here declares: smoke-km.sh runs @smoke_km.
+SUITE_GROUPS = ["smoke_km"]
+
+
 def with_local_pkg(doc: list) -> list:
     """The suite with the suites' shared harness on its path (lib/xpharness),
-    right after its comment, as every suite has it."""
-    return doc[:1] + [{"local_pkg": "lib"}] + doc[1:]
+    right after its comment, as every suite has it, and then its groups."""
+    return doc[:1] + [{"local_pkg": "lib"}, {"suite_groups": SUITE_GROUPS}] + doc[1:]
 
 
 def main() -> None:

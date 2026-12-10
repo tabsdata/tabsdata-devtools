@@ -41,8 +41,6 @@
 #                                         replace a `${{kind:name}}` placeholder in config files
 #   common_fill_pem FILE... -- PLACEHOLDER VALUE
 #                                         the same for a multi-line PEM: a YAML block scalar
-#   common_cloud_connectors TD_VERSION   the cloud-connectors selectors of a default suite list: the
-#                                         dir, or its suites by name before the AWS Glue connector
 #   common_venv_requirements TD_VERSION  what the venv-update stage adds to the fn/ag venvs, one
 #                                         requirement a line
 #   common_xp_expand_all                 --xp-suites ALL -> every suite dir, in SUITE_LIST and
@@ -774,22 +772,6 @@ common_fill_pem() {
     _TDD_SMOKE_VALUE="$2" common_run tdd _smoke fill-pem --placeholder "$1" "${files[@]}"
 }
 
-# common_cloud_connectors TD_VERSION -- print the cloud-connectors selectors a
-# script's DEFAULT suites take for that tabsdata. The dir holds suites of
-# connectors newer than some tabsdata: AWS Glue came with 2.4.0 and Redshift with
-# 2.5.0, and a tabsdata without the connector cannot register a suite's
-# functions. So an older one gets the suites the dir held before the next
-# connector, by name -- each a closed list, a suite added since being for a newer
-# tabsdata too. One stage each then, where the dir is one. A --xp-suites the user
-# gives is run as given.
-common_cloud_connectors() {
-    case "$1" in
-        1.* | 2.0.* | 2.1.* | 2.2.* | 2.3.*) printf '%s' "cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake" ;;
-        2.4.*) printf '%s' "cloud-connectors/awsglue,cloud-connectors/az,cloud-connectors/bigquery,cloud-connectors/databricks,cloud-connectors/gcs,cloud-connectors/s3,cloud-connectors/snowflake" ;;
-        *) printf '%s' "cloud-connectors" ;;
-    esac
-}
-
 # common_venv_requirements TD_VERSION -- print what the venv-update stage adds to
 # the instance's fn and ag venvs, one requirement a line. Before 2.5.0 tabsdata
 # had no DB driver of its own and the suites need postgres' and oracle's. From
@@ -911,7 +893,7 @@ common_tabsdata_setup_info() {
     done
     for x in ${XP_PROJECTS:-}; do
         any=1
-        "$out" "xp         $x -- tdd xp destroy-project --project $x --force; tdd xp destroy-domains --suite-run $x --force; tdd xp destroy-instance --suite-run $x"
+        "$out" "xp         $x -- tdd xp destroy-project --suite-run $x --force; tdd xp destroy-domains --suite-run $x --force; tdd xp destroy-instance --suite-run $x"
     done
     [ "$any" = 1 ] || "$out" "nothing    this run had built no instance, venv or domain yet"
     [ -z "${NAMES_PREFIX:-}" ] || "$out" "all names  start with $NAMES_PREFIX: tdd domain list, tdd xp list-instances, ls ~/.tabsdata/instances"

@@ -98,7 +98,7 @@ def lane_key(directory: pathlib.Path, definition: pathlib.Path) -> str:
 #: entry beside its stages. A group selects one concern across the tree --
 #: ``@incrementals`` -- where a dir selects one place in it.
 SUITE_GROUPS = "suite_groups"
-_GROUP_RE = re.compile(r"[a-z][a-z0-9-]{0,39}")
+_GROUP_RE = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 
 
 def groups_of(doc, definition: pathlib.Path) -> list[str]:
@@ -118,7 +118,7 @@ def groups_of(doc, definition: pathlib.Path) -> list[str]:
             state.die(
                 f"suite {definition}: stage {i}: suite_groups takes a name or a list "
                 "of names, each a lower-case letter, then up to 39 lower-case letters, "
-                'digits or dashes (e.g. {"suite_groups": ["incrementals"]})'
+                'digits, underscores or dashes (e.g. {"suite_groups": ["incrementals"]})'
             )
         groups += [n for n in names if n not in groups]
     return groups
@@ -148,7 +148,7 @@ def _group_lanes(
     if not _GROUP_RE.fullmatch(group):
         state.die(
             f"suite selector {spec!r}: {group!r} is no suite group name (a lower-case "
-            "letter, then lower-case letters, digits or dashes)"
+            "letter, then lower-case letters, digits, underscores or dashes)"
         )
     directory = root / where.strip("/") if where.strip("/") else root
     if not directory.is_dir():

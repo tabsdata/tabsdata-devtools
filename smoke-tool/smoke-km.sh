@@ -70,10 +70,10 @@ options:
                       <type>/<name> for one definition, <type> for every
                       definition in that dir, ALL for every suite dir --
                       see `tdd xp list-suites`
-                      (default: test,tableframe_api,dataquality,grok,
-                      container-connectors,cdc,kafka,cloud-connectors; before
-                      tabsdata 2.4.0, which has no AWS Glue connector, the
-                      cloud-connectors suites but awsglue, one stage each)
+                      (default: @smoke_km -- the suite group of test/smoke,
+                      api/tableframe, api/data-quality, api/grok, examples/grok,
+                      container-connectors, cross-cutting-connectors/cdc,
+                      executions/exec-plans/cron and cloud-connectors)
   --llm-domain SYSTEM
                       create a domain on that system (sm_NAME__<system>; the system
                       must be in the tdd store), read its API key and hand it to
@@ -128,10 +128,10 @@ PORT="10000"             # --port: the instance's base port. One per script
                          # (km 10000, eks 11000, aks 12000, gke 13000): the ports a run holds on
                          # this machine are the one thing two runs can collide on.
 UV_INDEX_URI=""
-# cloud-connectors follows --td-version (common_cloud_connectors): the dir from
-# 2.4.0, its suites before awsglue for an older one. @default until that is known.
-SUITES="@default"
-SUITES_HEAD="test,tableframe_api,dataquality,grok,container-connectors,cdc,kafka"
+# The xp suite group smoke_km: the lanes that declare it (`tdd xp list-suites`
+# lists them), one stage. A 2.4 or older tabsdata is smoked from the dt branch of
+# its release, whose suites it can register.
+SUITES="@smoke_km"
 FORCE=""                 # 1 with --force; empty otherwise
 KEEP=""                  # 1 with --keep; empty otherwise (so ${KEEP:+--keep} works)
 PY_CACHE_CLEAN=""        # 1 with --py-cache-clean; empty otherwise
@@ -202,7 +202,6 @@ if [ -n "$STORAGE_SYSTEM" ]; then
         1.* | 2.0.* | 2.1.* | 2.2.*) echo "smoke-km: --td-storage $TD_STORAGE needs tabsdata 2.3.0 or newer; $TD_VERSION keeps its storage in the instance (--td-storage fs)" >&2; exit 1 ;;
     esac
 fi
-[ "$SUITES" != "@default" ] || SUITES="$SUITES_HEAD,$(common_cloud_connectors "$TD_VERSION")"
 BASE="sm_$NAME"
 PROFILE="${PROFILE:-$BASE}"   # the tdk connection is this run's own, like every name it makes
 NAMES_PREFIX="$BASE"     # what the failure summary tells the reader to look for
@@ -238,7 +237,7 @@ for stage in clean-previous create-venv install; do STAGE_NAMES[${#STAGE_NAMES[@
 [ -n "$STORAGE_SYSTEM" ] && STAGE_NAMES[${#STAGE_NAMES[@]}]="storage-domain"
 [ -n "$LLM_SYSTEM" ] && STAGE_NAMES[${#STAGE_NAMES[@]}]="llm-domain"
 for stage in quickstart pods-1 login-1 stop-1 venv-update start pods-2 login-2; do STAGE_NAMES[${#STAGE_NAMES[@]}]="$stage"; done
-for suite in "${SUITE_LIST[@]}"; do STAGE_NAMES[${#STAGE_NAMES[@]}]="xp-$(printf '%s' "$suite" | tr '/' '_')"; done
+for suite in "${SUITE_LIST[@]}"; do STAGE_NAMES[${#STAGE_NAMES[@]}]="xp-$(printf '%s' "$suite" | tr '/@' '__')"; done
 STAGE_NAMES[${#STAGE_NAMES[@]}]="worker-logs"
 STAGE_NAMES[${#STAGE_NAMES[@]}]="cleanup"
 
@@ -272,7 +271,7 @@ common_screen "  --td-extras   ${TD_EXTRAS:-none}   -> installs $TABSDATA_SPEC"
 common_screen "  --td-storage        $TD_STORAGE   -> $([ -n "$STORAGE_SYSTEM" ] && echo "domain $STORAGE_DOMAIN on $STORAGE_SYSTEM, the storage mounts under its URI" || echo "tabsdata's own, a folder of the instance")"
 common_screen "  --port              $PORT   -> server $SERVER"
 common_screen "  --uv-index          $(common_display "${UV_INDEX_URI:-(none)}")"
-common_screen "  --xp-suites            $SUITES   -> xp projects ${BASE}__xp_<ts>_<suite>"
+common_screen "  --xp-suites            $SUITES   -> xp suite runs ${BASE}__xp_<ts>_<suite>, projects ${BASE}_<lane>_<n>"
 common_screen "  worker logs         test/smoke as $LOGS_PROJECT, read back from the pod runner once its pods are gone"
 common_screen "  --llm-domain        ${LLM_SYSTEM:-(none)}${LLM_SYSTEM:+   -> domain $LLM_DOMAIN}"
 common_screen "  --expect-pods       $EXPECT_PODS"
@@ -513,13 +512,14 @@ common_stage login-2 "tdk login as admin on $SERVER (profile $PROFILE)"
 common_run_retry 30 5 tdd tdk login --profile "$PROFILE" --server "$SERVER" --user admin --password tabsdata
 
 # One --continue stage per suite: a suite failure is reported, not fatal.
-# The project name is given so it carries sm_<NAME>__; --keep goes through.
+# The suite run is named, and --name makes each lane's project sm_<NAME>_<lane>_<n>
+# (a group's lanes' paths are too long for the server's names); --keep goes through.
 for suite in "${SUITE_LIST[@]}"; do
-    project="${BASE}__xp_$(date -u +%Y%m%dT%H%M%S)_$(printf '%s' "$suite" | tr -c 'A-Za-z0-9\n' '_')"
-    XP_PROJECTS="$XP_PROJECTS $project"
-    common_stage --continue "xp-$(printf '%s' "$suite" | tr '/' '_')" "xp one-shot $suite as $project (continue on error)"
+    run="${BASE}__xp_$(date -u +%Y%m%dT%H%M%S)_$(printf '%s' "$suite" | tr -c 'A-Za-z0-9\n' '_')"
+    XP_PROJECTS="$XP_PROJECTS $run"
+    common_stage --continue "xp-$(printf '%s' "$suite" | tr '/@' '__')" "xp one-shot $suite as $run (continue on error)"
     # shellcheck disable=SC2086
-    common_run tdd xp one-shot --suite "$suite" --suite-run "$project" --project "$project" --profile "$PROFILE" ${KEEP:+--keep}
+    common_run tdd xp one-shot --suite "$suite" --suite-run "$run" --name "$BASE" --profile "$PROFILE" ${KEEP:+--keep}
 done
 
 # A worker's pod is deleted as soon as it finishes (ttlSecondsAfterFinished: 0

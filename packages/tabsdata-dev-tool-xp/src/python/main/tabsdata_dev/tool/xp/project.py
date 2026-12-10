@@ -821,6 +821,10 @@ def watch(project: str, monitor: Monitor) -> None:
 
 def cmd_destroy_project(args) -> None:
     force = bool(getattr(args, "force", False))
+    if not getattr(args, "project", None):
+        # --suite-run: the project it was given, as one-shot names it -- a
+        # caller that set a --name need not know the counter it was drawn.
+        args.project = default_project(args.suite_run)
     with reporting(
         args,
         "destroy-project",

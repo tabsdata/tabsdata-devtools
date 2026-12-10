@@ -295,17 +295,20 @@ that variable, so the key is on no command line, in no log and in no `ps`. `--co
 passes `--<system>-key KEY`, which `common_display` masks. The cluster scripts never took the
 option: they fill the `${{secret:<system>-key?}}` placeholder in `aiagent.yaml`.
 
-**The default suites follow `--td-version`** for `cloud-connectors`, in smoke-km, smoke-eks and
-smoke-gke (`common_cloud_connectors`, both families): the whole dir from 2.5.0; on 2.4 the seven
-suites it held before the Redshift ones (the six below and awsglue); before 2.4.0 the six it held
-before `awsglue` -- az, bigquery, databricks, gcs, s3, snowflake -- by name, one stage each. The
-AWS Glue connector came with 2.4.0 and the Redshift one with 2.5.0, so an older tabsdata cannot
-register those suites' functions, and the dir run as one selector would hold a failed lane in every
-such run. Each list is closed: a suite added to the dir since is for a newer tabsdata too. Only
-the default is touched; a `--xp-suites` the user gives runs as given, `ALL` included. smoke-aks
-runs `cloud-connectors/az` alone and needs nothing. Rejected: asking the installed tabsdata for
-the connector, which only answers after the install stage, when the stages have been announced
-and the systems checked.
+**The default suites are a suite group per script**: `@smoke_km`, `@smoke_eks`, `@smoke_gke`,
+`@smoke_aks`, declared by the lanes they run (`{"suite_groups": [...]}`, written by the suites'
+generators; `tdd xp list-suites` lists them), and run as one stage. A list in the script would
+have to follow the suites tree; the group moves with the lane. km runs test/smoke, the API lanes
+(tableframe, data quality, grok), examples/grok, container-connectors, the CDC lanes,
+executions/exec-plans/cron and cloud-connectors; eks and gke the API lanes but grok, the s3 grok
+examples and cloud-connectors; aks the same with cloud-connectors/az alone (its store holds no
+bigquery, databricks or snowflake system). A `--xp-suites` the user gives runs as given. Each
+stage passes `--suite-run sm_<NAME>__xp_<ts>_<suite> --name sm_<NAME>`: a lane's project is
+`sm_<NAME>_<lane>_<n>`, where a `--project P` would make it `P_<lane path>` -- the path of a lane
+from the root, which passes the server's 94 characters for the CDC lanes. The teardown a kept run
+prints is by suite run (`destroy-project --suite-run R`). The defaults no longer follow
+`--td-version` (AWS Glue came with 2.4.0, Redshift with 2.5.0): a 2.4 or older tabsdata is smoked
+from the dt branch of its release, whose suites it can register.
 
 **What `venv-update` adds follows `--td-version` too** (`common_venv_requirements`, both
 families, every script). Before 2.5.0 tabsdata had no DB driver of its own, so the stage adds

@@ -6,6 +6,11 @@
     "local_pkg": "lib"
   },
   {
+    "suite_groups": [
+      "smoke_km"
+    ]
+  },
+  {
     "domains": [
       {
         "name": "${xp:name(employeescdc_empty)}",

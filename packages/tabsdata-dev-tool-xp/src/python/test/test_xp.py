@@ -797,6 +797,30 @@ def test_a_fan_out_hands_the_profile_to_every_child_that_calls_tdk(
     assert all("--profile" not in argv for argv in verbs["destroy-domains"])
 
 
+def test_destroy_project_by_suite_run_takes_the_project_it_was_given(
+    xp_root, monkeypatch, capsys
+):
+    """``--suite-run R`` stands for the project R was given -- with a --name,
+    its counter included -- so a caller tears it down without knowing it."""
+    from tabsdata_dev.tool.xp import project, shell
+
+    rc = _run(
+        ["create-instance", "--suite", "demo/one", *_suites_dir(xp_root)]
+        + ["--suite-run", "r1", "--name", "nm"]
+    )
+    assert rc == 0, capsys.readouterr().err
+    deleted = []
+    monkeypatch.setattr(shell, "require_login", lambda: None)
+    monkeypatch.setattr(project, "delete_project", lambda p, force: deleted.append(p))
+    rc = _run(["destroy-project", "--suite-run", "r1"])
+    assert rc == 0, capsys.readouterr().err
+    assert deleted == [project.default_project("r1")]
+    assert deleted[0].startswith("nm_one_"), deleted
+    # one of the two, never both
+    assert _run(["destroy-project", "--suite-run", "r1", "--project", "p"]) == 1
+    assert "not allowed with" in capsys.readouterr().err
+
+
 def test_json_stream_carries_steps_and_ends_in_one_ok(xp_root, capsys):
     rc = _run(
         [
@@ -4296,6 +4320,55 @@ def test_every_lane_fits_the_servers_project_name(tmp_path, monkeypatch):
         described = project.describe(path, "20261210T0047")
         assert len(described) <= project.DESCRIPTION_MAX, path
         assert "..." not in described, described  # every path fits uncut
+
+
+def test_the_smoke_groups_hold_what_the_smoke_scripts_ran():
+    """``@smoke_<x>``, each smoke script's default, is the lanes of the dirs
+    the script ran by name before the groups: a lane its generator stops
+    declaring it in, or one declaring it by mistake, fails here, not in a
+    cluster an hour into a run. And each of them fits the server's names under
+    the scripts' ``--name sm_<NAME>`` (a ten-character NAME)."""
+    from tabsdata_dev.tool.xp import project, suites
+
+    root = suites.builtin_root() / "suites"
+
+    def lanes(*selectors: str) -> set[str]:
+        out: set[str] = set()
+        for sel in selectors:
+            path = root / sel
+            files = (
+                [path.with_suffix(".json")]
+                if not path.is_dir()
+                else suites.lane_files(path)
+            )
+            out |= {f.relative_to(root).as_posix() for f in files}
+        return out
+
+    cloud = ("test", "api/tableframe", "api/data-quality", "examples/grok/s3_examples")
+    cloud += ("examples/grok/s3_world_csv",)
+    expected = {
+        "smoke_km": lanes(
+            "test",
+            "api/tableframe",
+            "api/data-quality",
+            "api/grok",
+            "examples/grok",
+            "container-connectors",
+            "cross-cutting-connectors/cdc",
+            "executions/exec-plans/cron",
+            "cloud-connectors",
+        ),
+        "smoke_eks": lanes(*cloud, "cloud-connectors"),
+        "smoke_gke": lanes(*cloud, "cloud-connectors"),
+        "smoke_aks": lanes(*cloud, "cloud-connectors/az"),
+    }
+    for group, want in expected.items():
+        _, files = suites._group_lanes(root, f"@{group}")
+        got = {f.relative_to(root).as_posix() for f in files}
+        assert got == want, (group, sorted(got - want), sorted(want - got))
+        for f in files:
+            name = f"sm_{'n' * 10}_{project.lane_leaf(f)}_99"
+            assert len(name) <= project.PROJECT_MAX, (len(name), name)
 
 
 def test_a_kept_groups_note_names_its_lanes_projects(xp_root, monkeypatch, capsys):

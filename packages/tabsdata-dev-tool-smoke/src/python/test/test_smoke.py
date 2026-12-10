@@ -1347,48 +1347,35 @@ def test_every_tdk_and_xp_call_runs_on_the_run_s_own_profile():
             assert '--profile "$PROFILE"' in ln, (path.name, ln)
 
 
-def test_the_default_cloud_connectors_follow_the_tabsdata_version(resource_folder):
-    """Before 2.4.0, which has no AWS Glue connector, a script's default suites
-    name every cloud-connectors suite but awsglue and the Redshift ones; before
-    2.5.0, which has no Redshift connector, every one but the Redshift ones; from
-    2.5.0 the dir itself -- the same answer in both families, and the three
-    scripts with the dir in their default ask for it."""
-    import shutil
-    import subprocess
+def test_each_script_runs_its_own_suite_group_by_default():
+    """A script's default suites are the xp suite group named for it
+    (``@smoke_<x>``: the lanes declaring it), one stage, in both families --
+    no list to keep in step with the suites tree, nor one per tabsdata
+    version: a 2.4 or older tabsdata is smoked from the dt branch of its
+    release."""
+    import re
 
     root = smoke.scripts_dir()
-    # Spelled out, not read from the suites dir: each list is closed -- a suite
-    # added since is for a newer tabsdata too.
-    before_glue = ("az", "bigquery", "databricks", "gcs", "s3", "snowflake")
-    older = ",".join(f"cloud-connectors/{s}" for s in before_glue)
-    before_redshift = ("awsglue", *before_glue)
-    glue = ",".join(f"cloud-connectors/{s}" for s in before_redshift)
-    pwsh = shutil.which("pwsh")
-    for version, expected in (
-        ("2.2.1", older),
-        ("2.3.9", older),
-        ("2.4.0", glue),
-        ("2.4.3", glue),
-        ("2.5.0", "cloud-connectors"),
-        ("2.10.0", "cloud-connectors"),
-        ("3.0.0", "cloud-connectors"),
+    for script, default in (
+        ("smoke-km.sh", 'SUITES="@smoke_km"'),
+        ("smoke-eks.sh", 'SUITES="@smoke_eks"'),
+        ("smoke-gke.sh", 'SUITES="@smoke_gke"'),
+        ("smoke-aks.sh", 'SUITES="@smoke_aks"'),
+        ("smoke-km.ps1", "$SUITES = '@smoke_km'"),
     ):
-        done = _engine(resource_folder, "common_cloud_connectors", version)
-        assert done.stdout == expected, (version, done.stdout, done.stderr)
-        if pwsh:
-            ps = subprocess.run(
-                [
-                    pwsh,
-                    "-NoProfile",
-                    "-Command",
-                    f". '{root / '_common.ps1'}'; common_cloud_connectors '{version}'",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-            )
-            assert ps.stdout.strip() == expected, (version, ps.stdout, ps.stderr)
-    for script in ("smoke-km.sh", "smoke-eks.sh", "smoke-gke.sh", "smoke-km.ps1"):
-        text = (root / script).read_text()
-        assert "@default" in text and "common_cloud_connectors" in text, script
+        text = (root / script).read_text(encoding="utf-8")
+        assert default in text, script
+        assert "common_cloud_connectors" not in text, script
+        # --name, not --project: a group's lanes are named <name>_<lane>_<n>,
+        # where <project>_<lane path> runs past the server's 94 characters
+        one_shot = [
+            ln
+            for ln in text.splitlines()
+            if re.search(r"tdd xp one-shot --suite \"?\$suite\b", ln)
+        ]
+        assert one_shot and all(
+            "--name" in ln and "--project" not in ln for ln in one_shot
+        ), (
+            script,
+            one_shot,
+        )

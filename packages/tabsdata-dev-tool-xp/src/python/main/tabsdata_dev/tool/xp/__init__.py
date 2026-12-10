@@ -33,7 +33,7 @@ manifest this tool writes.
     tdd xp create-domains   --suite-run R [--secret-env VAR] [--latch F] [--report F] [--dry-run]
     tdd xp destroy-domains  --suite-run R [--force] ...
     tdd xp create-project   --suite-run R [--project P] [--force] [--profile NAME] ...
-    tdd xp destroy-project  --project P [--force] [--profile NAME] ...
+    tdd xp destroy-project  --project P | --suite-run R [--force] [--profile NAME] ...
     tdd xp destroy-instance --suite-run R
     tdd xp run-triggers     --project P [--monitor --time-out T] [--profile NAME] ...
     tdd xp monitor-project  --project P --time-out T [--profile NAME] ...
@@ -318,7 +318,14 @@ def configure(p: argparse.ArgumentParser) -> None:
         "destroy-project",
         help="delete the project (its suite run resolved from the project pointer)",
     )
-    c.add_argument("--project", required=True)
+    which = c.add_mutually_exclusive_group(required=True)
+    which.add_argument("--project")
+    which.add_argument(
+        "--suite-run",
+        metavar="R",
+        help="the project this suite run was given (a group's: every lane's), "
+        "whatever its name",
+    )
     for add in (_force, _profile, _latch, _report, _dry_run, _common):
         add(c)
     c.set_defaults(func=project.cmd_destroy_project)

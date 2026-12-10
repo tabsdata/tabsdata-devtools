@@ -6,6 +6,11 @@
     "local_pkg": "lib"
   },
   {
+    "suite_groups": [
+      "smoke_km"
+    ]
+  },
+  {
     "domain-manifest": {
       "domains": [
         {

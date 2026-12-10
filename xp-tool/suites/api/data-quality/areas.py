@@ -7,6 +7,8 @@ turns this into the lanes' wiring and suites. The volume runs are in _trends/,
 run only when named."""
 
 TITLE = "API -- data quality"
+# The smoke scripts' groups this dir's lanes are in (smoke-<x>.sh runs @smoke_<x>).
+SUITE_GROUPS = ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km"]
 
 AREAS = {
     "classifiers": (
