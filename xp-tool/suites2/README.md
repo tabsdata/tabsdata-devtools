@@ -24,7 +24,7 @@ lib/xpharness/          the harness every lane shares (local_pkg; on the steps' 
 test/                   the smoke lane: the whole harness over one small frame
 api/tableframe/         the TableFrame API, a lane per area (window, conditional, ...)
 api/pub-sub/            the decorators' contract
-api/data-quality/{classifiers,operators,summaries,trends}/
+api/data-quality/       a lane per area (classifiers, ...); _trends/ the volume runs
 api/grok/
 executions/{exec-plans,trxs,fn-runs,workers}/
 container-connectors/<connector>/   source.json, destination.json, incremental.json, ...
@@ -61,6 +61,11 @@ of its result instead: `Check(name, op, holds(has_columns(...), row(...), nulls(
 publishes with a `LocalFileSrc` reading them as LOG lines from the file domain its `areas.py`
 names (`SOURCE_DOMAIN`), and judges by assertions only: its frames are the offline stand-in for
 the files. `api/grok` reads the world model's staged CSV that way.
+
+A data-quality area's cases are `DQCase`s (`lib/xpharness/dq.py`): an action the server applies,
+`on_tables=[DataQuality(...)]`, and the tables it must yield, written out and held to the engine
+offline. Its transformers pass the inputs through carrying ten cases' actions each, and its verdict
+has a row per table the actions yield.
 
 Connector lanes read their destinations back from the system itself, through the domain's
 descriptor, in a check step after the run.
