@@ -1,0 +1,22 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+"""EXAMPLE — Redshift destination: RETURNING None.
+
+Nothing is staged and nothing is loaded, and a `replace` target is NOT emptied:
+`None` leaves the table as it is. An empty frame is different — it loads no
+rows, and under `replace` it empties the table.
+"""
+from __future__ import annotations
+
+from tabsdatak.api import TableFrameSpec, subscriber
+from tabsdatak.conn.redshift import RedshiftDest
+
+
+@subscriber(
+    destination=RedshiftDest(tables=["customers_append"], if_table_exists="append"),
+    input_tables=["gen/customers"],
+)
+def write_nothing(customers: TableFrameSpec) -> TableFrameSpec:
+    return None

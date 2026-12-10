@@ -30,8 +30,9 @@ executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, w
 container-connectors/<connector>/   source.json, destination[_<staging>].json; kafka/
 cloud-connectors/       a lane per connector, <connector>.json (shared functions/)
 cross-cutting-connectors/{incrementals,schema-evolution,cdc}/   a concern across connectors
-medallion/m1/
-examples/
+medallion/m1/            the medallion pipelines; verify_medallion checks every layer
+examples/               the getting-started suites (gen_examples.py writes most);
+                        grok/, showcase/, demo/, blogs-material/
 ```
 
 A dir runs every lane beneath it; a `_` dir only when named (a manual lane: a divergence
