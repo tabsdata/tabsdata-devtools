@@ -1,0 +1,74 @@
+<!--
+Copyright 2026 Tabsdata Inc.
+-->
+
+# suites2 -- the xp suites, by what they test
+
+The tree the built-in suites (`../suites/`) move to, one concern per PR. Until the switch it is
+selected with `--suites-dir`:
+
+```bash
+tdd xp one-shot --suites-dir xp-tool/suites2 --suite test            # the smoke lane
+tdd xp one-shot --suites-dir xp-tool/suites2 --suite api/tableframe  # every lane beneath
+tdd xp one-shot --suites-dir xp-tool/suites2 --suite @incrementals   # a suite group
+```
+
+Every lane registers its functions with the shared `lib/` as their `local_pkg`, which a function
+can import from tdk 2.5.0 (OS-6495): **suites2 needs a 2.5 server and tdk**. The 2.4 runs keep
+the dt branch of their release.
+
+## Layout
+
+```
+lib/xpharness/          the harness every lane shares (local_pkg; on the steps' path too)
+test/                   the smoke lane: the whole harness over one small frame
+api/tableframe/         the TableFrame API, a lane per area (window, conditional, ...)
+api/pub-sub/            the decorators' contract
+api/data-quality/{classifiers,operators,summaries,trends}/
+api/grok/
+executions/{exec-plans,trxs,fn-runs,workers}/
+container-connectors/<connector>/   source.json, destination.json, incremental.json, ...
+cloud-connectors/<connector>/
+medallion/m1/
+examples/
+```
+
+A dir runs every lane beneath it; a `_` dir only when named (a manual lane: a divergence
+catalog, a volume run). A connector's incremental, format, schema-evolution and CDC lanes live in
+its own dir and declare their concern, `{"suite_groups": ["incrementals"]}`, so `@incrementals`
+runs them across connectors.
+
+## How a lane checks what it ran
+
+An API lane is an area: the checks of a few case modules over the frames they share.
+
+- `<area>_pub` publishes every input table (`DataGenSrc`), to collection `src`.
+- `<area>_ops_<g>` transformers, one per 30 checks, write a table per check to `ops`, and
+  `<area>_errors_<g>`: the checks whose operation raised.
+- `<area>_verify` reads them all and writes `<area>_verdict`, a row per check -- `name`,
+  `source`, `status`, `detail` -- and never raises, so one wrong result hides no other.
+- The `verdict` step (tagged `check`) reads the verdict through tdk and fails the lane on a
+  `failed`, `error` or `fixed` row, or on a check that wrote no row.
+
+So a lane is a handful of function runs however many checks it makes. A check's expectation is
+the operation re-run in polars, or a frame written out (`expected=frame({...})`) where the check
+pins semantics that a polars upgrade could move: windows, conditionals, aggregations. A known
+divergence is `Check(..., known="why")`: it passes while it diverges and fails once it matches.
+
+Connector lanes read their destinations back from the system itself, through the domain's
+descriptor, in a check step after the run.
+
+## Adding to an area
+
+Write the case module under the dir's `functions/` (`CASE = TFCase(inputs, checks)`, see
+`lib/xpharness/cases.py`), list it in the dir's `areas.py`, then, with a Python that has tabsdata:
+
+```bash
+python xp-tool/suites2/lib/xpharness/gen.py write xp-tool/suites2/api/tableframe
+python xp-tool/suites2/lib/xpharness/gen.py check xp-tool/suites2/api/tableframe [AREA...]
+```
+
+`write` makes each area's wiring (`functions/area_<area>.py`: tdk finds a function by its `def`
+and checks its arity, so signatures are written out) and its suite (`<area>.json`). `check` fails
+on a file `write` would change, and runs every area offline, printing what its verdict would hold
+against.

@@ -3201,6 +3201,26 @@ def test_enable_and_disable_a_registered_function(xp_root, capsys):
     assert rc == 1 and "is a group" in capsys.readouterr().err
 
 
+def test_every_suites2_suite_reads_and_shares_the_harness(tmp_path, monkeypatch):
+    """suites2, the tree the built-in suites move to: every definition reads,
+    names the shared `lib/` as its local_pkg, and its python steps' scripts are
+    there; every function file it registers exists."""
+    from tabsdata_dev.tool.xp import suites
+    from tabsdata_dev.tool.xp.models import build_instance
+
+    monkeypatch.setenv("TDD_DIR", str(tmp_path))
+    root = suites.builtin_root() / "suites2"
+    lib = (root / "lib").resolve()
+    files = sorted(pathlib.Path(r["path"]) for r in suites.list_suites(root))
+    assert root / "test" / "smoke.json" in files
+    for f in files:
+        inst = build_instance("i", f)
+        assert inst.local_pkg == str(lib), f
+        assert (lib / "xpharness" / "verdict.py").is_file()
+        for fn in inst.functions:
+            assert (f.parent / fn.functionpath.split("::")[0]).is_file(), (f, fn)
+
+
 def test_every_built_in_suite_reads(tmp_path, monkeypatch):
     """Both forms -- the list of stages and the older single object -- across
     every definition the package carries: a suite that no longer validates is

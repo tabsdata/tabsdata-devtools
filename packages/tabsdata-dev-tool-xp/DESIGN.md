@@ -24,6 +24,15 @@ times the phases, `--dry-run` prints the commands.
   copies nothing -- a link has no build step to hook -- so there `builtin_root()` finds them at
   the repo root instead, probing for `suites/` to tell the layouts apart. Same arrangement as
   the smoke scripts and the shell package's assets.
+- **`xp-tool/suites2/` is the tree the suites move to**, by what they test (`api/`,
+  `executions/`, `container-connectors/<c>/`, ...), selected with `--suites-dir` until it
+  replaces `suites/`; its README is the map. Its lanes share `lib/xpharness` as their
+  `local_pkg` (so they need tdk 2.5): an API lane is a publisher, a transformer per 30 checks
+  writing a table per check, and a verifier writing a verdict table, a row per check, which a
+  `check` step reads and fails on -- a handful of function runs where `tableframe_api` ran three
+  per file, and every failing check named rather than the first. Each area's wiring and suite
+  are written by `lib/xpharness/gen.py`, signatures spelled out: tdk finds a function by its
+  `def` and checks its arity, so they cannot be made at run time.
 - tabsdata-xp's `connectors` dir is split here into `container-connectors` (docker/local
   systems) and `cloud-connectors` (lanes needing a cloud store or warehouse: awsglue, az,
   bigquery, databricks, gcs, redshiftprovisioned, redshiftserverless, s3, snowflake). The awsglue lane writes Iceberg tables into its
