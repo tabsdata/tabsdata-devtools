@@ -42,7 +42,7 @@ from tdd import TddError, note, tdd  # on the path: xp runs a python step with i
 # The plan beside the suite, and the trend checks the dataquality trends suites share.
 _SUITES = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "functions"))
-sys.path.insert(0, str(_SUITES / "dataquality" / "trends" / "scripts"))
+sys.path.insert(0, str(_SUITES / "dataquality" / "_trends" / "scripts"))
 import _orders_plan as plan
 import verify_dq_trends as v
 

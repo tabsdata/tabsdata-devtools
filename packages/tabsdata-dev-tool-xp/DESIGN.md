@@ -88,7 +88,7 @@ times the phases, `--dry-run` prints the commands.
   generated ones) is a connector's capability surface at scale: mysql.json's, over an
   airportdb domain at size 1000, so one table crosses the SQL reader's 100K-row chunk; for
   it `performance/functions/` carries copies of the shared `caps_datagen.py` and
-  `_srcmeta.py`. `performance/volume/s3_booking_redshift` is one run over ~100 GB: a python
+  `_srcmeta.py`. `performance/_volume/s3_booking_redshift` is one run over ~100 GB: a python
   step (`scripts/gen_booking_files.py`) writes 16 parquet files of airportdb `booking` rows
   (the file data plane's schema) into an s3 domain, each streamed to S3 a row group at a time
   by a process of its own, until its bytes reach its share -- `create-data` builds a load in
@@ -99,15 +99,15 @@ times the phases, `--dry-run` prints the commands.
   load this size can fill). The trigger is detached, the plan outlasting a gated trigger's
   wait, under a 4h monitor; `scripts/verify_booking_redshift.py` counts the rows and distinct
   ids in Redshift against the generator's manifest -- at billions of rows an aggregate is
-  what can be read back. `performance/volume/local_booking_file` is the same run with both
+  what can be read back. `performance/_volume/local_booking_file` is the same run with both
   ends local, tabsdata alone: the generator writes into an fs domain's folder (it tells the
   two apart by the descriptor's `BUCKET`), the transformer is the same one
   (`functions/_booking.py`), and the subscriber writes `booking_fare.parquet` into a second
   fs domain, whose footers `scripts/verify_booking_file.py` reads -- rows, columns,
   `booking_id`'s range from the row-group statistics. A local instance only, since a local
   file is the server's, and some 400 GB of disk: the input, the instance's two versions and
-  the output. A dir of its own, so neither `--suite performance` nor `ALL` takes them;
-  `--suite performance/volume` runs both side by side. The function pods need sizing for
+  the output. A `_` dir of its own, so neither `--suite performance` nor `ALL` takes them;
+  `--suite performance/_volume` runs both side by side. The function pods need sizing for
   the s3 lane first. `lifecycle/orders` is a project's history in twelve runs, every kind
   of entry the UI shows: a `DataGenSrc` publisher hands each trigger the next run's rows
   and shapes them as that run's schema (a column added, a type changed, a column dropped),
@@ -118,7 +118,7 @@ times the phases, `--dry-run` prints the commands.
   `scripts/run_orders.py`, looped once per run, triggers without waiting and judges each
   plan by its function runs' statuses, as a failure is the point and the trigger's exit is
   not the verdict; no monitor stage, which a Stalled plan would fail.
-  `dataquality/trends/mysqlcdc_airportdb` (hand-written, with its function
+  `dataquality/_trends/mysqlcdc_airportdb` (hand-written, with its function
   and `scripts/verify_dq_trends.py`) is the DQ summary's trend table over a live run: a
   mysqlcdc airportdb (xs) stream with an initial load, triggered once a minute
   (`batch_min_secs=60`, `batch_max_secs=60` and no `batch_idle_secs`, so a batch is staged
@@ -132,7 +132,7 @@ times the phases, `--dry-run` prints the commands.
   version holds changes and they come about a minute apart, that at least five classifiers
   move from every run to the next and the trend's run, week, month and folded rows add up
   to the summaries, and that at least five categorizers' histograms add up, move from
-  every version to the next and see both ends of their scale. `dataquality/trends/datagen_scale_samples` (with
+  every version to the next and see both ends of their scale. `dataquality/_trends/datagen_scale_samples` (with
   `functions/scale_plan.py`, `functions/dq_scale_samples.py` and
   `scripts/verify_dq_scale_samples.py`) shows every scale and boolean trends with no system
   at all: `scale_samples_spec.md`'s 22 columns, one relation family each, from `DataGenSrc`
@@ -144,10 +144,11 @@ times the phases, `--dry-run` prints the commands.
   are counts its profile sets -- smooth for a table, jumpy for some columns in every family
   -- changing every trigger, so the check knows every run's tallies exactly. The plan is
   standard library only, so the functions build from it and the check reads it. Both are in
-  a directory of their own because a suite dir's lanes are its own files, not its subdirs':
+  a `_` directory of their own, which a suite dir's fan-out passes by:
   a bare `--suite dataquality` -- what the smoke runs take, on clusters with no mysqlcdc --
   stays the quick, self-contained lanes. `blogs-material` holds suites written for blog posts: a function file is the code a
-  post shows, and the suite proves it runs. `blogs-material/dataqualitytrends/salesforce-dq-trends`
+  post shows, and the suite proves it runs; each in a `_` dir, so no `ALL` runs one.
+  `blogs-material/_dataqualitytrends/salesforce-dq-trends`
   (with `functions/sf_leads_plan.py`, `functions/dq_salesforce_leads.py` and
   `scripts/verify_dq_salesforce.py`) is a publisher of a Salesforce Lead Lifetime report, a
   `DataGenSrc` standing in for `SalesforceReportSrc` -- 1000 leads named as the report API
@@ -162,7 +163,7 @@ times the phases, `--dry-run` prints the commands.
   plan holds the same values to make the data, and the check, holding every run's tallies and
   buckets to the plan's, catches a drift between them. `functions/dq_salesforce_leads_report.py`
   is the same publisher over `SalesforceReportSrc`, for the post, registered by no suite. The
-  check imports `dataquality/trends/scripts/verify_dq_trends.py` across the tree rather than
+  check imports `dataquality/_trends/scripts/verify_dq_trends.py` across the tree rather than
   carrying a copy. `schema-evolution` (written by its `gen_suites.py`) holds every table
   destination -- postgres, mysql, mssql, oracle, db2, clickhouse, starrocks, databricks,
   snowflake, bigquery, awsglue, one lane each, and redshift on two -- to the `schema_evolution` policy: the cases of
@@ -713,7 +714,26 @@ digits, `_`, `-`; unique across the suite) and may have `tags`:
 ## Suites, lanes and pointers
 
 A selector is `<type>/<name>` for one definition or `<type>` for a **directory**, which fans out
-to one suite run and project per definition file in it -- a "swim lane". A selector that resolves
+to one suite run and project per definition file in it -- a "swim lane".
+
+**A directory's lanes are every definition beneath it**, at any depth (`suites.lane_files`):
+`--suite api` runs `api/tableframe/window` and `api/grok/parse` side by side. Passed by: a
+`_`-prefixed dir, run only when a selector names it or a dir under it -- for what must not run
+with its neighbours (`performance/_volume`'s 100 GB, `dataquality/_trends`' mysqlcdc lane, which
+the smoke clusters lack) -- and the dirs that hold a suite's code (`functions`, `scripts`, `lib`,
+`connections`). Until suites nested, a dir's lanes were its own files and its subdirs were
+selected by name only; the `_` dirs are the three that relied on it, so every selector and
+`ALL` take the lanes they took before. Names follow the path:
+- a suite's **label** is its path under the suites dir (the dir below the XP root, whatever its
+  name), `api/tableframe/window`; a path under no XP root keeps its last two parts;
+- its **token**, which heads its default project, is the label `_`-joined
+  (`api_tableframe_window`), a trailing `suite` dropped as before;
+- a **lane** of a dir is its path under that dir, `_`-joined (`pg_source` for
+  `conn/pg/source.json`): every connector has a `source.json`, so the stem alone, which named
+  lanes before, would make two lanes one pointer.
+A nested path is in the project's name, so `claim_project` refuses a name over the server's 100
+characters (td-objects' `ProjectName`) before anything is made, naming `--name`/`--project`.
+`ALL` is every top-level dir with a lane beneath it. A selector that resolves
 to nothing names the suite it probably meant (`--suite s3` -> `cloud-connectors/s3`) rather than
 only pointing at `list-suites`: the name alone is what a reader remembers, and it is exactly the
 shape that stopped working when the connectors were split in two. Offered, never accepted -- a

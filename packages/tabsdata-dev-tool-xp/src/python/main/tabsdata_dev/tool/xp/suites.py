@@ -10,7 +10,8 @@ default; ``--suites-dir DIR`` looks a selector up there instead
 a wheel build copies them in beside this module; see `builtin_root()`. A
 selector is ``<type>/<name>`` (``.json`` optional) for one definition, or
 ``<type>`` for a suite DIRECTORY, which fans out to every definition JSON
-directly under it -- one instance/project per file (a "swim lane"). An explicit
+beneath it, at any depth but a ``_`` dir's -- one instance/project per file (a
+"swim lane"). An explicit
 path to a file or dir still works when no selector matches. The
 ``connections/`` templates are found by walking up from the suite dir to the
 first ancestor holding one (the XP root), else the built-in ones are used.
@@ -56,15 +57,52 @@ def is_suite_def(path: pathlib.Path) -> bool:
     )
 
 
+#: Dirs beside the suites that hold their code, never suites of their own.
+NOT_SUITES = {"functions", "scripts", "lib", "connections", "__pycache__"}
+
+
+def is_manual(directory: pathlib.Path) -> bool:
+    """A ``_``-prefixed dir is run only when a selector names it (or a dir
+    under it): its parent's fan-out and ``ALL`` pass it by. For what must not
+    run with its neighbours -- a 100 GB volume run, a lane needing a system the
+    smoke clusters lack."""
+    return directory.name.startswith("_")
+
+
 def lane_files(directory: pathlib.Path) -> list[pathlib.Path]:
-    return [p for p in sorted(directory.glob("*.json")) if is_suite_def(p)]
+    """Every definition at or under `directory`, the lanes a selector of it
+    fans out to: its own files, then each sub-dir's, in path order. A
+    ``_``-prefixed sub-dir is left out (`is_manual`), and so are the dirs that
+    hold code (`NOT_SUITES`)."""
+    found = [p for p in sorted(directory.glob("*.json")) if is_suite_def(p)]
+    for sub in sorted(p for p in directory.iterdir() if p.is_dir()):
+        if sub.name in NOT_SUITES or is_manual(sub):
+            continue
+        found += lane_files(sub)
+    return found
+
+
+def lane_key(directory: pathlib.Path, definition: pathlib.Path) -> str:
+    """A lane's name within its suite dir: its path under the dir, ``_``-joined
+    (``postgres_source`` for ``postgres/source.json``). The stem alone was
+    enough while a dir's lanes were its own files; nested, every connector has
+    its ``source.json``."""
+    rel = definition.relative_to(directory).with_suffix("")
+    return _ident("_".join(rel.parts))
 
 
 def suite_dirs(root: pathlib.Path) -> list[str]:
-    """What `--suite ALL` stands for: every dir directly under `root` holding a
-    definition of its own, by name. `list-suites` reports it too, so a caller
+    """What `--suite ALL` stands for: every dir directly under `root` with a
+    lane at or under it, by name. `list-suites` reports it too, so a caller
     that needs one stage per dir (the smoke scripts) expands ALL as xp does."""
-    return sorted(p.name for p in root.iterdir() if p.is_dir() and lane_files(p))
+    return sorted(
+        p.name
+        for p in root.iterdir()
+        if p.is_dir()
+        and p.name not in NOT_SUITES
+        and not is_manual(p)
+        and lane_files(p)
+    )
 
 
 #: The checkout keeps the XP tree here, at the repo root, where it is read and
@@ -177,26 +215,38 @@ def export(dest: pathlib.Path, force: bool) -> dict:
     return out
 
 
-def label(path: pathlib.Path) -> str:
-    """What names the suite on every progress line: ``<type>/<name>`` for a
-    file, the dir name for a dir."""
+def _rel_parts(path: pathlib.Path) -> tuple[str, ...]:
+    """`path` under its suites dir, as parts: the dir between the XP root (the
+    ancestor holding ``connections/``) and `path` is the suites dir, whatever
+    its name (``suites``, ``suites2``, an export's). A path under no XP root
+    keeps the last two parts, all a label had before suites nested."""
     path = pathlib.Path(path)
-    return (
-        path.name
-        if path.is_dir() or path.suffix != ".json"
-        else f"{path.parent.name}/{path.stem}"
+    stem = path.with_suffix("") if path.suffix == ".json" else path
+    base = base_dir(path.parent)
+    try:
+        parts = stem.relative_to(base).parts[1:]
+    except ValueError:
+        parts = ()
+    return parts or (
+        (stem.name,) if path.is_dir() or path.suffix != ".json" else stem.parts[-2:]
     )
 
 
+def label(path: pathlib.Path) -> str:
+    """What names the suite on every progress line: its path under the suites
+    dir, ``<type>/<name>`` for a top-level file and ``api/tableframe/window``
+    for a nested one, a dir's the same way."""
+    return "/".join(_rel_parts(path))
+
+
 def token(path: pathlib.Path) -> str:
-    """The short label for oneshot/bench names: ``<type>_<name>`` (a trailing
-    ``suite`` file name is dropped: ``medallion/suite`` -> ``medallion``)."""
-    path = pathlib.Path(path)
-    if path.is_dir() or path.suffix != ".json":
-        return _ident(path.name)
-    if path.stem == "suite":
-        return _ident(path.parent.name)
-    return _ident(f"{path.parent.name}_{path.stem}")
+    """The short label for oneshot/bench names: the label ``_``-joined
+    (a trailing ``suite`` file name is dropped: ``medallion/suite`` ->
+    ``medallion``)."""
+    parts = _rel_parts(path)
+    if pathlib.Path(path).suffix == ".json" and len(parts) > 1 and parts[-1] == "suite":
+        parts = parts[:-1]
+    return _ident("_".join(parts))
 
 
 def _ident(text: str) -> str:
@@ -221,7 +271,7 @@ def list_suites(root: pathlib.Path) -> list[dict]:
     rows = []
     for path in sorted(root.rglob("*.json")):
         parts = path.relative_to(root).parts
-        if "functions" in parts or "__pycache__" in parts or not is_suite_def(path):
+        if set(parts) & NOT_SUITES or not is_suite_def(path):
             continue
         doc = json.loads(path.read_text(encoding="utf-8"))
         rows.append(

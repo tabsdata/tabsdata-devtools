@@ -5,7 +5,7 @@
 # Connection template for: mysql-cdc (stream-src) — server_id 1012
 # MySQL admits a single replica per server id, and every registered CDC stream publisher
 # attaches its own replica, so each concurrently-registered mysql-cdc collection needs a
-# distinct id. The 101x block is reserved for dataquality/trends -- clear of the 51x
+# distinct id. The 101x block is reserved for dataquality/_trends -- clear of the 51x
 # (cdc/mysqlcdc_keys), 61x (examples), demo (712), 81x (cdc) and performance (91x) ids, so
 # it runs beside any other mysql-cdc suite.
 # Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').

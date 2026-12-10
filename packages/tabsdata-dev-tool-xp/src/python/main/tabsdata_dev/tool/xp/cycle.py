@@ -328,7 +328,7 @@ def cmd_bench(args) -> None:
         rep().note(f"bench: suite dir {path} -> base '{base}' ({len(files)} lanes)")
         lane_docs: list[dict] = []
         for definition in files:  # type: ignore[union-attr]
-            nm = definition.stem
+            nm = suites.lane_key(path, definition)
             name = f"{base}_{nm}"
             # A lane is a suite run of its own, a second after the last.
             lane_ids = ids.new()

@@ -182,6 +182,90 @@ def test_suite_selectors_resolve_under_a_suites_dir_or_as_paths(xp_root):
     ] == 4
 
 
+def _nest(xp_root) -> pathlib.Path:
+    """A nested tree beside demo/: api/{tableframe/{window,when},grok/parse},
+    two connectors' source.json, a ``_``-prefixed dir and the code dirs a
+    suite dir holds."""
+    root = xp_root / "suites"
+    for rel in (
+        "api/tableframe/window",
+        "api/tableframe/when",
+        "api/grok/parse",
+        "conn/pg/source",
+        "conn/s3/source",
+        "conn/_volume/big",
+        "api/tableframe/functions/not_a_lane",
+        "api/lib/not_a_lane",
+    ):
+        path = root / f"{rel}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps([MONITOR]))
+    return root
+
+
+def test_a_suite_dir_fans_out_to_every_lane_beneath_it(xp_root):
+    """A dir selector takes its lanes at any depth, but not a ``_`` dir's, nor
+    anything in the dirs that hold a suite's code."""
+    from tabsdata_dev.tool.xp import suites
+
+    root = _nest(xp_root)
+    path, lanes = suites.resolve("api", root)
+    assert [suites.label(f) for f in lanes] == [
+        "api/grok/parse",
+        "api/tableframe/when",
+        "api/tableframe/window",
+    ]
+    assert [suites.lane_key(path, f) for f in lanes] == [
+        "grok_parse",
+        "tableframe_when",
+        "tableframe_window",
+    ]
+    # Two lanes of one name in different dirs stay two lanes.
+    path, lanes = suites.resolve("conn", root)
+    assert [suites.lane_key(path, f) for f in lanes] == ["pg_source", "s3_source"]
+    # A `_` dir runs when named, and only then.
+    path, lanes = suites.resolve("conn/_volume", root)
+    assert [f.stem for f in lanes] == ["big"]
+    assert suites.suite_dirs(root) == ["api", "conn", "demo"]
+    one = root / "api" / "tableframe" / "window.json"
+    assert suites.label(one) == "api/tableframe/window"
+    assert suites.token(one) == "api_tableframe_window"
+    assert suites.label(one.parent) == "api/tableframe"
+    assert suites.resolve("api/tableframe/window", root) == (one, None)
+    assert "api/tableframe/window" in {r["suite"] for r in suites.list_suites(root)}
+    assert not {
+        r["suite"] for r in suites.list_suites(root) if "not_a_lane" in r["suite"]
+    }
+
+
+def test_a_nested_group_names_its_lanes_by_their_path(xp_root):
+    from tabsdata_dev.tool.xp import pointers
+
+    _nest(xp_root)
+    assert (
+        _run(
+            ["create-instance", "--suite", "conn", *_suites_dir(xp_root)]
+            + ["--suite-run", "g"]
+        )
+        == 0
+    )
+    assert pointers.instance_group("g") == ["g_pg_source", "g_s3_source"]
+    assert pointers.suite_of_instance("g_pg_source") == "conn/pg/source"
+    pointers.write_project("p_pg", "g_pg_source")
+    pointers.write_project("p_s3", "g_s3_source")
+    pointers.write_group_project("p", ["p_pg", "p_s3"])
+    assert pointers.suite_of_project("p") == "conn"
+
+
+def test_a_project_name_over_the_servers_limit_is_refused(xp_root):
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.tool.xp import project, state
+
+    state.bind(render.Renderer(state.TOOL), argparse_ns())
+    with pytest.raises(state.XpError, match="over the server's 100"):
+        project.claim_project("p" * 101, "r", force=False)
+
+
 def test_a_named_one_shot_prefixes_its_project_and_keeps_the_xp_id_on_its_domains(
     xp_root, capsys
 ):
@@ -2974,17 +3058,10 @@ def test_every_built_in_suite_reads(tmp_path, monkeypatch):
 
     monkeypatch.setenv("TDD_DIR", str(tmp_path))
     root = suites.builtin_root() / "suites"
-    # Every level: a suite dir may nest one (dataquality/trends), kept out of its
-    # parent's lanes.
-    dirs = [d for d in sorted(root.rglob("*")) if d.is_dir()]
-    files = [
-        f
-        for d in dirs
-        if not {"functions", "scripts", "__pycache__"} & set(d.relative_to(root).parts)
-        for f in suites.lane_files(d)
-    ]
+    # Every level, `_` dirs too (dataquality/_trends), which no parent takes.
+    files = sorted({pathlib.Path(r["path"]) for r in suites.list_suites(root)})
     assert len(files) > 100
-    assert root / "dataquality" / "trends" / "mysqlcdc_airportdb.json" in files
+    assert root / "dataquality" / "_trends" / "mysqlcdc_airportdb.json" in files
     for f in files:
         assert build_instance("i", f).stages, f
     staged = build_instance(

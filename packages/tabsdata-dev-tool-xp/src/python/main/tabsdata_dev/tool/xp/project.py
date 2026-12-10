@@ -287,7 +287,7 @@ def create_suite_run(
     say(f"create-instance group '{name}' from suite dir {path} ({len(files)} lanes)")
     members = []
     for definition in files:
-        member = f"{name}_{definition.stem}"
+        member = f"{name}_{suites.lane_key(path, definition)}"
         member_ids = ids.new()
         inst = build_instance(member, definition, *member_ids)
         pointers.write_instance(member, definition, member_ids)
@@ -366,6 +366,11 @@ def cmd_destroy_instance(args) -> tuple[str, dict]:
 
 
 # -------------------------------------------------------------- project ----
+#: The server's limit on a project name (td-objects' ProjectName). A nested
+#: suite's path is in its project's name, so a deep one can reach it.
+PROJECT_MAX = 100
+
+
 def default_project(suite_run: str, project_name: str | None = None) -> str:
     """``<NAME>_<suite path>``: the project a suite run gets unless
     ``--project`` names one -- a group's too, its lanes ``<that>_<lane>``.
@@ -387,6 +392,12 @@ def claim_project(project: str, suite_run: str, force: bool) -> None:
     run already holds is continued -- a rerun finishes what a failed one left.
     One on the server that is not this run's is someone else's: refused, unless
     ``--force``, which deletes it so it is made again from nothing."""
+    if len(project) > PROJECT_MAX:
+        state.die(
+            f"project name '{project}' is {len(project)} characters, over the "
+            f"server's {PROJECT_MAX}: name it with --name or --project, or shorten "
+            "the suite's path"
+        )
     if state.run.dry_run:
         return
     if pointers.doc_of(pointers.project_file(project)).get("instance") == suite_run:

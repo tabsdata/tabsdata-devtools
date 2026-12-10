@@ -3690,7 +3690,7 @@ def test_scan_waits_finds_the_statement_that_would_wait_on_its_own_run():
 def test_airportdb_inserts_carry_defects_at_a_rate_each_seed_sets():
     """What modify-data inserts into airportdb is defective at a share each
     run's seed sets, one per defect: a data-quality check over the changes sees
-    every share move from one run to the next (the dataquality/trends suite
+    every share move from one run to the next (the dataquality/_trends suite
     counts on it), the rows stay valid for the DDL -- unique keys unique, no
     empty string Oracle would store as NULL -- and a seed repeats exactly."""
     import random
@@ -3765,7 +3765,7 @@ def test_only_salesforce_and_db2cdc_are_exclusive_system_types():
 def test_airportdb_weather_inserts_move_with_the_seed_and_fault_past_the_ranges():
     """What modify-data inserts into weather is spread around centres each run's
     seed sets, with a share of faults past each measure's plausible range: a
-    categorizer over the changes (the dataquality/trends suite's) sees its
+    categorizer over the changes (the dataquality/_trends suite's) sees its
     histogram move from one run to the next and both its ends. The keys never meet
     the seed's or each other's, the values fit the DDL's decimals, an update
     addresses a seeded reading every size has, and a seed repeats exactly."""

@@ -470,7 +470,7 @@ missing or lower case, `airport.name`, `passenger.firstname` or `.lastname` lowe
 passport `C<7 digits>X` -- each defect at a share the run's seed sets (5-60%, its insert
 block `i // FIXED_SEED_INSERT_STRIDE` stepped by the golden ratio, so a few seeds apart two
 shares are never close). A data-quality check over the changes then sees every share move
-from one run to the next (`xp`'s `dataquality/trends`); the seed data stays clean, and a
+from one run to the next (`xp`'s `dataquality/_trends`); the seed data stays clean, and a
 seed repeats exactly. No defect is an empty string, which Oracle stores as NULL in a NOT
 NULL column, and a bad passport keeps the column's unique key. Rejected: a regex in the
 suite over the seed's digits in the inserted values -- it varied as well, but depended on

@@ -42,7 +42,7 @@ from tdd import TddError, note
 # The plan beside the suite, and the trend checks the dataquality trends suites share.
 _SUITES = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "functions"))
-sys.path.insert(0, str(_SUITES / "dataquality" / "trends" / "scripts"))
+sys.path.insert(0, str(_SUITES / "dataquality" / "_trends" / "scripts"))
 import sf_leads_plan as plan  # noqa: E402 -- standard library only
 import verify_dq_trends as v  # noqa: E402
 

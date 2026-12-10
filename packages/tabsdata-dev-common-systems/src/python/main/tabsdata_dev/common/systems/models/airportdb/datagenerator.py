@@ -915,7 +915,7 @@ class _Booking(Entity):
 # run's phase of it, so a run's histogram sits elsewhere than the last run's -- and a
 # share of sensor faults, 2-10% per measure and run, each a value outside the
 # measure's plausible range, below or above it. The ranges are what the
-# dataquality/trends suite's scales span, so a fault is an under- or overflow and
+# dataquality/_trends suite's scales span, so a fault is an under- or overflow and
 # every other reading lands in a bin:
 #   station        1..8          an integer per station
 #   winddirection  0..360        degrees

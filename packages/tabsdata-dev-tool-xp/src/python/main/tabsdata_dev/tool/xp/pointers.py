@@ -20,6 +20,7 @@ need only ``--project``.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 
 from tabsdata_dev.common.core import datadir
@@ -178,11 +179,13 @@ def suite_of_instance(name: str) -> str | None:
 def suite_of_project(name: str) -> str | None:
     doc = doc_of(project_file(name))
     if doc.get("group"):
-        for member in doc["group"]:
-            found = suite_of_project(member)
-            if found:
-                return found.rsplit("/", 1)[0] if "/" in found else found
-        return None
+        found = [f for f in map(suite_of_project, doc["group"]) if f]
+        if not found:
+            return None
+        if len(found) == 1:
+            return found[0].rsplit("/", 1)[0] if "/" in found[0] else found[0]
+        # The dir the lanes share: a nested group's lanes sit at any depth.
+        return "/".join(os.path.commonprefix([f.split("/") for f in found])) or None
     instance = doc.get("instance")
     return suite_of_instance(instance) if instance else None
 
