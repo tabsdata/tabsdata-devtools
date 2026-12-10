@@ -28,7 +28,7 @@ api/data-quality/       a lane per area (classifiers, ...); _trends/ the volume 
 api/grok/
 executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, workers
 container-connectors/<connector>/   source.json, destination[_<staging>].json; kafka/
-cloud-connectors/<connector>/
+cloud-connectors/       a lane per connector, <connector>.json (shared functions/)
 medallion/m1/
 examples/
 ```
