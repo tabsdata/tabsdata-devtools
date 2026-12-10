@@ -1,0 +1,253 @@
+[
+  {
+    "_copyright": "Copyright 2026 Tabsdata Inc.",
+    "_comment": "LIVE DEMO, local: one project with a bit of everything, kept changing until the run is killed. SOURCES: billing_src/pub_billing reads customers, subscriptions and subscription events from MySQL (domain billing, model finance) every minute by CronTrigger -- regular queries over a database that keeps changing; bank_cdc/stream_bank is a Postgres CDC stream (domain bank, postgrescdc, model employeescdc) of accounts and ledger; events_kafka/stream_events a Kafka stream (domain events, redpanda, model employees) of departments and employees whose messages change shape, the refused ones read back from the dead-letter topic by events_dead/stream_dead; files_src local files (domain files, fs, model bronze), a format per entity and a publisher each (a source reads one format) -- pub_events csv with data quality and its trend, pub_snapshots parquet, pub_upserts avro, pub_logs LOG, pub_control csv, the four after pub_events in its plan (trigger_by its table) -- read incrementally, so a cycle with no new file publishes None. MARTS (ops): live_subscriptions, events_in_review, bank_activity, staff, log_errors; audit/tfr_audit fails when a control file says fail=1, in a collection of its own so only its transaction stalls. OUT: each mart to a local file (domain out, fs): parquet, csv, json, avro, csv. STAGES: domains; collections; functions (the streams start on registration, the cron publisher fires each minute); actions, tagged load -- the first file load, waited for; actions, tagged live -- scripts/live.py, a cycle a minute until killed: MySQL and Postgres Mix change sets, Kafka messages (varied shapes every 4th cycle), new files (none every 3rd), a control file (fail=1 every 5th, the stalled audit cancelled a cycle and a half later), a trigger of pub_events, and every 2nd cycle a step of the graph itself (functions/evolve/): a collection lab created with lab/tfr_rollup and out/sub_rollup, tfr_rollup updated to read a table more and write one more, lab/tfr_watch registered, then deleted with its table, then sub_rollup and lab deleted -- round and round, so the project's graph changes over time; each step on its own, so one failing does not stop the others. No monitor: the run does not end. Under a `_` dir, so `--suite examples` and ALL pass it by. Run: `tdd xp one-shot --suite examples/demo/_live/local --keep --name ''` (project live_local_1; --name foo: foo_live_local_1), and Ctrl-C it; `--skip-tags live` loads and stops; LIVE_CYCLES=N in the environment stops the live step after N cycles."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "project": "live_local"
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(billing)}",
+          "system": "mysql",
+          "model": "finance",
+          "size": 1
+        },
+        {
+          "name": "${xp:name(bank)}",
+          "system": "postgrescdc",
+          "model": "employeescdc",
+          "size": 1
+        },
+        {
+          "name": "${xp:name(events)}",
+          "system": "redpanda",
+          "model": "employees",
+          "size": 1
+        },
+        {
+          "name": "${xp:name(files)}",
+          "system": "fs",
+          "model": "bronze",
+          "size": 1
+        },
+        {
+          "name": "${xp:name(out)}",
+          "system": "fs"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "billing_src",
+        "type": "mysql_sql_in",
+        "connection_template": "connection-file:connections/mysql_sql_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(billing)}"
+        }
+      },
+      {
+        "name": "bank_cdc",
+        "type": "postgres_cdc",
+        "connection_template": "connection-file:connections/postgres_cdc.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(bank)}"
+        }
+      },
+      {
+        "name": "events_kafka",
+        "type": "kafka_topic_in",
+        "connection_template": "connection-file:connections/kafka_topic_in_multi.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(events)}"
+        }
+      },
+      {
+        "name": "events_dead",
+        "type": "kafka_topic_in",
+        "connection_template": "connection-file:connections/kafka_topic_in_dead.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(events)}"
+        }
+      },
+      {
+        "name": "files_src",
+        "type": "local_file_in",
+        "connection_template": "connection-file:connections/local_file_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(files)}"
+        }
+      },
+      {
+        "name": "ops",
+        "type": "transform",
+        "group": "ops"
+      },
+      {
+        "name": "audit",
+        "type": "transform",
+        "group": "ops"
+      },
+      {
+        "name": "out",
+        "type": "local_file_out",
+        "connection_template": "connection-file:connections/local_file_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(out)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "billing_src",
+        "functionpath": "functions/live_local.py::pub_billing"
+      },
+      {
+        "collection": "bank_cdc",
+        "functionpath": "functions/live_bank.py::stream_bank"
+      },
+      {
+        "collection": "events_kafka",
+        "functionpath": "functions/live_events.py::stream_events"
+      },
+      {
+        "collection": "events_dead",
+        "functionpath": "functions/live_events.py::stream_dead"
+      },
+      {
+        "collection": "files_src",
+        "functionpath": "functions/live_local.py::pub_events"
+      },
+      {
+        "collection": "files_src",
+        "functionpath": "functions/live_local.py::pub_snapshots"
+      },
+      {
+        "collection": "files_src",
+        "functionpath": "functions/live_local.py::pub_upserts"
+      },
+      {
+        "collection": "files_src",
+        "functionpath": "functions/live_local.py::pub_logs"
+      },
+      {
+        "collection": "files_src",
+        "functionpath": "functions/live_local.py::pub_control"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/live_local.py::tfr_live_subscriptions"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/live_local.py::tfr_events_in_review"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/live_local.py::tfr_bank_activity"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/live_local.py::tfr_staff"
+      },
+      {
+        "collection": "ops",
+        "functionpath": "functions/live_local.py::tfr_log_errors"
+      },
+      {
+        "collection": "audit",
+        "functionpath": "functions/live_local.py::tfr_audit"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/live_local.py::sub_live_subscriptions"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/live_local.py::sub_events_in_review"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/live_local.py::sub_bank_activity"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/live_local.py::sub_staff"
+      },
+      {
+        "collection": "out",
+        "functionpath": "functions/live_local.py::sub_log_errors"
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "tdd": {
+          "name": "load-files",
+          "tags": [
+            "load"
+          ],
+          "tool": "tdk",
+          "command": "fn",
+          "options": [
+            "trigger",
+            "--proj",
+            "${xp:project}",
+            "--coll",
+            "files_src",
+            "--name",
+            "pub_events",
+            "--wait",
+            "--timeout",
+            "900",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "live",
+          "tags": [
+            "live"
+          ],
+          "script": "scripts/live.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--billing",
+            "${xp:name(billing)}",
+            "--bank",
+            "${xp:name(bank)}",
+            "--events",
+            "${xp:name(events)}",
+            "--files",
+            "${xp:name(files)}",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  }
+]

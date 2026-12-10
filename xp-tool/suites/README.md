@@ -34,7 +34,8 @@ cloud-connectors/       a lane per connector, <connector>.json (shared functions
 cross-cutting-connectors/{incrementals,schema-evolution,cdc}/   a concern across connectors
 medallion/m1/            the medallion pipelines; verify_medallion checks every layer
 examples/               the getting-started suites (gen_examples.py writes most);
-                        grok/, showcase/, demo/, blogs-material/
+                        grok/, showcase/, demo/, blogs-material/;
+                        demo/_live/local: a live project, changing until killed
 ```
 
 A dir runs every lane beneath it; a `_` dir only when named (a manual lane: a divergence
@@ -45,6 +46,14 @@ lanes write and read back every format.
 
 A lane's project is `xp_<user>_<build>_<YYYYMMDD>T<hhmm>_<leaf>_<n>` (`<name>_<leaf>_<n>` with
 `--name`), the leaf its file's name; its description is its path here and the launch time.
+
+`examples/demo/_live/local` is a demo of a project that keeps changing, all on local systems:
+MySQL read by a cron publisher, a Postgres CDC stream, a Kafka stream whose messages change shape
+(and its dead letters), local files in csv, parquet, avro and log lines read incrementally, a
+publisher each, marts, an audit that fails every fifth cycle and subscribers writing a file
+format each. Its live step changes every source each minute until the run is killed:
+`tdd xp one-shot --suite examples/demo/_live/local --name "" --keep` (project `live_local_1`);
+`--skip-tags live` loads it and stops, `LIVE_CYCLES=N` stops after N cycles.
 
 ## How a lane checks what it ran
 
