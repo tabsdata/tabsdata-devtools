@@ -145,7 +145,7 @@ only · **-** = not supported. Systems with identical support share a column.
 | Model            | mysql<br>mysqlcdc<br>postgres<br>postgrescdc<br>db2<br>db2cdc<br>awspostgres<br>gcppostgres<br>azpostgres | mssqlserver<br>oracle<br>snowflake¹<br>databricks¹ | clickhouse⁶ | starrocks | fs<br>s3<br>gcs<br>azureblob² | redpanda<br>redpandasasl³ | druid⁴ | salesforce⁵ |
 |------------------|:---------------------------------------------------------------------------------------------------------:|:--------------------------------------------------:|:-----------:|:---------:|:-----------------------------:|:-------------------------:|:------:|:-----------:|
 | airportdb        |                                                     M                                                     |                         M                          |      -      |     -     |               M               |             M             |   C    |      -      |
-| employees        |                                                     M                                                     |                         M                          |      S      |     -     |               M               |             M             |   C    |      -      |
+| employees        |                                                     M                                                     |                         M                          |      S      |     M     |               M               |             M             |   C    |      -      |
 | employeescdc     |                                                     M                                                     |                         -                          |      -      |     -     |               M               |             M             |   C    |      -      |
 | finance          |                                                     M                                                     |                         M                          |      -      |     -     |               M               |             M             |   C    |      -      |
 | revops           |                                                     -                                                     |                         -                          |      -      |     -     |               M               |             M             |   C    |      -      |
@@ -166,7 +166,7 @@ create takes `--registry` and `--message-format`, create-model `--up-to-partitio
 only. ⁶ no modify-data; its dates end in 2299, so the `9999-01-01` of an open-ended employees row is stored as
 `2299-12-31`. Not listed: mongodb, bigquery, awsglue, redshiftprovisioned, redshiftserverless, anthropic, openai, typesafe, dev, llamacpp and the four admin types take no models.
 
-SQL systems take a model when they have DDL for it, which is why clickhouse stops at employees and world, starrocks at world, and mssqlserver,
+SQL systems take a model when they have DDL for it, which is why clickhouse and starrocks stop at employees and world, and mssqlserver,
 oracle, snowflake and databricks skip employeescdc, and why no SQL system takes revops, a model made for files. Object
 stores and Kafka take any generated model but only append.
 

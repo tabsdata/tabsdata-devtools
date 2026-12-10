@@ -2272,7 +2272,7 @@ def test_every_model_carries_an_empty_sentinel_in_every_ddl():
     assert checked >= 79
 
 
-@pytest.mark.parametrize("slug", ["clickhouse"])
+@pytest.mark.parametrize("slug", ["clickhouse", "starrocks"])
 def test_a_system_added_for_the_bulk_sources_declares_every_employees_column(slug):
     """Its DDL is written by hand, in a dialect no other system shares, so a
     column the model gained would otherwise fail at the first load."""
