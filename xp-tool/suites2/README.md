@@ -26,7 +26,7 @@ api/tableframe/         the TableFrame API, a lane per area (window, conditional
 api/pub-sub/            the decorators' contract
 api/data-quality/       a lane per area (classifiers, ...); _trends/ the volume runs
 api/grok/
-executions/{exec-plans,trxs,fn-runs,workers}/
+executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, workers
 container-connectors/<connector>/   source.json, destination.json, incremental.json, ...
 cloud-connectors/<connector>/
 medallion/m1/

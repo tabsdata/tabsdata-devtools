@@ -1,0 +1,104 @@
+[
+  {
+    "_comment": "CAPABILITY suite for the TRIGGER family (`trigger_by`), `executions/exec-plans/cron.json`. Functions in functions/caps_cron.py. Every other suite here fires its functions manually; these carry their own trigger, so the RUNTIME fires them, driven by the dev DataGenSrc so no external system is involved (DataGenSrc in, TrashDest out — the `dev` domain is the only one). PUBLISHERS (`cron_src`, @publisher + CronTrigger): cron_pub_min `* * * * *` over Data(chunk_size=5) -> +5 rows a minute, walking 20 rows in four ticks, then publishes a version with no rows every minute once the frame is spent; cron_pub_2min `*/2 * * * *` over a fixed 3-row frame -> versions grow, row count stays 3; cron_pub_hourly `@hourly` -> covers the DESCRIPTOR mask form (@yearly/@annually/@monthly/@weekly/@daily/@midnight/@hourly), too slow for a test window so it is the one the suite triggers manually. DOWNSTREAM (the two trigger kinds a publisher cannot use): cron_tfr_tables, a connection-less @transformer with TablesTrigger([cron_src/cron_chunk]) that fires when the every-minute publisher commits a version, with rows or not (row-preserving select); cron_sub_all, a @subscriber with AllTablesTrigger() into TrashDest. Masks are Kubernetes CronJob schedules: five UNIX fields, UTC, MINUTE granularity (no seconds field). CHECK: scripts/verify_cron.py waits up to 6 minutes for the schedules, then fails unless cron_chunk has 3 or more versions a minute or more apart, cron_rows one or more, cron_hourly the one run by hand (and one for each hour the run crossed), the chunks 5 rows each until the 20 are handed out and none after, and cron_checked a version for each chunk from its first on, made by the same tick and holding the same rows (the first tick may come before the transformer is registered). A trigger_by function can also be run by hand; the chunk cursor advances per RUN whoever fired it. Stop a schedule with `tdk fn disable`."
+  },
+  {
+    "local_pkg": "lib"
+  },
+  {
+    "domain-manifest": {
+      "domains": [
+        {
+          "name": "${xp:name(dev)}",
+          "system": "dev"
+        }
+      ]
+    }
+  },
+  {
+    "collections": [
+      {
+        "name": "cron_src",
+        "type": "datagen_in",
+        "connection_template": "connection-file:connections/datagen_in.yaml",
+        "group": "sources",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      },
+      {
+        "name": "cron_ops",
+        "type": "transform",
+        "group": "ops"
+      },
+      {
+        "name": "cron_sink",
+        "type": "trash_out",
+        "connection_template": "connection-file:connections/trash_out.yaml",
+        "group": "destinations",
+        "domains": {
+          "D0": "${xp:name(dev)}"
+        }
+      }
+    ]
+  },
+  {
+    "functions": [
+      {
+        "collection": "cron_src",
+        "functionpath": "functions/caps_cron.py::cron_pub_min"
+      },
+      {
+        "collection": "cron_src",
+        "functionpath": "functions/caps_cron.py::cron_pub_2min"
+      },
+      {
+        "collection": "cron_src",
+        "functionpath": "functions/caps_cron.py::cron_pub_hourly"
+      },
+      {
+        "collection": "cron_ops",
+        "functionpath": "functions/caps_cron.py::cron_tfr_tables"
+      },
+      {
+        "collection": "cron_sink",
+        "functionpath": "functions/caps_cron.py::cron_sub_all"
+      }
+    ]
+  },
+  {
+    "triggers": [
+      {
+        "collection": "cron_src",
+        "function": "cron_pub_hourly",
+        "detached": true
+      }
+    ]
+  },
+  {
+    "actions": [
+      {
+        "python": {
+          "name": "verify-cron",
+          "tags": [
+            "check"
+          ],
+          "script": "scripts/verify_cron.py",
+          "params": [
+            "--proj",
+            "${xp:project}",
+            "--minutes",
+            "6",
+            "--profile",
+            "${td:profile}"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "monitor": {
+      "time_out": "30m"
+    }
+  }
+]
