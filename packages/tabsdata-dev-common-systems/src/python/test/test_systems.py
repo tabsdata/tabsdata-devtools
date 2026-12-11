@@ -3962,3 +3962,34 @@ def test_system_destroy_tears_down_the_domains_of_a_system_that_stays(
     dom_path = _destroy_with_one_domain(tmp_path, monkeypatch, system)
     assert not dom_path.exists()
     assert [meta["DB"] for meta in torn_down] == ["D"]
+
+def test_check_tells_whether_the_store_holds_a_system_without_the_key(
+    tmp_path, monkeypatch, capsys
+):
+    """`system check` answers from the store's files alone: no descriptor is
+    decrypted, so it works before the crypto key is set, and a missing system
+    is an answer (exit 0), not a failure."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(constants.ENV_DATA_DIR, str(tmp_path / "store"))
+    monkeypatch.setenv("_TDD_CRYPTO_KEY", "a-key-for-the-test-only")
+    monkeypatch.delenv("_TDD_TOOL", raising=False)
+
+    def check(name):
+        rc, events = _run_json(
+            capsys, constants.SYS_TOOL, constants.V_CHECK, "--sys", name
+        )
+        assert rc == 0, events
+        return events[-1]["exists"]
+
+    assert check("d1") is False
+    rc, events = _run_json(
+        capsys, constants.SYS_TOOL, constants.V_CREATE, "--type", "dev", "--sys", "d1"
+    )
+    assert rc == 0, events
+    monkeypatch.delenv("_TDD_CRYPTO_KEY")
+    assert check("d1") is True
+    assert check("d2") is False
+
+    rc, _ = _run_json(capsys, constants.SYS_TOOL, constants.V_CHECK, "--sys", "../d1")
+    assert rc == 1
+

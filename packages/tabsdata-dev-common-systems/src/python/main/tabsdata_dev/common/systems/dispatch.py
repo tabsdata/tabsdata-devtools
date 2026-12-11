@@ -766,6 +766,34 @@ def _render_infos(
     return 0
 
 
+def _parser_sys_check(tool: str) -> ArgumentParser:
+    """The parser for this verb, so `config` can read its options without
+    running it (see `common_parsers`)."""
+    p = ArgumentParser(prog=f"tdd {tool} {constants.V_CHECK}")
+    cli.add_sys(p, multi=False)
+    _add_store_options(tool, p)
+    cli.add_format_verbose(p)
+    return p
+
+
+def _cmn_sys_check(tool: str, rest: list[str]) -> int:
+    """Whether the store holds a system of that name: its descriptor file is
+    there and is one, which needs no crypto key -- nothing is decrypted."""
+    p = _parser_sys_check(tool)
+    a = p.parse_args(rest)
+    if Path(a.sys).name != a.sys:
+        raise TdxError(f"{tool} {constants.V_CHECK}: '{a.sys}' is not a system name")
+    store_dir = store.system_dir()
+    exists = descriptor.is_descriptor(store_dir / a.sys)
+    console.result({"sys": a.sys, "exists": exists, "store": str(store_dir)})
+    console.good(
+        f"system '{a.sys}' exists in {store_dir}"
+        if exists
+        else f"system '{a.sys}' does not exist in {store_dir}"
+    )
+    return 0
+
+
 def _parser_sys_info(tool: str) -> ArgumentParser:
     """The parser for this verb, so `config` can read its options without
     running it (see `common_parsers`)."""
@@ -1055,6 +1083,7 @@ _COMMON_PARSERS = {
         constants.V_1P_TEMPLATE: _parser_1p_template,
         constants.V_LIST: _parser_sys_list,
         constants.V_INFO: _parser_sys_info,
+        constants.V_CHECK: _parser_sys_check,
         constants.V_MANIFEST: _parser_sys_manifest,
         constants.V_UPGRADE: _parser_sys_upgrade,
         constants.V_CLEAN_DOCKER: _parser_clean_docker,
@@ -1081,6 +1110,7 @@ _COMMON = {
         constants.V_1P_TEMPLATE: _cmn_1p_template,
         constants.V_LIST: _cmn_sys_list,
         constants.V_INFO: _cmn_sys_info,
+        constants.V_CHECK: _cmn_sys_check,
         constants.V_MANIFEST: _cmn_sys_manifest,
         constants.V_UPGRADE: _cmn_sys_upgrade,
         constants.V_CLEAN_DOCKER: _cmn_clean_docker,
@@ -1371,14 +1401,16 @@ _MANIFEST_VERBS = {
     constants.V_PURGE,
     constants.V_STATUS,
 }
-#: The verbs that never read or write a descriptor, so they run without the
-#: key: what types exist, a 1Password template, the docker sweep and a type's
-#: binaries. Every other verb needs it, and is refused before it starts --
-#: rather than at its first descriptor, after a batch has spawned a child per
-#: target to fail the same way, or a create has half provisioned.
+#: The verbs that never decrypt or write a descriptor, so they run without the
+#: key: what types exist, a 1Password template, whether a system is stored,
+#: the docker sweep and a type's binaries. Every other verb needs it, and is
+#: refused before it starts -- rather than at its first descriptor, after a
+#: batch has spawned a child per target to fail the same way, or a create has
+#: half provisioned.
 _KEYLESS_VERBS = {
     constants.V_TYPES,
     constants.V_1P_TEMPLATE,
+    constants.V_CHECK,
     constants.V_CLEAN_DOCKER,
     constants.V_FETCH_BIN,
 }
@@ -1499,6 +1531,7 @@ def top_help(tool: str) -> tuple[str, dict]:
         constants.V_1P_TEMPLATE: "a type's create options as a 1Password item (--type T)",
         constants.V_LIST: "list the descriptors in the store",
         constants.V_INFO: "print a descriptor (--format export|unset|1p)",
+        constants.V_CHECK: "tell whether the store holds a system (--sys NAME), decrypting nothing",
         constants.V_MANIFEST: "dump a YAML manifest of the store (--out FILE)",
         constants.V_UPGRADE: "convert legacy TDX2 descriptors in the store to TDX3",
         constants.V_CLEAN_DOCKER: f"stop and delete every {constants.DOCKER_CONTAINER_PREFIX}* docker container (--yes/-y to skip the prompt)",

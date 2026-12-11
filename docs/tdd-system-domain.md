@@ -99,6 +99,9 @@ tdd domain destroy      --domain pg1
 
 To connect to a domain (host, port, user, password, database), use `tdd domain info --domain NAME`. Usually it is the
 domain you want, since it carries its own credentials; `tdd system info --sys NAME` does the same for a system.
+`tdd system check --sys NAME` only tells whether the store holds that system (`exists` in `--format json`, exit 0 either
+way), without decrypting anything, so it runs before the crypto key is set; a script uses it to create a system only
+when it is missing.
 `--format` sets the output:
 
 | `--format` | What it prints                                                 | Typical use                                              |
