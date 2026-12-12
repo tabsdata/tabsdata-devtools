@@ -17,6 +17,19 @@ from tabsdata_dev.common.systems.systems.bigquery.backend import json_value
 
 META = {"PROJECT": "proj", "DATASET": "d_dom"}
 
+try:
+    from google.cloud import bigquery as _client_library  # type: ignore[import-untyped]
+except ImportError:
+    _client_library = None
+
+#: The backend builds its jobs with the client library, which only the systems
+#: toolset installs; common-systems is tested in the salesforce toolset too, where
+#: no BigQuery backend runs.
+needs_client_library = pytest.mark.skipif(
+    _client_library is None,
+    reason="google-cloud-bigquery is installed in the systems toolset only",
+)
+
 
 class _Job:
     def result(self):
@@ -67,6 +80,7 @@ def test_a_dataset_takes_employees_and_its_data_and_no_changes():
     assert systems.get("bigquery").available_models() == ["employees"]
 
 
+@needs_client_library
 def test_the_ddl_runs_a_job_per_statement_in_the_domains_dataset(capsys):
     client = _Client(tables=["old"])
     backend = _backend(client)
@@ -83,6 +97,7 @@ def test_the_ddl_runs_a_job_per_statement_in_the_domains_dataset(capsys):
     capsys.readouterr()
 
 
+@needs_client_library
 def test_a_refused_statement_is_named(capsys):
     backend = _backend(_Client(refuse="CREATE TABLE titles"))
     with pytest.raises(
@@ -99,6 +114,7 @@ def test_removing_a_model_drops_every_table_of_the_dataset(capsys):
     capsys.readouterr()
 
 
+@needs_client_library
 def test_a_table_is_one_load_job_typed_by_the_table(capsys):
     from google.cloud import bigquery
 
