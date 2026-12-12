@@ -78,6 +78,7 @@ domains and nothing of theirs listens (`systems.NO_SLOT`).
 | `llamacpp` | 23600-23699 | native |
 | `redshiftprovisioned` | 23700-23799 | no ports |
 | `redshiftserverless` | 23800-23899 | no ports |
+| `docker` | 23900-23999 | no ports |
 
 ## Where in the code
 

@@ -436,8 +436,8 @@ bases, and each axis owns its own half of the backend contract, never the same m
   `FileStore` (staged data files under a root) and `ObjectStore` (under a bucket prefix), whose
   `object/` holds one store per protocol -- `S3Store`, `GcsStore`, `AzureStore` -- shared by
   the real cloud system and its local emulator.
-  `credential/`: `AiProvider`, `Application` and `Synthetic` (data generated on ingestion) on
-  `CredentialAccount`.
+  `credential/`: `AiProvider`, `Application`, `Registry` (container registries: docker) and
+  `Synthetic` (data generated on ingestion) on `CredentialAccount`.
 
 The hosting writes the endpoint into the system meta and the nature reads only that meta. A
 nature paired with an attached hosting also supplies `complete_plan` (what it derives from the

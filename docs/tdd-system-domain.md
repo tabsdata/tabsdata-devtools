@@ -16,12 +16,13 @@ starts from these two.
   mssqlserver, oracle, db2, starrocks, clickhouse, the three `*cdc` variants, mongodb, redpanda, redpandasasl, druid,
   and the local twins of the object stores: s3local, served by RustFS, azurebloblocal, served by Azurite, and
   gcslocal, served by cloudburrow, built here from a pinned commit plus our patch).
-  22 are remote: managed Postgres (aws, gcp, az), warehouses (snowflake, databricks, bigquery, and Amazon Redshift as
+  23 are remote: managed Postgres (aws, gcp, az), warehouses (snowflake, databricks, bigquery, and Amazon Redshift as
   redshiftprovisioned and redshiftserverless, where a domain is a database, its owner and an S3 staging prefix; AWS
   setup in the system tool's [README](../packages/tabsdata-dev-tool-system/README.md)), object stores (s3, gcs,
   azureblob, plus a local `fs`), a lakehouse catalog (awsglue: an S3 bucket and its region's Glue catalog, where a
   domain is a Glue database; AWS setup in the system tool's [README](../packages/tabsdata-dev-tool-system/README.md)),
-  credential-only services (anthropic, openai, typesafe, salesforce, dev) and the cloud admin accounts (adminaws,
+  credential-only services (anthropic, openai, typesafe, salesforce, dev, and docker, the Docker account Docker
+  Scout signs in with) and the cloud admin accounts (adminaws,
   adminazure, admingcp, adminsnowflake: an account's administrator credentials, created from `tdd env set --secrets
   --vault @admin` and run with by `tdd admin aws|az|gcloud|snow`; they hold no domains and take no port slot; setup in
   the [admin tool's README](../packages/tabsdata-dev-tool-admin/README.md)).
@@ -167,7 +168,7 @@ commands: modify-data appends a fresh batch of the model's rows (no `--ops`; bro
 create takes `--registry` and `--message-format`, create-model `--up-to-partitions`, create-data `--entity` and
 `--schema-changes`. ⁴ a datasource fills on ingestion, so there is no create-data. ⁵ size 1
 only. ⁶ no modify-data; its dates end in 2299, so the `9999-01-01` of an open-ended employees row is stored as
-`2299-12-31`. Not listed: mongodb, awsglue, anthropic, openai, typesafe, dev, llamacpp and the four admin types take no
+`2299-12-31`. Not listed: mongodb, awsglue, anthropic, openai, typesafe, dev, docker, llamacpp and the four admin types take no
 models.
 
 SQL systems take a model when they have DDL for it, which is why bigquery and the two redshift types stop at

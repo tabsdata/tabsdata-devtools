@@ -69,6 +69,7 @@ _SLUGS: dict[str, tuple[str, str]] = {
     "llamacpp": ("llamacpp", "Llamacpp"),
     "redshiftprovisioned": ("redshiftprovisioned", "RedshiftProvisioned"),
     "redshiftserverless": ("redshiftserverless", "RedshiftServerless"),
+    "docker": ("docker", "Docker"),
 }
 
 

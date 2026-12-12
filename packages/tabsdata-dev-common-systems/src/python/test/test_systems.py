@@ -3963,6 +3963,7 @@ def test_system_destroy_tears_down_the_domains_of_a_system_that_stays(
     assert not dom_path.exists()
     assert [meta["DB"] for meta in torn_down] == ["D"]
 
+
 def test_check_tells_whether_the_store_holds_a_system_without_the_key(
     tmp_path, monkeypatch, capsys
 ):
@@ -3993,3 +3994,46 @@ def test_check_tells_whether_the_store_holds_a_system_without_the_key(
     rc, _ = _run_json(capsys, constants.SYS_TOOL, constants.V_CHECK, "--sys", "../d1")
     assert rc == 1
 
+
+def test_a_docker_system_holds_the_account_scout_signs_in_with(
+    tmp_path, monkeypatch, capsys
+):
+    """`docker` is created from DOCKER__USERNAME and DOCKER__TOKEN, the names
+    `tdd env set --secrets` gives the fields of the vault's `Docker` item, and
+    `info --key` hands both back the same way."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(constants.ENV_DATA_DIR, str(tmp_path / "store"))
+    monkeypatch.setenv("_TDD_CRYPTO_KEY", "a-key-for-the-test-only")
+    monkeypatch.delenv("_TDD_TOOL", raising=False)
+    monkeypatch.setenv("DOCKER__USERNAME", "tabsdata")
+    monkeypatch.setenv("DOCKER__TOKEN", "dckr_pat_test")
+
+    rc, events = _run_json(
+        capsys, constants.SYS_TOOL, constants.V_CREATE, "--type", "docker"
+    )
+    assert rc == 0, events
+    from tabsdata_dev.common.systems import main
+
+    capsys.readouterr()
+    rc = main.run(
+        constants.SYS_TOOL,
+        [
+            "info",
+            "--sys",
+            "docker",
+            "--key",
+            "USERNAME",
+            "--key",
+            "TOKEN",
+            "--prefix",
+            "DOCKER",
+            "--format",
+            "export",
+            "--platform",
+            "linux",
+        ],
+    )
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert "DOCKER__USERNAME=" in out and "tabsdata" in out
+    assert "DOCKER__TOKEN=" in out and "dckr_pat_test" in out
