@@ -50,8 +50,14 @@ def versions(proj: str, coll: str, table: str) -> list[dict]:
 
 
 def _when(v: dict) -> datetime:
-    """The tick that made a version: its plan's time."""
-    return datetime.fromisoformat(str(v["created_at"]).replace("Z", "+00:00"))
+    """The tick that made a version: its plan's time. tdk's JSON carries it as
+    epoch milliseconds; an ISO string is read too. Never an all-digit string to
+    `fromisoformat`, which takes it for a basic-format date (``1765393823000``:
+    the year 1765, month 39) and fails."""
+    value = v["created_at"]
+    if isinstance(value, (int, float)) or str(value).lstrip("-").isdigit():
+        return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc)
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
 
 
 def _unmirrored(chunks: list[dict], checked: list[dict]) -> list[str]:
