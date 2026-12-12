@@ -691,6 +691,14 @@ function common_xp_expand_all {
     common_screen "  --xp-suites $all -> $($dirs -join ' ')"
 }
 
+# common_xp_run_exists NAME -- xp still records the suite run NAME (see
+# _common.sh): a predicate for `if`, not a stage command.
+function common_xp_run_exists {
+    param([string]$Name)
+    $names = @(tdd xp list-instances --format json | common_smoke event-field --field instances --key name)
+    $names -ccontains $Name
+}
+
 # ---------------------------------------------------------------- report
 # common_tabsdata_setup_info common_screen|common_note -- what the setup looks
 # like right now: only what EXISTS (see _common.sh).

@@ -213,7 +213,7 @@ STORAGE_DOMAIN="${STORAGE_SYSTEM:+${BASE}__${STORAGE_SYSTEM}}"
 XP_PROJECTS=""           # the xp instance/project names this run creates, for --keep and failures
 SMOKE_DOMAINS=""         # domains this run creates outside xp, appended as each one is (common_tabsdata_setup_info lists them)
 LOGS_PROJECT="${BASE}__logs"   # the worker-logs stage's own xp run, kept until its logs are read
-LOGS_SETUP=""            # 1 once that run is set up: the cleanup removes its domains
+LOGS_SETUP=""            # 1 once that run is attempted: the cleanup removes what of it xp records
 EXPECT_POD_LIST="$(printf '%s' "$EXPECT_PODS" | tr ',' ' ')"
 LOG="${LOG:-$COMMON_TMP/smoke-$INSTANCE-$STAMP.log}"
 WORK="$(mktemp -d "$COMMON_TMP/smoke-$INSTANCE-$STAMP.XXXX")"
@@ -529,8 +529,11 @@ done
 # keeps it until the logs are read; the cleanup removes it.
 XP_PROJECTS="$XP_PROJECTS $LOGS_PROJECT"
 common_stage --continue worker-logs "run test/smoke as $LOGS_PROJECT, then read its workers' logs back from the pod runner (continue on error)"
-common_run tdd xp one-shot --suite test/smoke --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
+# the run's name is fixed, so one an earlier smoke left (a failed --keep
+# one-shot; its server is gone) goes first: xp would reuse it, or refuse it
+common_run tdd xp destroy-instance --suite-run "$LOGS_PROJECT" &&
     LOGS_SETUP=1 &&
+    common_run tdd xp one-shot --suite test/smoke --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
     common_run_retry 12 5 common_worker_logs_archived "$PROFILE" "$LOGS_PROJECT" pod-runner
 
 if [ -n "$KEEP" ]; then
@@ -541,8 +544,9 @@ else
     common_stage cleanup "destroy the domains, stop and trash the instance $INSTANCE, delete the venv $VENV"
     # xp (no --keep) destroyed its own domains; what is left is ours
     [ -z "$LLM_DOMAIN" ] || common_run tdd domain destroy --domain "$LLM_DOMAIN" --force
-    # the worker-logs run was kept to read its logs: its domains and suite run are ours too
-    if [ -n "$LOGS_SETUP" ]; then
+    # the worker-logs run was kept to read its logs: its domains and suite run
+    # are ours too, if the one-shot got as far as recording the run
+    if [ -n "$LOGS_SETUP" ] && common_xp_run_exists "$LOGS_PROJECT"; then
         common_run tdd xp destroy-domains --suite-run "$LOGS_PROJECT"
         common_run tdd xp destroy-instance --suite-run "$LOGS_PROJECT"
     fi

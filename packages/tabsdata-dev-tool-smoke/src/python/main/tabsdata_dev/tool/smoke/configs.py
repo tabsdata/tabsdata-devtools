@@ -305,8 +305,10 @@ def fill_storage(
     return {kind: sorted(set(names)) for kind, names in found.items()}
 
 
-def event_field(lines: list[str], field: str) -> list[str]:
-    """The list FIELD of the ok event in a command's JSON Lines output."""
+def event_field(lines: list[str], field: str, key: str | None = None) -> list[str]:
+    """The list FIELD of the ok event in a command's JSON Lines output; with
+    KEY, FIELD is a list of objects and each gives its KEY (one without it
+    gives nothing)."""
     for line in lines:
         line = line.strip()
         if not line:
@@ -314,5 +316,8 @@ def event_field(lines: list[str], field: str) -> list[str]:
         event = json.loads(line)
         if event.get("event") == "ok":
             value = event.get(field, [])
-            return [str(v) for v in (value if isinstance(value, list) else [value])]
+            items = value if isinstance(value, list) else [value]
+            if key is not None:
+                items = [i[key] for i in items if isinstance(i, dict) and key in i]
+            return [str(v) for v in items]
     raise errors.ToolError("no ok event in the output read")

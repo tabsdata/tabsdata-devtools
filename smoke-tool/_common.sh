@@ -817,6 +817,14 @@ common_xp_expand_all() {
     common_screen "  --xp-suites $all -> ${SUITE_LIST[*]}"
 }
 
+# common_xp_run_exists NAME -- xp still records the suite run NAME. A cleanup
+# asks before `tdd xp destroy-domains`, which fails on a run that is not there
+# (a one-shot can fail before it records its run) and would stop the cleanup.
+common_xp_run_exists() {
+    tdd xp list-instances --format json | tdd _smoke event-field --field instances --key name |
+        grep -qxF -- "$1"
+}
+
 # common_instance_gone NAME -- after a trash or delete: no km process of the
 # instance left (by name) and no instance folder. Meant for `common_run`.
 common_instance_gone() {

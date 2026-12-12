@@ -117,6 +117,10 @@ def configure(p: argparse.ArgumentParser) -> None:
         help="a list field of the ok event in JSON Lines read from stdin, one per line",
     )
     ev.add_argument("--field", required=True, help="the field, e.g. dirs")
+    ev.add_argument(
+        "--key",
+        help="the field is a list of objects: this key of each, e.g. name",
+    )
 
     show = sub.add_parser(
         "display", help="a command line as text, every credential in it masked"
@@ -426,7 +430,7 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
             return out.error("required placeholders still to fill", left=left)
         return out.ok(f"no required placeholder left in {args.dir}")
     if args.action == "event-field":
-        values = configs.event_field(sys.stdin.readlines(), args.field)
+        values = configs.event_field(sys.stdin.readlines(), args.field, args.key)
         return out.ok("\n".join(values), values=values)
     if args.action == "display":
         return out.ok(display.display(args.words))

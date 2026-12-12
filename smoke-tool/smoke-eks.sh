@@ -260,7 +260,7 @@ LLM_DOMAIN="${LLM_SYSTEM:+${BASE}__${LLM_SYSTEM}}"
 XP_PROJECTS=""           # the xp instance/project names this run creates, for --keep and failures
 SMOKE_DOMAINS=""         # domains this run creates, appended as each one is (common_tabsdata_setup_info lists them)
 LOGS_PROJECT="${BASE}__logs"   # the worker-logs stage's own xp run, kept until its logs are read
-LOGS_SETUP=""            # 1 once that run is set up: the cleanup removes its domains
+LOGS_SETUP=""            # 1 once that run is attempted: the cleanup removes what of it xp records
 WORKER_LOGS=""           # 1 once worker-logs-setup has the apiserver's role: init annotates with it
 WORKER_LOGS_WHY=""       # why worker-logs-setup stopped, for the remark that says so
 EXPECT_POD_LIST="$(printf '%s' "$EXPECT_PODS" | tr ',' ' ')"
@@ -681,10 +681,13 @@ if [ -z "$WORKER_LOGS" ]; then
     common_stage_skip "worker-logs-setup did not complete"
 else
     XP_PROJECTS="$XP_PROJECTS $LOGS_PROJECT"
+    # the run's name is fixed, so one an earlier smoke left (a failed --keep
+    # one-shot; its server is gone) goes first: xp would reuse it, or refuse it
     common_kubeportforward_ensure &&
         common_run_shown "kubectl get pods --selector app.kubernetes.io/component=apiserver: AWS_ROLE_ARN is $EKS_ROLE_ARN" eks_apiserver_has_role &&
-        common_run tdd xp one-shot --suite test/smoke --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
+        common_run tdd xp destroy-instance --suite-run "$LOGS_PROJECT" &&
         LOGS_SETUP=1 &&
+        common_run tdd xp one-shot --suite test/smoke --suite-run "$LOGS_PROJECT" --project "$LOGS_PROJECT" --profile "$PROFILE" --keep &&
         common_run_retry 5 3 common_worker_logs_live "$RUN_KUBECONFIG" "$CONTEXT" "$NAMESPACE" "$PROFILE" "$LOGS_PROJECT" "$LOGS_DIR" &&
         common_run_retry 30 10 common_worker_pods_gone "$RUN_KUBECONFIG" "$CONTEXT" "$NAMESPACE" "$PROFILE" "$LOGS_PROJECT" &&
         common_run_retry 36 10 common_worker_logs_archived "$PROFILE" "$LOGS_PROJECT" cloudwatch "$LOGS_DIR"
@@ -711,8 +714,9 @@ else
     common_run tdd domain destroy --domain "$DB_DOMAIN" --force
     # delete works here: the cluster is external, so it survives the workload
     # and configmap removal (unlike kminus, where delete stops the cluster first)
-    # the worker-logs run was kept to read its logs: its domains and suite run are ours too
-    if [ -n "$LOGS_SETUP" ]; then
+    # the worker-logs run was kept to read its logs: its domains and suite run
+    # are ours too, if the one-shot got as far as recording the run
+    if [ -n "$LOGS_SETUP" ] && common_xp_run_exists "$LOGS_PROJECT"; then
         common_run tdd xp destroy-domains --suite-run "$LOGS_PROJECT"
         common_run tdd xp destroy-instance --suite-run "$LOGS_PROJECT"
     fi

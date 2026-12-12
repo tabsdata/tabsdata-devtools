@@ -239,6 +239,19 @@ def test_event_field_reads_the_ok_event_of_json_lines():
         configs.event_field(lines[:1], "dirs")
 
 
+def test_event_field_reads_a_key_of_each_object_in_the_field():
+    """How a smoke script asks whether xp still records a suite run:
+    `list-instances` lists them as objects."""
+    instances = [
+        {"name": "a__logs", "file": "x"},
+        {"name": "b"},
+        "not an object",
+        {"file": "y"},
+    ]
+    lines = [json.dumps({"event": "ok", "message": "", "instances": instances}) + "\n"]
+    assert configs.event_field(lines, "instances", "name") == ["a__logs", "b"]
+
+
 def test_a_value_is_read_from_the_environment_and_answered_on_stdout(
     tmp_path, monkeypatch, capsys
 ):
