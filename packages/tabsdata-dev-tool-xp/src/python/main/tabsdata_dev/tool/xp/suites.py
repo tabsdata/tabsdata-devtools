@@ -134,6 +134,30 @@ def declared_groups(definition: pathlib.Path) -> list[str]:
         return []
 
 
+def _meant_suite(root: pathlib.Path, directory: pathlib.Path, group: str) -> str | None:
+    """The suite dir or file a group selector's name is, under its dir --
+    ``@examples/grok``, ``examples@grok`` -- as its selector, for an error to
+    offer: a dir and a group are listed together by `list-suites`, so an ``@``
+    on a dir is the likely slip. None when the name is no suite there."""
+    target = directory / group
+    try:
+        target.resolve().relative_to(root.resolve())
+    except ValueError:
+        return None
+    if target.is_dir() and lane_files(target):
+        pass
+    elif not target.with_name(target.name + ".json").is_file():
+        return None
+    return target.relative_to(root).as_posix()
+
+
+def _die_not_a_group(spec: str, meant: str) -> None:
+    state.die(
+        f"suite selector {spec!r}: {meant!r} is a suite, not a suite group; "
+        f"select it without the '@': --suite {meant}"
+    )
+
+
 def _group_lanes(
     root: pathlib.Path, spec: str
 ) -> tuple[pathlib.Path, list[pathlib.Path]] | None:
@@ -145,17 +169,23 @@ def _group_lanes(
     if "@" not in spec:
         return None
     where, group = spec.rsplit("@", 1)
+    directory = root / where.strip("/") if where.strip("/") else root
+    meant = _meant_suite(root, directory, group)
     if not _GROUP_RE.fullmatch(group):
+        if meant:
+            _die_not_a_group(spec, meant)
         state.die(
             f"suite selector {spec!r}: {group!r} is no suite group name (a lower-case "
-            "letter, then lower-case letters, digits, underscores or dashes)"
+            "letter, then lower-case letters, digits, underscores or dashes); "
+            "`tdd xp list-suites` lists the groups, each with its '@'"
         )
-    directory = root / where.strip("/") if where.strip("/") else root
     if not directory.is_dir():
         state.die(f"suite selector {spec!r}: no suite dir {where!r} under {root}")
     every = lane_files(directory)
     lanes = [f for f in every if group in declared_groups(f)]
     if not lanes:
+        if meant:
+            _die_not_a_group(spec, meant)
         known = sorted({g for f in every for g in declared_groups(f)})
         state.die(
             f"no suite under {directory} is in suite group {group!r}"
@@ -178,8 +208,8 @@ def suite_dirs(root: pathlib.Path) -> list[str]:
     )
 
 
-def suite_groups(root: pathlib.Path) -> list[dict]:
-    """Every dir under `root` that a selector runs as a group, at every level --
+def selectable_dirs(root: pathlib.Path) -> list[dict]:
+    """Every dir under `root` that a selector runs, at every level --
     ``container-connectors``, ``container-connectors/postgres`` -- with the
     number of lanes it fans out to; ``manual`` for a ``_`` dir, or one under
     it, which runs only when named. In path order, ``/``-separated on every OS."""

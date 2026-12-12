@@ -82,34 +82,38 @@ def cmd_list_suites(args) -> tuple[str, dict]:
         )
         for r in rows
     ]
-    dirs = suites.suite_groups(root)
+    dirs = suites.selectable_dirs(root)
     tagged = sorted({g for r in rows for g in r["groups"]})
-    groups = [(d["suite"], d["lanes"], d["manual"]) for d in dirs] + [
-        (f"@{g}", sum(g in r["groups"] for r in rows), False) for g in tagged
-    ]
-    named = max(len(g) for g, _, _ in groups) if groups else 0
+    counted = [(f"@{g}", sum(g in r["groups"] for r in rows)) for g in tagged]
+    named = max([len(d["suite"]) for d in dirs] + [len(g) for g, _ in counted] + [0])
+    # The dirs and the groups are two kinds of selector, one written without an
+    # '@' and one with: listed under one heading, an '@' on a dir was the slip.
     text = (
         f"{len(rows)} suite(s), {where} ({root})\n"
         + "\n".join(lines)
-        + f"\n{len(groups)} group(s), each a --suite that runs all its lanes:\n"
+        + f"\n{len(dirs)} suite dir(s), --suite <dir> runs every suite under it:\n"
         + "\n".join(
             (
-                f"  {g:<{named}}  lanes={n:<3}  (manual: runs only when named)"
-                if manual
-                else f"  {g:<{named}}  lanes={n}"
+                f"  {d['suite']:<{named}}  lanes={d['lanes']:<3}  (manual: runs only when named)"
+                if d["manual"]
+                else f"  {d['suite']:<{named}}  lanes={d['lanes']}"
             )
-            for g, n, manual in groups
+            for d in dirs
         )
-        + "\n  --suite <type>/<name> = one descriptor; --suite <type> = every *.json at or "
-        "under it, one instance/project per file; --suite [<type>]@<group> = the ones "
-        "in that suite group"
+        + f"\n{len(counted)} suite group(s), --suite @<group> runs the suites that declare "
+        "it, --suite <dir>@<group> those under <dir>:\n"
+        + "\n".join(f"  {g:<{named}}  lanes={n}" for g, n in counted)
+        + ("\n" if counted else "")
+        + "  --suite <dir>/<name> = one suite; --suite <dir> = every suite at or under "
+        "it, one instance/project per file; --suite [<dir>]@<group> = the ones in that "
+        "suite group"
     )
     return text, {
         "root": str(root),
         "builtin": not override,
         "suites": rows,
         "dirs": suites.suite_dirs(root),
-        "suite_groups": dirs,
+        "selectable_dirs": dirs,
         "groups": tagged,
     }
 

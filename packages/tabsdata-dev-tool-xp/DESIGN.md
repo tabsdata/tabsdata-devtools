@@ -791,7 +791,9 @@ letters, digits, underscores or dashes. `--suite @incrementals` runs every lane 
 dir's fan-out passes them. A selection is a group run like a dir's: its path is `<dir>/@<group>`,
 a path that names it, so its label is `cloud-connectors@formats`, its project token
 `cloud_connectors_formats` and its lanes their paths under the dir. A group no lane declares
-fails naming the groups there are; `list-suites` shows each suite's. For a connector's
+fails naming the groups there are; `list-suites` shows each suite's. A group selector whose name
+is a suite dir or file (`@examples/grok`, `examples@grok`) fails offering that suite without the
+`@`: dirs and groups are both selectors, so an `@` on a dir is the likely slip. For a connector's
 incremental, format, schema-evolution and CDC suites, which live in the connector's own dir, and
 run together across connectors by group. Rejected: a dir per concern beside the connector dirs
 (a connector's suites split across the tree, and its code with them), and groups derived from
@@ -844,9 +846,10 @@ so a list refuses them, and every selector is resolved before the first child st
 `list-suites` reports what `ALL` stands for as `dirs` (`suites.suite_dirs`, the one
 definition of it), so the smoke scripts expand `--xp-suites ALL` the way xp does and keep a
 stage and a named project per dir -- which a one-shot over many selectors would refuse.
-It lists the groups too, after the lanes and as `suite_groups`: every dir a `--suite` runs as a
-group, at every level, with its lane count, a `_` dir marked as run only when named, then each
-declared `@group`. A tree that nests by concern (`cross-cutting-connectors/cdc`) is selected by
+It lists the selectors too, after the lanes, in two sections: the suite dirs, as
+`selectable_dirs` -- every dir a `--suite` runs, at every level, with its lane count, a `_` dir
+marked as run only when named -- then the suite groups, each declared `@group` with its lanes.
+Two headings, not one: listed together as "groups", a dir read as one and was given an `@`. A tree that nests by concern (`cross-cutting-connectors/cdc`) is selected by
 its dirs far more than by its files, and those were nowhere to be read but the tree itself.
 
 The pointer store is `<tdd_dir>/data/xp/`: `i-<R>` for a suite run (a definition file is

@@ -290,6 +290,24 @@ def test_a_suite_group_selects_its_lanes_across_the_tree(xp_root, capsys):
         suites.resolve("conn@cdc", root)
     with pytest.raises(state.XpError, match="no suite group name"):
         suites.resolve("@Bad", root)
+    # A suite dir or file named as a group is a slip the error answers.
+    for spec, meant in (
+        ("@conn/s3", "conn/s3"),
+        ("@conn", "conn"),
+        ("conn@pg", "conn/pg"),
+        ("@conn/s3/source", "conn/s3/source"),
+    ):
+        with pytest.raises(
+            state.XpError,
+            match=re.escape(
+                f"{meant!r} is a suite, not a suite group; select it "
+                f"without the '@': --suite {meant}"
+            ),
+        ):
+            suites.resolve(spec, root)
+    with pytest.raises(state.XpError, match="is no suite group name") as nowhere:
+        suites.resolve("@../conn", root)
+    assert "is a suite" not in str(nowhere.value)
     assert (
         _run(
             ["create-instance", "--suite", "conn@incrementals", *_suites_dir(xp_root)]
@@ -4391,9 +4409,9 @@ def test_a_kept_groups_note_names_its_lanes_projects(xp_root, monkeypatch, capsy
     assert "destroy-project --project demo_1 --force" in note
 
 
-def test_list_suites_lists_the_groups_a_selector_runs(xp_root, capsys):
-    """Every dir a --suite runs as a group, at every level, with its lanes; a
-    `_` dir marked as run only when named; and every @group declared."""
+def test_list_suites_lists_the_dirs_and_the_groups_a_selector_runs(xp_root, capsys):
+    """Every dir a --suite runs, at every level, with its lanes, a `_` dir marked
+    as run only when named; then, apart, every @group declared, with its."""
     root = xp_root / "suites"
     for rel, groups in (
         ("conn/pg/source", ["incrementals"]),
@@ -4407,7 +4425,7 @@ def test_list_suites_lists_the_groups_a_selector_runs(xp_root, capsys):
     (root / "conn" / "pg" / "functions").mkdir()  # code, not a group
     assert _run(["list-suites", *_suites_dir(xp_root), "--format", "json"]) == 0
     listed = json.loads(capsys.readouterr().out.splitlines()[-1])
-    assert listed["suite_groups"] == [
+    assert listed["selectable_dirs"] == [
         {"suite": "conn", "lanes": 2, "manual": False},
         {"suite": "conn/_volume", "lanes": 1, "manual": True},
         {"suite": "conn/pg", "lanes": 1, "manual": False},
@@ -4417,8 +4435,15 @@ def test_list_suites_lists_the_groups_a_selector_runs(xp_root, capsys):
     assert listed["groups"] == ["incrementals"]
     assert _run(["list-suites", *_suites_dir(xp_root)]) == 0
     out = capsys.readouterr().out
-    assert "6 group(s), each a --suite that runs all its lanes:" in out
+    assert "\n5 suite dir(s), --suite <dir> runs every suite under it:\n" in out
     assert re.search(
         r"\n  conn/_volume\s+lanes=1\s+\(manual: runs only when named\)", out
     )
-    assert re.search(r"\n  @incrementals\s+lanes=1", out)
+    # The groups come apart from the dirs, after them, and only they carry an '@'.
+    dirs, groups = out.split("\n1 suite group(s), --suite @<group> runs the suites")
+    assert "@" not in "".join(
+        line
+        for line in dirs.splitlines()
+        if line.startswith("  ") and "domains=" not in line
+    )
+    assert re.search(r"\n  @incrementals\s+lanes=1\n", groups)
