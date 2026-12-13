@@ -10,3 +10,4 @@ aws
 az
 gcloud
 snow
+databricks

@@ -5,7 +5,7 @@
 [project]
 name = "tabsdata-dev-tool-admin"
 dynamic = ["version"]
-description = "run the aws, az, gcloud or snow CLI as the administrator of a cloud admin system (adminaws, adminazure, admingcp, adminsnowflake)"
+description = "run the aws, az, gcloud, snow or databricks CLI as the administrator of a cloud admin system (adminaws, adminazure, admingcp, adminsnowflake, admindatabricks)"
 requires-python = ">=3.11"
 dependencies = [
     "tabsdata-dev-common-core",

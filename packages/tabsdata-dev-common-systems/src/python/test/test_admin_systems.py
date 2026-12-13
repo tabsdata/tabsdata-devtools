@@ -2,7 +2,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""adminaws, adminazure, admingcp: a cloud account's administrator credentials
+"""adminaws, adminazure, admingcp, adminsnowflake, admindatabricks: a cloud account's administrator credentials
 as credential-only systems -- their fields, their 1Password items, the GCP key
 check, no domains and no port slot -- and `tdd admin`, which defaults to them."""
 
@@ -41,6 +41,13 @@ FIELDS = {
         "warehouse",
         "expires_on",
     ],
+    "admindatabricks": [
+        "host",
+        "admin_user",
+        "client_id",
+        "client_secret",
+        "expires_on",
+    ],
     "admingcp": [
         "project_id",
         "service_account_name",
@@ -50,7 +57,14 @@ FIELDS = {
         "expires_on",
     ],
 }
-SECRETS = {"access_key", "secret_key", "secret_value", "secret_json", "pat"}
+SECRETS = {
+    "access_key",
+    "secret_key",
+    "secret_value",
+    "secret_json",
+    "pat",
+    "client_secret",
+}
 # What a create may leave blank: a secret's expiry, but for Snowflake, whose
 # PAT always expires -- there the warehouse.
 OPTIONAL = {"adminsnowflake": ["WAREHOUSE"]}

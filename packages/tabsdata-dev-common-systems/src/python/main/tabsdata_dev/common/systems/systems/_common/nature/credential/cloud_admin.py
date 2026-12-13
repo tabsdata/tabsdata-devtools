@@ -3,9 +3,9 @@
 #
 
 """``CloudAdmin`` -- the nature of a cloud account's administrator credentials
-(adminaws, adminazure, admingcp, adminsnowflake): who the admin is, in which account, and the
-secret that signs in as them. `tdd admin aws|az|gcloud|snow` runs the cloud's CLI with
-the system's descriptor.
+(adminaws, adminazure, admingcp, adminsnowflake, admindatabricks): who the admin
+is, in which account, and the secret that signs in as them. `tdd admin
+aws|az|gcloud|snow|databricks` runs the cloud's CLI with the system's descriptor.
 
 Credentials alone, like every credential account: create reads the
 ``<ENV_PREFIX>__<KEY>`` values -- what `tdd env set --secrets --vault

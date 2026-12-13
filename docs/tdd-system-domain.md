@@ -23,8 +23,8 @@ starts from these two.
   domain is a Glue database; AWS setup in the system tool's [README](../packages/tabsdata-dev-tool-system/README.md)),
   credential-only services (anthropic, openai, typesafe, salesforce, dev, and docker, the Docker account Docker
   Scout signs in with) and the cloud admin accounts (adminaws,
-  adminazure, admingcp, adminsnowflake: an account's administrator credentials, created from `tdd env set --secrets
-  --vault @admin` and run with by `tdd admin aws|az|gcloud|snow`; they hold no domains and take no port slot; setup in
+  adminazure, admingcp, adminsnowflake, admindatabricks: an account's administrator credentials, created from `tdd
+  env set --secrets --vault @admin` and run with by `tdd admin aws|az|gcloud|snow|databricks`; they hold no domains and take no port slot; setup in
   the [admin tool's README](../packages/tabsdata-dev-tool-admin/README.md)).
   3 run natively, from binaries tdd downloads: postgresnative, postgresnativepgvector and llamacpp, a local LLM
   (see [Local LLM](#local-llm)).
@@ -54,7 +54,8 @@ Setup takes a running docker, a signed-in 1Password CLI (`op`) and four commands
    descriptor, so daily use needs `--crypto` alone.
 3. Create the systems you need: `tdd system create --type postgres` makes one named `postgres`.
    `--type mysql,postgres,fs` makes several; `--type ALL` makes every type but llamacpp (made only by name) and
-   the admin ones (`adminaws`, `adminazure`, `admingcp`, `adminsnowflake`: a cloud account's root credentials); the
+   the admin ones (`adminaws`, `adminazure`, `admingcp`, `adminsnowflake`, `admindatabricks`: a cloud account's root
+   credentials); the
    remote ones fail unless their secrets are loaded. `--type ALL --admin` makes the admin ones and nothing
    else; `destroy --sys ALL` leaves them alone the same way. `tdd system fetch-bin --type T` pre-pulls images.
 4. Check: `tdd system list`, then `tdd system status --sys ALL`.

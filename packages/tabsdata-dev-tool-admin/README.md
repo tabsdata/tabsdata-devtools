@@ -4,9 +4,10 @@ Copyright 2026 Tabsdata Inc.
 
 # tdd admin
 
-`tdd admin aws|az|gcloud|snow` runs the cloud's CLI as an account's administrator; each subcommand
-is named after the CLI it runs (`snow` is the Snowflake CLI). The administrator is a cloud admin
-system -- `adminaws`, `adminazure`, `admingcp` or `adminsnowflake` -- created once from its
+`tdd admin aws|az|gcloud|snow|databricks` runs the cloud's CLI as an account's administrator; each
+subcommand is named after the CLI it runs (`snow` is the Snowflake CLI). The administrator is a
+cloud admin system -- `adminaws`, `adminazure`, `admingcp`, `adminsnowflake` or `admindatabricks`
+-- created once from its
 1Password item in the vault `dev_admin_cloud` (alias `@admin`), like any other system:
 
 ```sh
@@ -22,7 +23,7 @@ tdd admin aws s3 ls                             # any aws command, as that admin
 does), never the environment. The admin systems hold no domains and take no port slot.
 
 Nothing of your own reaches the CLI: no profile, login or configuration in `~` is read or
-written, and what az, gcloud and snow need on disk lives in a scratch folder removed when the
+written, and what az, gcloud, snow and databricks need on disk lives in a scratch folder removed when the
 command ends (Ctrl-C and `kill` included). The design is in [DESIGN.md](DESIGN.md). Not supported on
 Windows.
 
@@ -35,6 +36,7 @@ by step below), how to check the values, and how to file the item.
 | `adminazure` | `ADMINAZURE` | `admin_user`, `app_registration_name`, `secret_name`, `tenant_id`, `client_id`, **`secret_value`**, `expires_on` |
 | `admingcp` | `ADMINGCP` | `project_id`, `service_account_name`, `organization_id`, `admin_user`, **`secret_json`**, `expires_on` |
 | `adminsnowflake` | `ADMINSNOWFLAKE` | `account`, `account_locator`, `admin_user`, `pat_name`, **`pat`**, `role`, `warehouse`, `expires_on` |
+| `admindatabricks` | `ADMINDATABRICKS` | `host`, `admin_user`, `client_id`, **`client_secret`**, `expires_on` |
 
 `expires_on` is the secret's expiry as `YYYY-MM-DD`, blank when it does not expire -- required
 for Snowflake, whose PAT always does; `tdd admin <cli> --status` warns from 14 days before it. Every item
@@ -311,14 +313,57 @@ echo "expected: the account locator, $ADMIN_USER, $ROLE"
 "Network policy is required" is the user without a network policy, or this address not in it;
 "Incorrect username or password" a wrong user or PAT (or one that expired).
 
+## Databricks
+
+The administrator is a service principal of its own, `tabsdata-dev-admin`, signing in with an
+OAuth secret (machine-to-machine): no person's account, and no personal access token. You need
+to be an account admin (to create it) and an admin of the workspace (to add it there). The
+console's labels move between releases; the steps are these.
+
+1. **`host`.** The workspace's URL, as the browser shows it when you are in the workspace:
+   `https://dbc-xxxxxxxx-xxxx.cloud.databricks.com` (AWS), `https://adb-....azuredatabricks.net`
+   (Azure) or `https://....gcp.databricks.com` (GCP). No path after the host.
+2. **`admin_user`, `client_id`.** In the account console (<https://accounts.cloud.databricks.com>
+   on AWS): **User management** > **Service principals** > **Add service principal**, name
+   `tabsdata-dev-admin` -- `admin_user`. Open it: its **Application ID** is `client_id`.
+3. **`client_secret`, `expires_on`.** The service principal > **Secrets** > **Generate secret**,
+   with the longest lifetime your policy allows (two years at most). Copy the **Secret** --
+   `client_secret`; it is shown this once. `expires_on` is the day the lifetime ends.
+4. **Admin rights.** A service principal has none until given them:
+   - the workspace: in the workspace, **Settings** > **Identity and access** > **Service
+     principals** > **Add service principal** > `tabsdata-dev-admin`; then **Groups** > `admins`
+     > **Add members** > `tabsdata-dev-admin`. `tdd admin databricks --status` warns when it is
+     not in `admins`.
+   - Unity Catalog: a workspace admin does not own the catalogs. To grant on every catalog, make
+     it a metastore admin: account console > **Catalog** > the metastore > **Metastore Admin** >
+     **Edit** (a group it belongs to, or itself). To administer one catalog only, make it that
+     catalog's owner instead.
+
+**Check the values**: the CLI takes them from its environment, with no config file, so no profile
+of yours is read. A service principal's `userName` is its application ID.
+
+```sh
+HOST='<host>' CLIENT_ID='<client_id>' CLIENT_SECRET='<client_secret>'
+cfg="$(mktemp -d)"
+env -i PATH="$PATH" HOME="$cfg" DATABRICKS_CONFIG_FILE=/dev/null DATABRICKS_CACHE_DIR="$cfg" \
+  DATABRICKS_AUTH_TYPE=oauth-m2m DATABRICKS_HOST="$HOST" \
+  DATABRICKS_CLIENT_ID="$CLIENT_ID" DATABRICKS_CLIENT_SECRET="$CLIENT_SECRET" \
+  databricks current-user me --output json
+rm -rf "$cfg"
+echo "expected: userName $CLIENT_ID, displayName the service principal's name, a group 'admins'"
+```
+
+`invalid_client` ("Client authentication failed") is a wrong client ID or secret, or one that
+expired, or a service principal that was never added to that workspace.
+
 A value on a command line (az's and snow's `--password`, gcloud's `--key-file` path) is visible to
 other users of the machine while the call runs: check on a machine of your own.
 
 ## File the item
 
 The template is the system's, as for every system; replace every `?`, and make `expires_on` an
-empty string when the secret does not expire (Snowflake's always does; its `warehouse` may be
-empty).
+empty string when the secret does not expire (Snowflake's and Databricks's always do;
+Snowflake's `warehouse` may be empty).
 
 ```sh
 tdd system 1p-template --type adminaws > adminaws.json
@@ -350,7 +395,7 @@ template.
 
 ```sh
 tdd env set --crypto --secrets --vault @admin   # ADMINAWS__<FIELD>, ADMINAZURE__..., ...
-tdd system create --type adminaws,adminazure,admingcp,adminsnowflake   # each its own <TYPE>__<FIELD>
+tdd system create --type adminaws,adminazure,admingcp,adminsnowflake,admindatabricks   # each its own <TYPE>__<FIELD>
 tdd env unset --secrets
 ```
 
@@ -371,14 +416,21 @@ tdd admin aws --status        # account and user
 tdd admin az --status         # tenant and client (az signs in to a scratch folder every run)
 tdd admin gcloud --status     # organization, project and service account
 tdd admin snow --status       # account, locator, user and role, and the PAT's days left
+tdd admin databricks --status # workspace and service principal, and whether it is a workspace admin
 tdd admin aws s3 ls
 tdd admin gcloud projects list --filter="parent.id=<organization_id>"
 tdd admin aws --sys adminaws_prod iam list-users
 tdd admin snow sql -q "show users"
+tdd admin databricks catalogs list
+tdd admin databricks grants update catalog <catalog> --json \
+  '{"changes": [{"principal": "<user or group>", "add": ["USE_CATALOG", "USE_SCHEMA", "CREATE_SCHEMA"]}]}'
 ```
 
 Every argument after the cloud word is the CLI's, `--help` included, but a leading `--sys NAME`
 or `--status`; `--` ends those. aws runs in the environment's region, `us-east-1` when none is
 set (the config file, and its region, are not read). az signs in afresh every run, into a scratch
 folder: no extensions or defaults of yours carry over. snow runs with one connection, `admin`, the
-default: no connection of yours is there, and `-c`/`--connection` names nothing else.
+default: no connection of yours is there, and `-c`/`--connection` names nothing else. databricks
+runs against the system's workspace only: no profile of yours is there (`--profile` names
+nothing), and `databricks account ...` commands, which go to the account console's host, are not
+this system's.

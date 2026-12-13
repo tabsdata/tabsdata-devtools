@@ -58,6 +58,13 @@ META = {
         "WAREHOUSE": "",
         "EXPIRES_ON": "2099-01-01",
     },
+    "admindatabricks": {
+        "HOST": "dbc-1.cloud.databricks.com/",
+        "ADMIN_USER": "tabsdata-dev-admin",
+        "CLIENT_ID": "app-1",
+        "CLIENT_SECRET": "dose-s3cr3t",
+        "EXPIRES_ON": "2099-01-01",
+    },
     "admingcp": {
         "PROJECT_ID": "p1",
         "SERVICE_ACCOUNT_NAME": "admin",
@@ -83,7 +90,7 @@ def fake(tmp_path, monkeypatch, resource_folder):
     stand-ins write."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name in ("aws", "az", "gcloud", "snow"):
+    for name in ("aws", "az", "gcloud", "snow", "databricks"):
         shutil.copy(resource_folder / "fake_cli.sh", bin_dir / name)
         (bin_dir / name).chmod(0o755)
     shutil.copy(resource_folder / "fake_tdd_exe.sh", bin_dir / "tdd-exe")
@@ -311,7 +318,7 @@ def test_sweep_removes_the_folders_of_runs_that_are_gone(tmp_path):
 
 
 @pytest.mark.parametrize("how", ["sigterm", "ctrl-c"])
-@pytest.mark.parametrize("cloud", ["az", "gcloud", "snow"])
+@pytest.mark.parametrize("cloud", ["az", "gcloud", "snow", "databricks"])
 def test_the_scratch_folder_goes_when_the_run_is_stopped(fake, how, cloud):
     """A SIGTERM to `tdd admin` alone, or a Ctrl-C to its process group (what
     a terminal sends): the CLI is stopped and the scratch folder removed."""
@@ -425,3 +432,82 @@ def test_snow_status_reports_snows_own_error(fake, monkeypatch, capsys):
         "snow sql failed (status 1): 390422 (08001): Network policy is required."
     )
     assert len(_calls(fake, "snow")) == 2
+
+
+def test_databricks_gets_the_secret_and_no_profile_or_variable_of_the_users(
+    fake, monkeypatch, capsys
+):
+    monkeypatch.setenv("DATABRICKS_TOKEN", "my-own-pat")
+    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "personal")
+    monkeypatch.setenv("DATABRICKS__TOKEN", "the-databricks-system's")
+    monkeypatch.setenv("ADMINDATABRICKS__CLIENT_SECRET", "left-from-a-create")
+    code, _, _ = _run(
+        ["databricks", "catalogs", "list", "--output", "json"], monkeypatch, capsys
+    )
+    assert code == 0
+    assert _calls(fake, "databricks") == ["catalogs list --output json"]
+    env = _env(fake, "databricks")
+    # a host written without its scheme, or with a trailing slash, is a URL
+    assert env["DATABRICKS_HOST"] == "https://dbc-1.cloud.databricks.com"
+    assert env["DATABRICKS_CLIENT_ID"] == "app-1"
+    assert env["DATABRICKS_CLIENT_SECRET"] == "dose-s3cr3t"
+    assert env["DATABRICKS_AUTH_TYPE"] == "oauth-m2m"
+    assert env["DATABRICKS_CONFIG_FILE"] == os.devnull
+    for name in (
+        "DATABRICKS_TOKEN",
+        "DATABRICKS_CONFIG_PROFILE",
+        "DATABRICKS__TOKEN",
+        "ADMINDATABRICKS__CLIENT_SECRET",
+    ):
+        assert name not in env
+    cache = pathlib.Path(env["DATABRICKS_CACHE_DIR"])
+    assert cache.parent.name.startswith(scratch.PREFIX)
+    assert list(fake.temp.iterdir()) == []
+
+
+def test_databricks_status_names_the_workspace_and_the_service_principal(
+    fake, monkeypatch, capsys
+):
+    code, events, _ = _run(["databricks", "--status"], monkeypatch, capsys)
+    assert code == 0, events
+    ok = events[-1]
+    assert ok["host"] == "https://dbc-1.cloud.databricks.com"
+    assert (ok["client_id"], ok["service_principal"]) == ("app-1", "tabsdata-dev-admin")
+    assert ok["workspace_admin"] is True and ok["expires_on"] == "2099-01-01"
+    assert not [e for e in events if e["event"] == "warn"]
+    assert _calls(fake, "databricks") == ["current-user me --output json"]
+
+
+def test_databricks_status_fails_when_the_secret_is_another_principals(
+    fake, monkeypatch, capsys
+):
+    _descriptor(
+        fake,
+        "admindatabricks",
+        "admindatabricks",
+        META["admindatabricks"] | {"CLIENT_ID": "app-2"},
+    )
+    code, events, _ = _run(["databricks", "--status"], monkeypatch, capsys)
+    assert code == 1
+    assert "client ID 'app-1', not the item's 'app-2'" in events[-1]["message"]
+
+
+def test_databricks_status_warns_when_it_is_not_a_workspace_admin(
+    fake, monkeypatch, capsys
+):
+    monkeypatch.setenv("FAKE_DATABRICKS_GROUP", "users")
+    code, events, _ = _run(["databricks", "--status"], monkeypatch, capsys)
+    assert code == 0
+    (warn,) = [e for e in events if e["event"] == "warn"]
+    assert "not in the workspace's 'admins' group" in warn["message"]
+    assert events[-1]["workspace_admin"] is False
+
+
+def test_databricks_status_reports_the_clis_own_error(fake, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_DATABRICKS_FAIL", "error getting token: invalid_client")
+    code, events, _ = _run(["databricks", "--status"], monkeypatch, capsys)
+    assert code == 1
+    assert events[-1]["message"] == (
+        "databricks current-user me failed (status 1): "
+        "error getting token: invalid_client"
+    )

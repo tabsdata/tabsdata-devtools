@@ -4,10 +4,11 @@
 
 """``tdd admin`` -- a cloud's CLI, run as a cloud admin system's administrator.
 
-    tdd admin aws|az|gcloud|snow [--sys NAME] [--status] [ARGS...]
+    tdd admin aws|az|gcloud|snow|databricks [--sys NAME] [--status] [ARGS...]
 
 The credentials are system NAME's descriptor (default: adminaws, adminazure,
-admingcp, adminsnowflake, the system `tdd system create --type <type>` makes), read through
+admingcp, adminsnowflake, admindatabricks, the system `tdd system create --type
+<type>` makes), read through
 `tdd system info` -- so the crypto key, as for every descriptor, and nothing
 else of the environment. A system of another type, or a field the CLI needs
 left blank, fails the run. The CLI runs with them and with nothing of the
@@ -23,6 +24,10 @@ user's own: no profile, login or configuration in `~` is read or written.
 - snow: a scratch SNOWFLAKE_HOME whose config.toml names one connection, filled
   from SNOWFLAKE_CONNECTIONS_ADMIN_* (the PAT as its password), so no secret is
   written; any SNOWFLAKE_* of the user's dropped.
+- databricks: the workspace and the service principal's OAuth secret as
+  DATABRICKS_HOST/DATABRICKS_CLIENT_ID/DATABRICKS_CLIENT_SECRET, the method
+  pinned to oauth-m2m, the config file /dev/null and the cache a scratch
+  folder; any DATABRICKS_* of the user's dropped.
 
 Everything written goes to a scratch folder removed on the way out, Ctrl-C and
 SIGTERM included (see :mod:`.scratch`). ``--status`` runs no command of the
@@ -48,8 +53,9 @@ from tabsdata_dev.tool.admin import scratch
 
 NAME = "admin"
 DESCRIPTION = (
-    "run the aws, az, gcloud or snow CLI as the administrator of a cloud admin "
-    "system (adminaws, adminazure, admingcp, adminsnowflake)"
+    "run the aws, az, gcloud, snow or databricks CLI as the administrator of a "
+    "cloud admin system (adminaws, adminazure, admingcp, adminsnowflake, "
+    "admindatabricks)"
 )
 NOT_ON_WINDOWS = f"tdd {NAME} is not supported on Windows"
 #: The vault the admin systems' items live in, by its alias (1p:dev_admin_cloud):
@@ -57,7 +63,13 @@ NOT_ON_WINDOWS = f"tdd {NAME} is not supported on Windows"
 ADMIN_VAULT = "@admin"
 #: The variables a sweep of that vault leaves in a shell (`<TYPE>__<FIELD>`,
 #: what the admin systems' create reads): the CLI is never handed them.
-SWEPT_PREFIXES = ("ADMINAWS__", "ADMINAZURE__", "ADMINGCP__", "ADMINSNOWFLAKE__")
+SWEPT_PREFIXES = (
+    "ADMINAWS__",
+    "ADMINAZURE__",
+    "ADMINGCP__",
+    "ADMINSNOWFLAKE__",
+    "ADMINDATABRICKS__",
+)
 PACKAGE = "tabsdata_dev.tool.admin"
 #: How near a secret's EXPIRES_ON `--status` starts warning.
 EXPIRY_WARN_DAYS = 14
@@ -85,6 +97,13 @@ CLOUDS = {
             "snow",
             "adminsnowflake",
             ("ACCOUNT", "ADMIN_USER", "PAT", "ROLE"),
+            (),
+        ),
+        Cloud(
+            "databricks",
+            "databricks",
+            "admindatabricks",
+            ("HOST", "CLIENT_ID", "CLIENT_SECRET"),
             (),
         ),
     )
@@ -428,6 +447,88 @@ def snow_status(
     }
 
 
+# ----------------------------------------------------------------- databricks
+
+#: The one way in: without it the CLI tries every method it knows in turn.
+DATABRICKS_AUTH = "oauth-m2m"
+#: The workspace group whose members administer it.
+DATABRICKS_ADMINS = "admins"
+
+
+def databricks_host(host: str) -> str:
+    """HOST as the CLI wants it: a URL. One written without its scheme (the
+    way a browser's address bar shows it) is https."""
+    host = host.strip().rstrip("/")
+    return host if "://" in host else f"https://{host}"
+
+
+def databricks_env(
+    values: dict[str, str], environ: dict[str, str], home: pathlib.Path
+) -> dict[str, str]:
+    """The workspace and the service principal's OAuth secret under the CLI's
+    own names, the method pinned to them, and no profile: the config file is
+    /dev/null (a DEFAULT profile in ~/.databrickscfg would add a token or a
+    host of the user's), and every DATABRICKS_* of the user's is dropped --
+    the `databricks` system's own DATABRICKS__* with them. The CLI keeps a
+    cache of what it learns about a host (no credential); it goes to the
+    scratch folder too."""
+    env = {
+        k: v for k, v in base_env(environ).items() if not k.startswith("DATABRICKS_")
+    }
+    env.update(
+        DATABRICKS_HOST=databricks_host(values["HOST"]),
+        DATABRICKS_CLIENT_ID=values["CLIENT_ID"],
+        DATABRICKS_CLIENT_SECRET=values["CLIENT_SECRET"],
+        DATABRICKS_AUTH_TYPE=DATABRICKS_AUTH,
+        DATABRICKS_CONFIG_FILE=os.devnull,
+        DATABRICKS_CACHE_DIR=str(home / "databricks"),
+    )
+    return env
+
+
+def databricks_error(text: str) -> str:
+    """What the CLI said went wrong: its `Error: ...` line, else its last."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    errors = [line for line in lines if line.startswith("Error:")]
+    said = errors[-1] if errors else (lines[-1] if lines else "no message")
+    return said.removeprefix("Error:").strip()
+
+
+def databricks_status(
+    exe: str, values: dict[str, str], env: dict[str, str], out: render.Renderer
+) -> tuple[str, dict]:
+    """Who the secret signs in as, in that workspace: a service principal's
+    user name is its application ID, the client ID. Not being one of the
+    workspace's `admins` is a warning, not an error: the credentials are
+    whose the item says, they just administer less than the name promises."""
+    done = scratch.run(
+        [exe, "current-user", "me", "--output", "json"], env, capture_output=True
+    )
+    if done.returncode != 0:
+        raise ToolError(
+            f"databricks current-user me failed (status {done.returncode}): "
+            f"{databricks_error((done.stderr or '') + (done.stdout or ''))}"
+        )
+    me = json.loads(done.stdout)
+    client, name = me.get("userName", ""), me.get("displayName", "")
+    _expect("client ID", client, values.get("CLIENT_ID"))
+    _expect("service principal", name, values.get("ADMIN_USER"))
+    host = env["DATABRICKS_HOST"]
+    groups = [g.get("display", "") for g in me.get("groups") or []]
+    admin = DATABRICKS_ADMINS in groups
+    if not admin:
+        out.warn(
+            f"{name or client} is not in the workspace's {DATABRICKS_ADMINS!r} "
+            "group: it is not a workspace admin"
+        )
+    return f"databricks: workspace {host} as {name or client} ({client})", {
+        "host": host,
+        "client_id": client,
+        "service_principal": name,
+        "workspace_admin": admin,
+    }
+
+
 def expiry(
     values: dict[str, str], today: datetime.date | None = None
 ) -> tuple[str, int] | None:
@@ -514,16 +615,21 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
                 az_login(exe, values, env)
             elif cloud.word == "snow":
                 env = snow_env(values, environ, home)
+            elif cloud.word == "databricks":
+                env = databricks_env(values, environ, home)
             else:
                 env = gcp_env(values, environ, home)
             if status:
-                check = {
-                    "aws": aws_status,
-                    "az": az_status,
-                    "gcloud": gcp_status,
-                    "snow": snow_status,
-                }[cloud.word]
-                message, fields = check(exe, values, env)
+                if cloud.word == "databricks":
+                    message, fields = databricks_status(exe, values, env, out)
+                else:
+                    check = {
+                        "aws": aws_status,
+                        "az": az_status,
+                        "gcloud": gcp_status,
+                        "snow": snow_status,
+                    }[cloud.word]
+                    message, fields = check(exe, values, env)
                 due = expiry(values)
                 if due:
                     fields["expires_on"], fields["days_left"] = due
@@ -552,7 +658,8 @@ def configure(p: argparse.ArgumentParser) -> None:
         "Every argument after the cloud word is the CLI's, but a leading --sys NAME "
         "or --status (`--` ends those). The credentials are system NAME's "
         "descriptor, which needs the crypto key; NAME defaults to adminaws, "
-        "adminazure, admingcp or adminsnowflake. Not supported on Windows.\n\n"
+        "adminazure, admingcp, adminsnowflake or admindatabricks. Not supported "
+        "on Windows.\n\n"
         "examples: tdd admin aws --status\n"
         "          tdd admin aws s3 ls\n"
         "          tdd admin gcloud --sys admingcp_prod projects list"
@@ -562,20 +669,23 @@ def configure(p: argparse.ArgumentParser) -> None:
         default=None,
         metavar="NAME",
         help="the cloud admin system whose credentials to use (default: the one "
-        "named after the cloud's type: adminaws, adminazure, admingcp, adminsnowflake)",
+        "named after the cloud's type: adminaws, adminazure, admingcp, "
+        "adminsnowflake, admindatabricks)",
     )
     p.add_argument(
         "--status",
         action="store_true",
         help="run no command: check the credentials reach the cloud and are the "
         "item's -- account and user (aws), tenant and client (az), organization, "
-        "project and service account (gcloud), account, user and role (snow); and "
-        "how near the secret's expiry is",
+        "project and service account (gcloud), account, user and role (snow), "
+        "workspace and service principal (databricks); and how near the secret's "
+        "expiry is",
     )
     p.add_argument(
         "cloud",
         choices=tuple(CLOUDS),
-        help="the CLI to run: aws, az (Azure), gcloud (GCP) or snow (Snowflake)",
+        help="the CLI to run: aws, az (Azure), gcloud (GCP), snow (Snowflake) or "
+        "databricks",
     )
     p.add_argument(
         "args",

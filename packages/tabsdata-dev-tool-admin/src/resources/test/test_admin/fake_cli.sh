@@ -2,7 +2,7 @@
 #
 # Copyright 2026 Tabsdata Inc.
 #
-# Stands in for aws, az, gcloud and snow (installed under each name): records its
+# Stands in for aws, az, gcloud, snow and databricks (installed under each name): records its
 # argv and the environment it got in $FAKE_DIR/<name>.calls and .env, answers
 # the calls `tdd admin --status` makes, and for `sleep` records its scratch
 # folder and waits, to be stopped.
@@ -26,6 +26,13 @@ case "$name $1 $2" in
     "gcloud organizations describe")
         printf '{"name": "organizations/%s", "displayName": "Acme"}\n' "$3" ;;
     "gcloud projects describe") printf '{"projectId": "%s"}\n' "$3" ;;
+    "databricks current-user me")
+        if [ -n "${FAKE_DATABRICKS_FAIL:-}" ]; then
+            printf 'Error: %s\n' "$FAKE_DATABRICKS_FAIL" >&2
+            exit 1
+        fi
+        printf '{"userName": "app-1", "displayName": "tabsdata-dev-admin", "groups": [{"display": "%s"}]}\n' \
+            "${FAKE_DATABRICKS_GROUP:-admins}" ;;
     "snow sql -q")
         if [ -n "${FAKE_SNOW_FAIL:-}" ]; then
             # as snow does: silent in a machine format, the message otherwise
@@ -38,7 +45,7 @@ case "$name $1 $2" in
             "${FAKE_SNOW_ROLE:-ACCOUNTADMIN}" ;;
     *" fail "*) exit 3 ;;
     *" sleep "*)
-        printf '%s\n' "${AZURE_CONFIG_DIR:-${CLOUDSDK_CONFIG:-${SNOWFLAKE_HOME:-}}}" > "$FAKE_DIR/$name.scratch"
+        printf '%s\n' "${AZURE_CONFIG_DIR:-${CLOUDSDK_CONFIG:-${SNOWFLAKE_HOME:-${DATABRICKS_CACHE_DIR:-}}}}" > "$FAKE_DIR/$name.scratch"
         sleep 30 ;;
 esac
 exit 0

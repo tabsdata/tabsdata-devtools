@@ -65,6 +65,7 @@ _SLUGS: dict[str, tuple[str, str]] = {
     "adminazure": ("adminazure", "AdminAzure"),
     "admingcp": ("admingcp", "AdminGcp"),
     "adminsnowflake": ("adminsnowflake", "AdminSnowflake"),
+    "admindatabricks": ("admindatabricks", "AdminDatabricks"),
     "awsglue": ("awsglue", "AwsGlue"),
     "llamacpp": ("llamacpp", "Llamacpp"),
     "redshiftprovisioned": ("redshiftprovisioned", "RedshiftProvisioned"),
@@ -80,7 +81,9 @@ def all_slugs() -> list[str]:
 # Types that take no host-port slot: nothing of theirs listens, and they hold
 # no domains. Named here rather than read from the classes, so assigning slots
 # imports no backend.
-NO_SLOT = frozenset({"adminaws", "adminazure", "admingcp", "adminsnowflake"})
+NO_SLOT = frozenset(
+    {"adminaws", "adminazure", "admingcp", "adminsnowflake", "admindatabricks"}
+)
 
 
 # Types made only when named: llamacpp pulls a model of several gigabytes.

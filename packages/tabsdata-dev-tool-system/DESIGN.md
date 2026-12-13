@@ -121,7 +121,7 @@ connection details kept as encrypted descriptors.
   Named alone or in a comma list, it is created as any other.
 - **Admin systems are out of reach of the broad selectors.** `is_admin` (a class flag every
   type has; true on the `cloud_admin` nature: `adminaws`, `adminazure`, `admingcp`,
-  `adminsnowflake`, a cloud account's root credentials) keeps them out of `create --type ALL`
+  `adminsnowflake`, `admindatabricks`, a cloud account's root credentials) keeps them out of `create --type ALL`
   and `destroy --sys ALL|PREFIX*`, with one line naming what was left out. `--admin` flips it:
   `ALL`/`PREFIX*` select the admin systems and nothing else, and a target *named* with `--admin`
   must be one, or the batch is refused before any child starts. A name without `--admin` runs
