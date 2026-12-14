@@ -50,7 +50,11 @@ A lane's project is `xp_<user>_<build>_<YYYYMMDD>T<hhmm>_<leaf>_<n>` (`<name>_<l
 A suite group selects lanes across the tree (`--suite @<group>`, `tdd xp list-suites` lists
 them). The smoke scripts' are `@smoke_km`, `@smoke_eks`, `@smoke_gke` and `@smoke_aks`: each
 smoke-<x>.sh runs its own by default, so a lane joins a smoke run by declaring it
-(`{"suite_groups": [...]}`, after `local_pkg`; a generated lane through its generator).
+(`{"suite_groups": [...]}`, after `local_pkg`; a generated lane through its generator). `@smoke_snow`
+is what runs against tabsdata on Snowflake: every lane the cloud clusters' smokes run (`@smoke_eks`,
+`@smoke_gke` and `@smoke_aks` together), and none of `@smoke_km`'s own, whose systems are
+containers on the machine that a server in Snowflake cannot reach. Run it with `--post-conn snow`
+when its connections need their access approved.
 
 `examples/demo/_live/local` is a demo of a project that keeps changing, all on local systems:
 MySQL read by a cron publisher, a Postgres CDC stream, a Kafka stream whose messages change shape

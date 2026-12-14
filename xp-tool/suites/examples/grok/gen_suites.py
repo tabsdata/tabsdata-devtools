@@ -290,11 +290,12 @@ def as_stages(doc: dict) -> list:
     return stages
 
 
-#: Each lane's suite groups: the smoke scripts' (smoke-<x>.sh runs @smoke_<x>).
+#: Each lane's suite groups: the smoke scripts' (smoke-<x>.sh runs @smoke_<x>),
+#: smoke_snow being what runs against tabsdata on Snowflake.
 SUITE_GROUPS = {
     "examples": ["smoke_km"],
-    "s3_examples": ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km"],
-    "s3_world_csv": ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km"],
+    "s3_examples": ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km", "smoke_snow"],
+    "s3_world_csv": ["smoke_aks", "smoke_eks", "smoke_gke", "smoke_km", "smoke_snow"],
 }
 
 

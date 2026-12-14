@@ -9,7 +9,8 @@
     "suite_groups": [
       "smoke_eks",
       "smoke_gke",
-      "smoke_km"
+      "smoke_km",
+      "smoke_snow"
     ]
   },
   {

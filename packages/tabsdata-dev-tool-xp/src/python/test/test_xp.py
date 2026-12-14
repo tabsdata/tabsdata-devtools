@@ -4383,6 +4383,8 @@ def test_the_smoke_groups_hold_what_the_smoke_scripts_ran():
         "smoke_eks": lanes(*cloud, "cloud-connectors"),
         "smoke_gke": lanes(*cloud, "cloud-connectors"),
         "smoke_aks": lanes(*cloud, "cloud-connectors/az"),
+        # tabsdata on Snowflake: everything a cluster in a cloud runs
+        "smoke_snow": lanes(*cloud, "cloud-connectors"),
     }
     for group, want in expected.items():
         _, files = suites._group_lanes(root, f"@{group}")
