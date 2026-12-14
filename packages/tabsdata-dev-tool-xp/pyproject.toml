@@ -37,6 +37,7 @@ sources = ["src/python/main"]
 [tool.hatch.build.targets.wheel.force-include]
 "../../xp-tool/suites" = "tabsdata_dev/tool/xp/xp-tool/suites"
 "../../xp-tool/connections" = "tabsdata_dev/tool/xp/xp-tool/connections"
+"../../xp-tool/scripts" = "tabsdata_dev/tool/xp/xp-tool/scripts"
 
 [tool.pytest.ini_options]
 testpaths = ["src/python/test"]

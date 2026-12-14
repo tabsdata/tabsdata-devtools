@@ -47,6 +47,10 @@ class Run:
     secret_env: str = DEFAULT_SECRET_ENV
     # --profile: tdk's connection profile, None = tdk's default connection.
     profile: str | None = None
+    # --post-conn: the script run after each connection is created, by its
+    # name under the scripts dir; --scripts-dir: that dir, None = the built-in.
+    post_conn: str | None = None
+    scripts_dir: str | None = None
     # Multi-phase group run: lane token -> the phase it died in. None = no
     # multi-phase run is active (a lone fan-out is fatal on its own).
     lanes: dict[str, str] | None = None
@@ -66,6 +70,8 @@ def bind(out: render.Renderer, args) -> None:
         fail_fast=bool(getattr(args, "fail_fast", False)),
         secret_env=getattr(args, "secret_env", None) or DEFAULT_SECRET_ENV,
         profile=getattr(args, "profile", None) or None,
+        post_conn=getattr(args, "post_conn", None) or None,
+        scripts_dir=getattr(args, "scripts_dir", None) or None,
     )
 
 

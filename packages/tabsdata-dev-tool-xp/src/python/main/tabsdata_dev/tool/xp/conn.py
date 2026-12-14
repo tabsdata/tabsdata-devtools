@@ -170,6 +170,11 @@ def mysql_server_id(owner: str) -> int:
     return SERVER_ID_FLOOR + int.from_bytes(digest[:8], "big") % span
 
 
+def parse_conn(text: str) -> dict:
+    """A prepared connection document (`prepare_conn`'s YAML) as a mapping."""
+    return yaml.safe_load(text)
+
+
 def prepare_conn(
     template: pathlib.Path, descriptor: dict, owner: str | None = None
 ) -> str:

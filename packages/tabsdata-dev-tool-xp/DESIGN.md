@@ -369,6 +369,40 @@ times the phases, `--dry-run` prints the commands.
   digit) -- so the step reaches tdk's default connection, as xp's own calls do. Elsewhere in
   an argument the token is the empty string. `${td:...}`, not `${xp:...}`: it is tdk's
   setting, not the run's.
+- `--post-conn SCRIPT` runs a script after each source or destination collection is created
+  with its connection (`project.post_conn`, called from `create_collections` right after `tdk
+  collection create`): the place to configure what a connection needs outside tabsdata -- a
+  firewall rule or a private endpoint for the host it names. SCRIPT is the file name of an
+  executable in the scripts dir (`suites.script`): a shell script, a binary, whatever the OS
+  runs -- xp chooses no interpreter for it. The scripts dir is `--scripts-dir DIR`, else the built-in `xp-tool/scripts/`,
+  which sits beside `suites/` and `connections/`, is found the same way in both layouts
+  (`builtin_root`) and is force-included into the wheel with them. A name that is no script
+  there, or that leaves the dir, is refused before the run does anything (`body` resolves it
+  first), not minutes later at the first connection; so is, off Windows, a file without the
+  executable bit. Built in: `snow`, `eks`, `gke`, `aks` and `km`, POSIX shell scripts committed
+  executable (a wheel carries the mode), placeholders that read the document and do nothing,
+  but `snow`, which keeps it as `/tmp/<connection_id>.json` (owner-only: it holds
+  the connection's secrets). They do not run on Windows, where a script of the dir has to be
+  an `.exe` or a `.cmd`; xp's clusters and its smoke scripts are Unix's too.
+  The script reads one JSON document on stdin: `project`, `project_id`, `collection`,
+  `collection_id`, `connection_id` and `connection`, the connection document as xp sent it. It is
+  indented, a field a line, so a script that keeps or logs it leaves one a person can read.
+  Stdin, not arguments or the environment: the document holds the connection's secrets, and
+  both of those are readable by other processes. The ids are read back with `tdk collection
+  get`, since `collection create` answers a short record without the project's and the
+  connection's. Not run for a compute-only collection, for one that already existed (its
+  connection was not created now) or under `--dry-run`. Collections are created several at
+  once, so the script runs concurrently with itself. Its output goes to `run.log`, as every
+  child's does; ids that cannot be read, a script that cannot be run, or a non-zero exit fail
+  the step, with the script's last error line. The verbs that create collections take both
+  options (`create-project`, `run-suite`, `one-shot`, `bench`) and hand them, the dir made
+  absolute, to their fan-out children and to each one-shot of a batch; like every option,
+  their defaults can live in `xp.toml`. Rejected: a path to any program (it was that first:
+  the scripts are part of the tree, versioned with the suites they serve), Python scripts run
+  under xp's interpreter (it was that next: a script is whatever executable does the job), the
+  ids as arguments
+  with the connection in a file (a secret on disk to clean up), and a suite-level key (the
+  network a connection needs opened is the environment's, not the suite's).
 - **A domain-manifest stage is the batch**: `{"domain-manifest": {"emit_ops": FILE?, "domains":
   [{"name", "system", "model"?, "size"?, "defects"?, "emit"?}]}}` -- an object, not a list, for the setting
   beside its entries. xp writes the entries as a manifest (`domains-<n>.yaml`: `name`, `sys`,

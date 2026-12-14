@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import re
 import shlex
 import subprocess
@@ -83,6 +84,20 @@ def dry_flag() -> list[str]:
 def profile_flag() -> list[str]:
     """--profile for a fan-out child, so every lane talks to the same connection."""
     return ["--profile", state.run.profile] if state.run.profile else []
+
+
+def post_conn_flag() -> list[str]:
+    """--post-conn, and the --scripts-dir it is looked up in, for a fan-out
+    child that creates collections. The dir absolute: a child may not share
+    this cwd."""
+    script = state.run.post_conn
+    if not script:
+        return []
+    words = ["--post-conn", script]
+    if state.run.scripts_dir:
+        folder = pathlib.Path(state.run.scripts_dir).expanduser().resolve()
+        words += ["--scripts-dir", str(folder)]
+    return words
 
 
 def tdk_argv(*args: str) -> list[str]:

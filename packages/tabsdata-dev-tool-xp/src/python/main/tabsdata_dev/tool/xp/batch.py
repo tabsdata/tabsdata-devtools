@@ -65,9 +65,15 @@ def _passthrough(args: argparse.Namespace) -> list[str]:
         ("--tags", getattr(args, "tags", None)),
         ("--skip-tags", getattr(args, "skip_tags", None)),
         ("--profile", getattr(args, "profile", None)),
+        ("--post-conn", getattr(args, "post_conn", None)),
     ):
         if value:
             words += [flag, value]
+    if getattr(args, "post_conn", None) and getattr(args, "scripts_dir", None):
+        words += [
+            "--scripts-dir",
+            str(pathlib.Path(args.scripts_dir).expanduser().resolve()),
+        ]
     # each selector's projects are <NAME>_<leaf>_<n>, so one name serves all;
     # an empty one too (no head)
     if getattr(args, "name", None) is not None:

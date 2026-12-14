@@ -145,6 +145,7 @@ def cmd_run_suite(args) -> None:
                             *sel.flags(),
                             *(["--force"] if force else []),
                             *shell.profile_flag(),
+                            *shell.post_conn_flag(),
                             *shell.dry_flag(),
                         ),
                     )
@@ -430,6 +431,7 @@ def cmd_bench(args) -> None:
                 "--secret-env",
                 senv,
                 *shell.profile_flag(),
+                *shell.post_conn_flag(),
                 *shell.dry_flag(),
             ),
         )

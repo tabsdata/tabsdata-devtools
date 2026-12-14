@@ -594,6 +594,7 @@ def cmd_create_project(args) -> None:
                             state.run.secret_env,
                             *(["--force"] if getattr(args, "force", False) else []),
                             *shell.profile_flag(),
+                            *shell.post_conn_flag(),
                             *shell.dry_flag(),
                         ),
                     )
@@ -693,9 +694,70 @@ def create_collections(inst, project: str, collections: list) -> None:
                     )
             shell.tdk(cmd, want_json=False, stdin_text=conn_yaml)
             step["note"] = c.type
+            if conn_yaml is not None and state.run.post_conn:
+                post_conn(project, c.name, conn_yaml)
+                step["note"] = f"{c.type}, post-conn"
 
     lanes.parallel(groups, _create_group)
     lanes.parallel(collections, _create_collection)
+
+
+#: The ids a --post-conn script is handed, as tdk's collection record names them.
+POST_CONN_IDS = ("project_id", "collection_id", "connection_id")
+
+
+def post_conn_script() -> pathlib.Path | None:
+    """The file ``--post-conn`` names, None when the run has none."""
+    if not state.run.post_conn:
+        return None
+    return suites.script(state.run.post_conn, state.run.scripts_dir)
+
+
+def post_conn(project: str, collection: str, conn_yaml: str) -> None:
+    """Run the ``--post-conn`` script for a collection just created with its
+    connection: one JSON document on its stdin -- the names, the ids tdk gave
+    them and the connection as it was sent. Stdin, not arguments or the
+    environment: the document holds the connection's secrets, and both of
+    those are readable by other processes. The ids are read back with
+    ``collection get``, since ``collection create`` answers a short record
+    without them. The script is run as the executable it is, with no
+    interpreter chosen for it. One that cannot run, or exits non-zero, fails
+    the step."""
+    script = post_conn_script()
+    record, why = shell.tdk_read(
+        ["collection", "get", "--proj", project, "--name", collection]
+    )
+    if not isinstance(record, dict):
+        state.die(
+            f"--post-conn: cannot read collection {project}/{collection}: "
+            f"{why or 'no record'}"
+        )
+    missing = [k for k in POST_CONN_IDS if not record.get(k)]
+    if missing:
+        state.die(
+            f"--post-conn: collection {project}/{collection} has no "
+            f"{', '.join(missing)} in `tdk collection get`"
+        )
+    payload = {
+        "project": project,
+        "project_id": record["project_id"],
+        "collection": collection,
+        "collection_id": record["collection_id"],
+        "connection_id": record["connection_id"],
+        "connection": conn.parse_conn(conn_yaml),
+    }
+    # Indented: a script that keeps or logs the document leaves one a person
+    # can read.
+    document = json.dumps(payload, indent=2) + "\n"
+    try:
+        r = shell.run_cmd([str(script)], check=False, stdin_text=document)
+    except OSError as exc:
+        state.die(f"--post-conn script {script} cannot be run: {exc}")
+    if r.returncode != 0:
+        state.die(
+            f"--post-conn script {script.name} failed for {project}/{collection} "
+            f"(exit {r.returncode}): {shell.last_err(r)}"
+        )
 
 
 def fn_name(f) -> str:

@@ -20,9 +20,11 @@ first ancestor holding one (the XP root), else the built-in ones are used.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 import shutil
+import sys
 from importlib.resources import files
 
 from . import state
@@ -237,7 +239,8 @@ TREE_DIR = "xp-tool"
 
 
 def builtin_root() -> pathlib.Path:
-    """The XP tree this package carries: ``suites/`` and ``connections/``.
+    """The XP tree this package carries: ``suites/``, ``connections/`` and
+    ``scripts/``.
 
     A wheel install has it beside this module. An editable install copies
     nothing -- a link has no build step to hook -- so there it is still at the
@@ -263,6 +266,36 @@ def suites_dir(override: str | None) -> pathlib.Path:
     if not path.is_dir():
         state.die(f"--suites-dir is not a directory: {path}")
     return path.resolve()
+
+
+def scripts_dir(override: str | None) -> pathlib.Path:
+    """The directory --post-conn's script is looked up in: --scripts-dir, else
+    the built-in ``scripts/``, beside the built-in ``suites/``."""
+    if not override:
+        return builtin_root() / "scripts"
+    path = pathlib.Path(override).expanduser()
+    if not path.is_dir():
+        state.die(f"--scripts-dir is not a directory: {path}")
+    return path.resolve()
+
+
+def script(name: str, override: str | None) -> pathlib.Path:
+    """The script `name` names: that file of the scripts dir, an executable --
+    a shell script, a binary, whatever the OS runs. A name that leaves the dir
+    is refused: the option names one of its scripts, not a program anywhere."""
+    root = scripts_dir(override)
+    found = (root / name).resolve()
+    if not found.is_file():
+        have = ", ".join(sorted(p.name for p in root.iterdir() if p.is_file()))
+        state.die(
+            f"--post-conn: no script {name!r} in {root} (it has: {have or 'none'})"
+        )
+    if not found.is_relative_to(root.resolve()):
+        state.die(f"--post-conn {name} is not a script of {root}")
+    # Windows has no executable bit: there the extension says what runs.
+    if sys.platform != "win32" and not os.access(found, os.X_OK):
+        state.die(f"--post-conn script {found} is not executable (chmod +x)")
+    return found
 
 
 def resolve(

@@ -32,13 +32,13 @@ manifest this tool writes.
     tdd xp create-instance  --suite SEL [--suite-run R] [--name N] [--suites-dir DIR]
     tdd xp create-domains   --suite-run R [--secret-env VAR] [--latch F] [--report F] [--dry-run]
     tdd xp destroy-domains  --suite-run R [--force] ...
-    tdd xp create-project   --suite-run R [--project P] [--force] [--profile NAME] ...
+    tdd xp create-project   --suite-run R [--project P] [--force] [--profile NAME] [--post-conn SCRIPT [--scripts-dir DIR]] ...
     tdd xp destroy-project  --project P | --suite-run R [--force] [--profile NAME] ...
     tdd xp destroy-instance --suite-run R
     tdd xp run-triggers     --project P [--monitor --time-out T] [--profile NAME] ...
     tdd xp monitor-project  --project P --time-out T [--profile NAME] ...
     tdd xp run-actions      --suite-run R [--project P] [--tags T,...] [--skip-tags T,...] [--dry-run] ...
-    tdd xp run-suite        --suite-run R [--project P] [--force] [--tags T,...] [--skip-tags T,...] [--no-actions] [--profile NAME] ...
+    tdd xp run-suite        --suite-run R [--project P] [--force] [--tags T,...] [--skip-tags T,...] [--no-actions] [--profile NAME] [--post-conn SCRIPT [--scripts-dir DIR]] ...
     tdd xp enable-function  --project P --collection C --function F [--profile NAME]
     tdd xp disable-function --project P --collection C --function F [--profile NAME]
     tdd xp one-shot         --suite SEL|s1,s2|ALL [--suite-run R] [--name N | --project P] [--force] [--keep] [--tags T,...] [--skip-tags T,...] [--no-actions] [--profile NAME] [--fail-fast] [--suites-dir DIR] ...
@@ -144,6 +144,21 @@ def _profile(c):
         metavar="NAME",
         default=None,
         help="the tdk connection profile every tdk call uses (tdk COMMAND --profile NAME), so runs from shells on one account do not share a login (default: tdk's own)",
+    )
+
+
+def _post_conn(c):
+    c.add_argument(
+        "--post-conn",
+        metavar="SCRIPT",
+        default=None,
+        help="an executable of the scripts dir, by its file name (snow, eks, gke, aks, km are built in), run after each source or destination collection is created with its connection, once per collection, as they are created (several at once); it reads one JSON document on stdin: project, project_id, collection, collection_id, connection_id and connection, the connection as it was sent, secrets included. A non-zero exit fails the run (default: none)",
+    )
+    c.add_argument(
+        "--scripts-dir",
+        metavar="DIR",
+        default=None,
+        help="look --post-conn's SCRIPT up under DIR instead of the built-in scripts",
     )
 
 
@@ -310,7 +325,15 @@ def configure(p: argparse.ArgumentParser) -> None:
     )
     _suite_run(c)
     _project_opt(c)
-    for add in (_secret_env, _profile, _latch, _report, _dry_run, _common):
+    for add in (
+        _secret_env,
+        _profile,
+        _post_conn,
+        _latch,
+        _report,
+        _dry_run,
+        _common,
+    ):
         add(c)
     c.set_defaults(func=project.cmd_create_project)
 
@@ -384,7 +407,16 @@ def configure(p: argparse.ArgumentParser) -> None:
     _suite_run(c)
     _project_opt(c)
     _selection(c)
-    for add in (_fail_fast, _secret_env, _profile, _latch, _report, _dry_run, _common):
+    for add in (
+        _fail_fast,
+        _secret_env,
+        _profile,
+        _post_conn,
+        _latch,
+        _report,
+        _dry_run,
+        _common,
+    ):
         add(c)
     c.set_defaults(func=cycle.cmd_run_suite)
 
@@ -423,7 +455,16 @@ def configure(p: argparse.ArgumentParser) -> None:
     )
     c.add_argument("--id-slot", type=int, default=None, help=argparse.SUPPRESS)
     _selection(c)
-    for add in (_fail_fast, _secret_env, _profile, _latch, _report, _dry_run, _common):
+    for add in (
+        _fail_fast,
+        _secret_env,
+        _profile,
+        _post_conn,
+        _latch,
+        _report,
+        _dry_run,
+        _common,
+    ):
         add(c)
     c.set_defaults(func=cycle.cmd_one_shot)
 
@@ -445,7 +486,16 @@ def configure(p: argparse.ArgumentParser) -> None:
         action="store_true",
         help="leave every lane's setup afterwards; a bench with a failed lane is kept regardless",
     )
-    for add in (_fail_fast, _secret_env, _profile, _latch, _report, _dry_run, _common):
+    for add in (
+        _fail_fast,
+        _secret_env,
+        _profile,
+        _post_conn,
+        _latch,
+        _report,
+        _dry_run,
+        _common,
+    ):
         add(c)
     c.set_defaults(func=cycle.cmd_bench)
 
@@ -468,6 +518,9 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
     rc = 1
     try:
         try:
+            # A name that is no script fails here, not minutes into the run at
+            # the first connection.
+            project.post_conn_script()
             result = args.func(args)
         except state.XpError as exc:
             rc = _fail(out, str(exc))

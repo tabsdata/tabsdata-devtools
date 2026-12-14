@@ -6,6 +6,7 @@ import argparse
 import json
 import pathlib
 import re
+import sys
 from datetime import UTC, datetime
 
 import pytest
@@ -943,14 +944,16 @@ def test_the_built_in_suites_are_carried_at_the_repo_root_and_packed_into_a_whee
     # the checkout keeps them at the root, and nothing was left in the package
     assert (repo / suites.TREE_DIR / "suites").is_dir()
     assert (repo / suites.TREE_DIR / "connections").is_dir()
+    assert (repo / suites.TREE_DIR / "scripts").is_dir()
     module = pkg / "src" / "python" / "main" / "tabsdata_dev" / "tool" / "xp"
     assert not (module / suites.TREE_DIR).exists()
 
     wheel = tomllib.loads((pkg / "pyproject.toml").read_text(encoding="utf-8"))
-    # the suites and their connections; not suites.old, the tree they replaced
+    # the suites, their connections and the --post-conn scripts; not
+    # suites.old, the tree they replaced
     assert wheel["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"] == {
         f"../../{suites.TREE_DIR}/{d}": f"tabsdata_dev/tool/xp/{suites.TREE_DIR}/{d}"
-        for d in ("suites", "connections")
+        for d in ("suites", "connections", "scripts")
     }
 
     # and whichever of the two layouts this install is, that is what was found
@@ -4447,3 +4450,267 @@ def test_list_suites_lists_the_dirs_and_the_groups_a_selector_runs(xp_root, caps
         if line.startswith("  ") and "domains=" not in line
     )
     assert re.search(r"\n  @incrementals\s+lanes=1\n", groups)
+
+
+# ---- --post-conn: a script told of every connection xp creates
+
+HOOK_RECORD = {
+    "name": "src",
+    "project_id": "P1",
+    "collection_id": "C1",
+    "connection_id": "N1",
+}
+HOOK_CONN = (
+    "type: mysql-src\nspec:\n  host: db.example\n  port: 3306\n  password: s3cr3t\n"
+)
+hook_is_a_shell_script = pytest.mark.skipif(
+    sys.platform == "win32", reason="the stand-in hook is a POSIX shell script"
+)
+
+
+@pytest.fixture
+def hook(tmp_path, monkeypatch, resource_folder):
+    """The stand-in hook as this run's --post-conn script, in a --scripts-dir
+    of the test's own, and a tdk whose `collection get` answers HOOK_RECORD;
+    returns where the hook writes."""
+    import shutil
+
+    from tabsdata_dev.tool.xp import shell, state
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    program = scripts / "hook.sh"
+    shutil.copy(resource_folder / "post_conn.sh", program)
+    program.chmod(0o755)
+    out = tmp_path / "hook.json"
+    monkeypatch.setenv("HOOK_OUT", str(out))
+    monkeypatch.setattr(state.run, "post_conn", "hook.sh")
+    monkeypatch.setattr(state.run, "scripts_dir", str(scripts))
+    asked = []
+
+    def read(args):
+        asked.append(args)
+        return dict(HOOK_RECORD), ""
+
+    monkeypatch.setattr(shell, "tdk_read", read)
+    return type("Hook", (), {"out": out, "asked": asked, "program": program})
+
+
+@hook_is_a_shell_script
+def test_the_post_conn_script_gets_the_ids_and_the_connection_on_stdin(hook):
+    from tabsdata_dev.tool.xp import project
+
+    project.post_conn("p", "src", HOOK_CONN)
+    assert hook.asked == [["collection", "get", "--proj", "p", "--name", "src"]]
+    text = hook.out.read_text(encoding="utf-8")
+    assert '\n  "connection_id": "N1",\n' in text  # indented, a field a line
+    assert json.loads(hook.out.read_text(encoding="utf-8")) == {
+        "project": "p",
+        "project_id": "P1",
+        "collection": "src",
+        "collection_id": "C1",
+        "connection_id": "N1",
+        "connection": {
+            "type": "mysql-src",
+            "spec": {"host": "db.example", "port": 3306, "password": "s3cr3t"},
+        },
+    }
+
+
+@hook_is_a_shell_script
+def test_a_post_conn_script_that_fails_fails_the_run_with_what_it_said(
+    hook, monkeypatch
+):
+    from tabsdata_dev.tool.xp import project, state
+
+    monkeypatch.setenv("HOOK_FAIL", "no route to db.example")
+    with pytest.raises(state.XpError, match=r"failed for p/src \(exit 3\): no route"):
+        project.post_conn("p", "src", HOOK_CONN)
+
+
+@hook_is_a_shell_script
+def test_a_post_conn_script_is_not_run_without_the_ids(hook, monkeypatch):
+    from tabsdata_dev.tool.xp import project, shell, state
+
+    record = {k: v for k, v in HOOK_RECORD.items() if k != "connection_id"}
+    monkeypatch.setattr(shell, "tdk_read", lambda args: (record, ""))
+    with pytest.raises(state.XpError, match="has no connection_id"):
+        project.post_conn("p", "src", HOOK_CONN)
+    monkeypatch.setattr(shell, "tdk_read", lambda args: (None, "boom"))
+    with pytest.raises(state.XpError, match="cannot read collection p/src: boom"):
+        project.post_conn("p", "src", HOOK_CONN)
+    assert not hook.out.exists()
+
+
+def test_post_conn_names_an_executable_of_the_scripts_dir(tmp_path, monkeypatch):
+    """By its file name, under --scripts-dir; the built-in scripts without
+    one. A name that is no file there, that leaves the dir, or that cannot be
+    executed is refused -- before the run starts, since `body` resolves it
+    first."""
+    from tabsdata_dev.tool.xp import project, state, suites
+
+    monkeypatch.setattr(state, "run", state.run)
+    builtin = suites.scripts_dir(None)
+    assert builtin == suites.builtin_root() / "scripts"
+    assert {p.name for p in builtin.iterdir()} >= {"snow", "eks", "gke", "aks", "km"}
+    monkeypatch.setattr(state.run, "scripts_dir", None)
+    monkeypatch.setattr(state.run, "post_conn", None)
+    assert project.post_conn_script() is None
+    if sys.platform != "win32":  # the built-in ones are shell scripts
+        monkeypatch.setattr(state.run, "post_conn", "snow")
+        assert project.post_conn_script() == (builtin / "snow").resolve()
+
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "net").write_text("", encoding="utf-8")
+    (mine / "net").chmod(0o755)
+    (mine / "plain").write_text("", encoding="utf-8")
+    (mine / "plain").chmod(0o644)
+    (tmp_path / "outside").write_text("", encoding="utf-8")
+    monkeypatch.setattr(state.run, "scripts_dir", str(mine))
+    monkeypatch.setattr(state.run, "post_conn", "net")
+    assert project.post_conn_script() == (mine / "net").resolve()
+    monkeypatch.setattr(state.run, "post_conn", "snow")  # the built-in's, not here
+    with pytest.raises(
+        state.XpError, match=r"no script 'snow' in .* \(it has: net, plain\)"
+    ):
+        project.post_conn_script()
+    monkeypatch.setattr(state.run, "post_conn", "../outside")
+    with pytest.raises(state.XpError, match="is not a script of"):
+        project.post_conn_script()
+    if sys.platform != "win32":  # Windows has no executable bit
+        monkeypatch.setattr(state.run, "post_conn", "plain")
+        with pytest.raises(state.XpError, match="is not executable"):
+            project.post_conn_script()
+    monkeypatch.setattr(state.run, "scripts_dir", str(tmp_path / "missing"))
+    with pytest.raises(state.XpError, match="--scripts-dir is not a directory"):
+        project.post_conn_script()
+
+
+def test_a_post_conn_name_that_is_no_script_fails_before_anything_runs(xp_root, capsys):
+    rc = _run(
+        ["create-project", "--suite-run", "i", "--post-conn", "nope", "--dry-run"]
+    )
+    assert rc == 1 and "no script 'nope'" in capsys.readouterr().err
+
+
+@hook_is_a_shell_script
+def test_the_snow_script_keeps_the_document_under_its_connection_id(monkeypatch):
+    """The built-in snow script, run as xp runs it: as the executable it is, the
+    document on stdin, into /tmp as <connection_id>.json, the owner's alone.
+    /tmp is the script's own choice (it says why), so the id is one no other
+    run has and the file is removed."""
+    import uuid
+
+    from tabsdata_dev.tool.xp import project, shell, state
+
+    connection_id = f"xptest{uuid.uuid4().hex}"
+    record = HOOK_RECORD | {"connection_id": connection_id}
+    monkeypatch.setattr(state, "run", state.run)
+    monkeypatch.setattr(state.run, "post_conn", "snow")
+    monkeypatch.setattr(state.run, "scripts_dir", None)
+    monkeypatch.setattr(shell, "tdk_read", lambda args: (dict(record), ""))
+    written = pathlib.Path("/tmp") / f"{connection_id}.json"
+    try:
+        project.post_conn("p", "src", HOOK_CONN)
+        kept = json.loads(written.read_text(encoding="utf-8"))
+        assert kept["connection_id"] == connection_id and kept["project_id"] == "P1"
+        assert kept["connection"]["spec"]["host"] == "db.example"
+        assert written.stat().st_mode & 0o077 == 0
+    finally:
+        written.unlink(missing_ok=True)
+
+
+@hook_is_a_shell_script
+def test_the_built_in_post_conn_scripts_are_committed_executable():
+    """An editable install runs them from the checkout, a wheel carries the
+    mode it finds: either way the bit has to be in git."""
+    import os
+
+    from tabsdata_dev.tool.xp import suites
+
+    for name in ("snow", "eks", "gke", "aks", "km"):
+        assert os.access(suites.scripts_dir(None) / name, os.X_OK), name
+
+
+def test_post_conn_reaches_the_runs_that_create_collections(tmp_path, monkeypatch):
+    """The verbs that create collections take it, a fan-out child is handed it,
+    and so is each one-shot of a batch; the others do not know it."""
+    from tabsdata_dev.tool.xp import batch, shell, state
+
+    monkeypatch.setattr(state, "run", state.run)  # bind() replaces it
+    monkeypatch.setattr(state.run, "post_conn", None)
+    assert shell.post_conn_flag() == []
+    monkeypatch.setattr(state.run, "post_conn", "snow")
+    monkeypatch.setattr(state.run, "scripts_dir", None)
+    assert shell.post_conn_flag() == ["--post-conn", "snow"]
+    there = str(tmp_path.resolve())
+    monkeypatch.setattr(state.run, "scripts_dir", str(tmp_path))
+    assert shell.post_conn_flag() == ["--post-conn", "snow", "--scripts-dir", there]
+    words = batch._passthrough(
+        argparse.Namespace(post_conn="snow", scripts_dir=str(tmp_path))
+    )
+    assert words[words.index("--post-conn") + 1] == "snow"
+    assert words[words.index("--scripts-dir") + 1] == there
+    state.bind(state.run.out, argparse.Namespace(post_conn="snow", scripts_dir="d"))
+    assert (state.run.post_conn, state.run.scripts_dir) == ("snow", "d")
+    state.bind(state.run.out, argparse.Namespace())
+    assert state.run.post_conn is None and state.run.scripts_dir is None
+
+
+def test_the_post_conn_script_runs_for_each_connection_created_and_no_other_collection(
+    xp_root, tmp_path, monkeypatch
+):
+    """After its `tdk collection create`: not for a collection without a
+    connection, nor for one that was already there."""
+    import subprocess
+    import types
+
+    from tabsdata_dev.common.core import render
+    from tabsdata_dev.tool.xp import conn, project, shell, state
+
+    # a renderer of this test's own: the shared one may hold a closed stream
+    run = state.Run(out=render.Renderer(state.TOOL), post_conn="net-hook")
+    monkeypatch.setattr(state, "run", run)
+    template = tmp_path / "conn.yaml"
+    template.write_text("type: mysql-src\n", encoding="utf-8")
+    inst = types.SimpleNamespace(conn_template_path=lambda ref: template)
+
+    def coll(name, group, has_conn=True):
+        return types.SimpleNamespace(
+            name=name,
+            group=group,
+            type="t",
+            connection_template="connection-file:conn.yaml" if has_conn else None,
+        )
+
+    done = []
+    monkeypatch.setattr(shell, "collection_names", lambda project: {"old"})
+    monkeypatch.setattr(shell, "collection_descriptor", lambda inst, c: {})
+    monkeypatch.setattr(conn, "prepare_conn", lambda *a, **k: "type: mysql-src\n")
+    monkeypatch.setattr(
+        shell,
+        "tdk",
+        lambda args, **k: (
+            done.append(("tdk", args[args.index("--name") + 1])),
+            subprocess.CompletedProcess(args, 0, "", ""),
+        )[1],
+    )
+    monkeypatch.setattr(
+        project,
+        "post_conn",
+        lambda project, collection, conn_yaml: done.append(("hook", collection)),
+    )
+    project.create_collections(
+        inst,
+        "p",
+        [
+            coll("src", "sources"),
+            coll("ops", "transformers", False),
+            coll("old", "sources"),
+        ],
+    )
+    assert ("hook", "src") in done and done.index(("hook", "src")) > done.index(
+        ("tdk", "src")
+    )
+    assert [c for what, c in done if what == "hook"] == ["src"]
