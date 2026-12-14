@@ -6,6 +6,7 @@ import argparse
 import json
 import pathlib
 import re
+import shutil
 import sys
 from datetime import UTC, datetime
 
@@ -4463,28 +4464,52 @@ HOOK_RECORD = {
 HOOK_CONN = (
     "type: mysql-src\nspec:\n  host: db.example\n  port: 3306\n  password: s3cr3t\n"
 )
-hook_is_a_shell_script = pytest.mark.skipif(
-    sys.platform == "win32", reason="the stand-in hook is a POSIX shell script"
+BUILT_IN_SCRIPTS = {"snow", "eks", "gke", "aks", "km"}
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(
+            ".sh",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32",
+                reason="Windows runs the .ps1 twins; the .sh ones are for a POSIX sh",
+            ),
+        ),
+        pytest.param(
+            ".ps1",
+            marks=pytest.mark.skipif(
+                shutil.which("pwsh") is None,
+                reason="PowerShell 7 (pwsh) is not installed",
+            ),
+        ),
+    ]
 )
+def script_kind(request, monkeypatch):
+    """Each kind of --post-conn script, picked as xp picks it: by the shell
+    family the loader exports, .sh under a POSIX shell and .ps1 under
+    PowerShell -- both wherever their shell is, so one machine checks the
+    twins against each other."""
+    family = "powershell" if request.param == ".ps1" else "unix"
+    monkeypatch.setenv("_TDD_SHELL_FAMILY", family)
+    return request.param
 
 
 @pytest.fixture
-def hook(tmp_path, monkeypatch, resource_folder):
+def hook(tmp_path, monkeypatch, resource_folder, script_kind):
     """The stand-in hook as this run's --post-conn script, in a --scripts-dir
     of the test's own, and a tdk whose `collection get` answers HOOK_RECORD;
     returns where the hook writes."""
-    import shutil
-
     from tabsdata_dev.tool.xp import shell, state
 
     scripts = tmp_path / "scripts"
     scripts.mkdir()
-    program = scripts / "hook.sh"
-    shutil.copy(resource_folder / "post_conn.sh", program)
-    program.chmod(0o755)
+    program = scripts / f"hook{script_kind}"
+    shutil.copy(resource_folder / f"post_conn{script_kind}", program)
     out = tmp_path / "hook.json"
     monkeypatch.setenv("HOOK_OUT", str(out))
-    monkeypatch.setattr(state.run, "post_conn", "hook.sh")
+    monkeypatch.delenv("HOOK_FAIL", raising=False)
+    monkeypatch.setattr(state.run, "post_conn", "hook")
     monkeypatch.setattr(state.run, "scripts_dir", str(scripts))
     asked = []
 
@@ -4496,15 +4521,15 @@ def hook(tmp_path, monkeypatch, resource_folder):
     return type("Hook", (), {"out": out, "asked": asked, "program": program})
 
 
-@hook_is_a_shell_script
 def test_the_post_conn_script_gets_the_ids_and_the_connection_on_stdin(hook):
     from tabsdata_dev.tool.xp import project
 
     project.post_conn("p", "src", HOOK_CONN)
     assert hook.asked == [["collection", "get", "--proj", "p", "--name", "src"]]
-    text = hook.out.read_text(encoding="utf-8")
+    # Text-mode pipes write CRLF on Windows.
+    text = hook.out.read_text(encoding="utf-8").replace("\r\n", "\n")
     assert '\n  "connection_id": "N1",\n' in text  # indented, a field a line
-    assert json.loads(hook.out.read_text(encoding="utf-8")) == {
+    assert json.loads(text) == {
         "project": "p",
         "project_id": "P1",
         "collection": "src",
@@ -4517,7 +4542,6 @@ def test_the_post_conn_script_gets_the_ids_and_the_connection_on_stdin(hook):
     }
 
 
-@hook_is_a_shell_script
 def test_a_post_conn_script_that_fails_fails_the_run_with_what_it_said(
     hook, monkeypatch
 ):
@@ -4528,7 +4552,6 @@ def test_a_post_conn_script_that_fails_fails_the_run_with_what_it_said(
         project.post_conn("p", "src", HOOK_CONN)
 
 
-@hook_is_a_shell_script
 def test_a_post_conn_script_is_not_run_without_the_ids(hook, monkeypatch):
     from tabsdata_dev.tool.xp import project, shell, state
 
@@ -4542,49 +4565,82 @@ def test_a_post_conn_script_is_not_run_without_the_ids(hook, monkeypatch):
     assert not hook.out.exists()
 
 
-def test_post_conn_names_an_executable_of_the_scripts_dir(tmp_path, monkeypatch):
-    """By its file name, under --scripts-dir; the built-in scripts without
-    one. A name that is no file there, that leaves the dir, or that cannot be
-    executed is refused -- before the run starts, since `body` resolves it
-    first."""
+def test_post_conn_names_a_script_of_the_scripts_dir_without_its_extension(
+    tmp_path, monkeypatch, script_kind
+):
+    """By its name, the platform's extension added, under --scripts-dir; the
+    built-in scripts without one. A name with an extension, one that is no
+    such file there, one that leaves the dir, or one whose shell is missing is
+    refused -- before the run starts, since `body` resolves it first."""
     from tabsdata_dev.tool.xp import project, state, suites
 
+    other = ".sh" if script_kind == ".ps1" else ".ps1"
     monkeypatch.setattr(state, "run", state.run)
     builtin = suites.scripts_dir(None)
     assert builtin == suites.builtin_root() / "scripts"
-    assert {p.name for p in builtin.iterdir()} >= {"snow", "eks", "gke", "aks", "km"}
     monkeypatch.setattr(state.run, "scripts_dir", None)
     monkeypatch.setattr(state.run, "post_conn", None)
     assert project.post_conn_script() is None
-    if sys.platform != "win32":  # the built-in ones are shell scripts
-        monkeypatch.setattr(state.run, "post_conn", "snow")
-        assert project.post_conn_script() == (builtin / "snow").resolve()
+    monkeypatch.setattr(state.run, "post_conn", "snow")
+    assert project.post_conn_script() == (builtin / f"snow{script_kind}").resolve()
 
     mine = tmp_path / "mine"
     mine.mkdir()
-    (mine / "net").write_text("", encoding="utf-8")
-    (mine / "net").chmod(0o755)
-    (mine / "plain").write_text("", encoding="utf-8")
-    (mine / "plain").chmod(0o644)
-    (tmp_path / "outside").write_text("", encoding="utf-8")
+    for name in (f"net{script_kind}", f"net{other}", f"elsewhere{other}"):
+        (mine / name).write_text("", encoding="utf-8")
+    (tmp_path / f"outside{script_kind}").write_text("", encoding="utf-8")
     monkeypatch.setattr(state.run, "scripts_dir", str(mine))
     monkeypatch.setattr(state.run, "post_conn", "net")
-    assert project.post_conn_script() == (mine / "net").resolve()
-    monkeypatch.setattr(state.run, "post_conn", "snow")  # the built-in's, not here
+    assert project.post_conn_script() == (mine / f"net{script_kind}").resolve()
+    monkeypatch.setattr(state.run, "post_conn", "elsewhere")  # the other kind only
     with pytest.raises(
-        state.XpError, match=r"no script 'snow' in .* \(it has: net, plain\)"
+        state.XpError,
+        match=rf"no script 'elsewhere' \(elsewhere\{script_kind}\) in .* \(it has: net\)",
     ):
+        project.post_conn_script()
+    monkeypatch.setattr(state.run, "post_conn", f"net{script_kind}")
+    with pytest.raises(state.XpError, match="without its extension: 'net'"):
         project.post_conn_script()
     monkeypatch.setattr(state.run, "post_conn", "../outside")
     with pytest.raises(state.XpError, match="is not a script of"):
         project.post_conn_script()
-    if sys.platform != "win32":  # Windows has no executable bit
-        monkeypatch.setattr(state.run, "post_conn", "plain")
-        with pytest.raises(state.XpError, match="is not executable"):
+    monkeypatch.setattr(state.run, "post_conn", "net")
+    with monkeypatch.context() as m:
+        m.setattr(suites.shutil, "which", lambda name: None)
+        with pytest.raises(state.XpError, match=r"needs (pwsh|sh), not on PATH"):
             project.post_conn_script()
     monkeypatch.setattr(state.run, "scripts_dir", str(tmp_path / "missing"))
     with pytest.raises(state.XpError, match="--scripts-dir is not a directory"):
         project.post_conn_script()
+
+
+def test_a_post_conn_script_runs_under_its_shell(tmp_path):
+    """No executable bit, no shebang: the extension picks the shell, and pwsh
+    is told to read no profile and ask nothing."""
+    from tabsdata_dev.tool.xp import suites
+
+    sh = tmp_path / "a.sh"
+    ps1 = tmp_path / "a.ps1"
+    assert suites.script_argv(sh) == [shutil.which("sh") or "sh", str(sh)]
+    assert suites.script_argv(ps1) == [
+        shutil.which("pwsh") or "pwsh",
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        str(ps1),
+    ]
+
+
+def test_every_built_in_post_conn_script_has_its_twin():
+    """A name runs on every platform only when both kinds exist."""
+    from tabsdata_dev.tool.xp import suites
+
+    files = {p.name for p in suites.scripts_dir(None).iterdir() if p.is_file()}
+    stems = {name.rsplit(".", 1)[0] for name in files}
+    assert stems >= BUILT_IN_SCRIPTS
+    for stem in stems:
+        assert {f"{stem}.sh", f"{stem}.ps1"} <= files, stem
 
 
 def test_a_post_conn_name_that_is_no_script_fails_before_anything_runs(xp_root, capsys):
@@ -4594,43 +4650,181 @@ def test_a_post_conn_name_that_is_no_script_fails_before_anything_runs(xp_root, 
     assert rc == 1 and "no script 'nope'" in capsys.readouterr().err
 
 
-@hook_is_a_shell_script
-def test_the_snow_script_keeps_the_document_under_its_connection_id(monkeypatch):
-    """The built-in snow script, run as xp runs it: as the executable it is, the
-    document on stdin, into /tmp as <connection_id>.json, the owner's alone.
-    /tmp is the script's own choice (it says why), so the id is one no other
-    run has and the file is removed."""
-    import uuid
+@pytest.fixture
+def snow_admin(tmp_path, monkeypatch, resource_folder, script_kind):
+    """The built-in snow script as this run's --post-conn script, with a
+    `tdd-exe` on PATH that is the stand-in of its kind: it logs each call's
+    arguments and answers the specification query with $FAKE_SPEC. TDD_DIR
+    unset, so the script takes the PATH one. Returns the log."""
+    import os
 
-    from tabsdata_dev.tool.xp import project, shell, state
+    from tabsdata_dev.tool.xp import shell, state
 
-    connection_id = f"xptest{uuid.uuid4().hex}"
-    record = HOOK_RECORD | {"connection_id": connection_id}
+    bin_dir = tmp_path / "fake-bin"
+    bin_dir.mkdir()
+    if script_kind == ".ps1":
+        shutil.copy(resource_folder / "tdd_exe.ps1", bin_dir / "tdd-exe.ps1")
+    else:
+        shutil.copy(resource_folder / "tdd_exe.sh", bin_dir / "tdd-exe")
+        (bin_dir / "tdd-exe").chmod(0o755)
+    calls = tmp_path / "calls.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.delenv("TDD_DIR", raising=False)
+    monkeypatch.setenv("FAKE_CALLS", str(calls))
+    monkeypatch.delenv("TDD_SNOW_APP", raising=False)
+    monkeypatch.delenv("TDD_SNOW_SYS", raising=False)
     monkeypatch.setattr(state, "run", state.run)
     monkeypatch.setattr(state.run, "post_conn", "snow")
     monkeypatch.setattr(state.run, "scripts_dir", None)
+    record = HOOK_RECORD | {"connection_id": "ab12cd"}
     monkeypatch.setattr(shell, "tdk_read", lambda args: (dict(record), ""))
-    written = pathlib.Path("/tmp") / f"{connection_id}.json"
-    try:
+    return calls
+
+
+def _snow_calls(calls) -> list[str]:
+    return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+
+
+SNOW_SHOW = (
+    "admin snow sql --format JSON -q show specifications in application tabsdata"
+)
+
+
+def _listing(*specs: tuple[str, int, str]) -> str:
+    """`show specifications` as the Snowflake CLI writes it with --format
+    JSON, a field a line; each spec's definition names hosts and a `name`
+    of its own, which the scripts must not take for the spec's."""
+    return json.dumps(
+        [
+            {
+                "name": name,
+                "sequence_number": sequence,
+                "status": status,
+                "label": f"Connection: p / src access ({name})",
+                "definition": json.dumps(
+                    {"HOST_PORTS": ["db.example:3306"], "name": "CON_AB12CD"}
+                ),
+            }
+            for name, sequence, status in specs
+        ],
+        indent=4,
+    )
+
+
+OTHER_SPECS = (("TD_DATABASE", 1, "APPROVED"), ("CON_ZZ99", 9, "PENDING"))
+
+
+def test_the_snow_script_approves_the_pending_specification_of_its_connection(
+    snow_admin, monkeypatch
+):
+    """Through `tdd admin snow`: the latest sequence of CON_<ID> picked among
+    every specification of the app, and approved since it is pending."""
+    from tabsdata_dev.tool.xp import project
+
+    monkeypatch.setenv(
+        "FAKE_SPEC",
+        _listing(
+            ("CON_AB12CD", 2, "PENDING"), ("CON_AB12CD", 1, "APPROVED"), *OTHER_SPECS
+        ),
+    )
+    project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [
+        SNOW_SHOW,
+        (
+            "admin snow sql --format JSON -q alter application tabsdata approve "
+            "specification CON_AB12CD sequence_number = 2"
+        ),
+    ]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the stand-in tdd-exe of a tdd dir would be an .exe on Windows",
+)
+def test_the_snow_script_runs_the_tdd_exe_of_the_tdd_dir_xp_runs_from(
+    snow_admin, tmp_path, monkeypatch, resource_folder
+):
+    from tabsdata_dev.tool.xp import project
+
+    tdd_dir = tmp_path / "tdd"
+    bin_dir = tdd_dir / "tdd-venvs" / "tdd" / "bin"
+    bin_dir.mkdir(parents=True)
+    shutil.copy(resource_folder / "tdd_exe.sh", bin_dir / "tdd-exe")
+    (bin_dir / "tdd-exe").chmod(0o755)
+    monkeypatch.setenv("TDD_DIR", str(tdd_dir))
+    monkeypatch.setenv("FAKE_SPEC", "[]")
+    project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [f"--dir {tdd_dir} {SNOW_SHOW}"]
+
+
+@pytest.mark.parametrize(
+    "specs",
+    [
+        OTHER_SPECS,
+        (("CON_AB12CD", 1, "PENDING"), ("CON_AB12CD", 2, "APPROVED"), *OTHER_SPECS),
+    ],
+    ids=["no-hosts", "approved"],
+)
+def test_the_snow_script_leaves_a_specification_with_nothing_pending(
+    snow_admin, monkeypatch, specs
+):
+    """A connection that asked for no hosts has no specification, and one
+    whose latest sequence is approved needs nothing: neither is an error."""
+    from tabsdata_dev.tool.xp import project
+
+    monkeypatch.setenv("FAKE_SPEC", _listing(*specs))
+    project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [SNOW_SHOW]
+
+
+def test_the_snow_script_names_the_app_and_the_admin_system_it_is_given(
+    snow_admin, monkeypatch
+):
+    from tabsdata_dev.tool.xp import project
+
+    monkeypatch.setenv("FAKE_SPEC", _listing(("CON_AB12CD", 3, "PENDING")))
+    monkeypatch.setenv("TDD_SNOW_APP", "tabsdata_dimas")
+    monkeypatch.setenv("TDD_SNOW_SYS", "adminsnow2")
+    project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [
+        (
+            "admin snow --sys adminsnow2 sql --format JSON -q show specifications "
+            "in application tabsdata_dimas"
+        ),
+        (
+            "admin snow --sys adminsnow2 sql --format JSON -q alter application "
+            "tabsdata_dimas approve specification CON_AB12CD sequence_number = 3"
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "spec, why",
+    [
+        (
+            _listing(("CON_AB12CD", 4, "DECLINED")),
+            "CON_AB12CD of the application tabsdata is DECLINED at sequence 4",
+        ),
+        (
+            "FAIL",
+            (
+                r"cannot read the specifications of the application tabsdata: "
+                r"000606 \(57P03\): No active warehouse selected in the current "
+                r"session\.$"
+            ),
+        ),
+    ],
+    ids=["declined", "cli-fails"],
+)
+def test_the_snow_script_fails_the_step_saying_why(snow_admin, monkeypatch, spec, why):
+    """A declined specification, or a CLI that fails -- with what it said, so
+    xp's summary, which shows the script's last line, says why."""
+    from tabsdata_dev.tool.xp import project, state
+
+    monkeypatch.setenv("FAKE_SPEC", spec)
+    with pytest.raises(state.XpError, match=why):
         project.post_conn("p", "src", HOOK_CONN)
-        kept = json.loads(written.read_text(encoding="utf-8"))
-        assert kept["connection_id"] == connection_id and kept["project_id"] == "P1"
-        assert kept["connection"]["spec"]["host"] == "db.example"
-        assert written.stat().st_mode & 0o077 == 0
-    finally:
-        written.unlink(missing_ok=True)
-
-
-@hook_is_a_shell_script
-def test_the_built_in_post_conn_scripts_are_committed_executable():
-    """An editable install runs them from the checkout, a wheel carries the
-    mode it finds: either way the bit has to be in git."""
-    import os
-
-    from tabsdata_dev.tool.xp import suites
-
-    for name in ("snow", "eks", "gke", "aks", "km"):
-        assert os.access(suites.scripts_dir(None) / name, os.X_OK), name
+    assert _snow_calls(snow_admin) == [SNOW_SHOW]
 
 
 def test_post_conn_reaches_the_runs_that_create_collections(tmp_path, monkeypatch):

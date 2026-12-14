@@ -152,7 +152,7 @@ def _post_conn(c):
         "--post-conn",
         metavar="SCRIPT",
         default=None,
-        help="an executable of the scripts dir, by its file name (snow, eks, gke, aks, km are built in), run after each source or destination collection is created with its connection, once per collection, as they are created (several at once); it reads one JSON document on stdin: project, project_id, collection, collection_id, connection_id and connection, the connection as it was sent, secrets included. A non-zero exit fails the run (default: none)",
+        help="a script of the scripts dir, by its name without extension: SCRIPT.ps1 run with pwsh under PowerShell, SCRIPT.sh run with sh under a POSIX shell (snow, eks, gke, aks, km are built in, both kinds), run after each source or destination collection is created with its connection, once per collection, as they are created (several at once); it reads one JSON document on stdin: project, project_id, collection, collection_id, connection_id and connection, the connection as it was sent, secrets included. A non-zero exit fails the run (default: none)",
     )
     c.add_argument(
         "--scripts-dir",

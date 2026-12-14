@@ -3,6 +3,7 @@
 # Copyright 2026 Tabsdata Inc.
 #
 # `tdd xp --post-conn eks`: run after each connection xp creates, for an EKS cluster.
+# The twin of eks.ps1, which xp runs under PowerShell.
 #
 # Reads one JSON document on stdin -- project, project_id, collection,
 # collection_id, connection_id and connection, the connection as xp sent it,

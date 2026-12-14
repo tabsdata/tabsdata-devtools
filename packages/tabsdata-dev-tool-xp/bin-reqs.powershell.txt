@@ -1,0 +1,9 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# bin-reqs.powershell.txt -- what xp needs on PATH under PowerShell: pwsh,
+# PowerShell 7, which runs a --post-conn script (SCRIPT.ps1). Optional: only a
+# run given --post-conn needs it, and that run checks it before it starts.
+[optional]
+pwsh

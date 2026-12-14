@@ -720,8 +720,8 @@ def post_conn(project: str, collection: str, conn_yaml: str) -> None:
     environment: the document holds the connection's secrets, and both of
     those are readable by other processes. The ids are read back with
     ``collection get``, since ``collection create`` answers a short record
-    without them. The script is run as the executable it is, with no
-    interpreter chosen for it. One that cannot run, or exits non-zero, fails
+    without them. The script runs under its platform's shell (`pwsh` for a
+    `.ps1`, `sh` for a `.sh`). One that cannot run, or exits non-zero, fails
     the step."""
     script = post_conn_script()
     record, why = shell.tdk_read(
@@ -750,7 +750,7 @@ def post_conn(project: str, collection: str, conn_yaml: str) -> None:
     # can read.
     document = json.dumps(payload, indent=2) + "\n"
     try:
-        r = shell.run_cmd([str(script)], check=False, stdin_text=document)
+        r = shell.run_cmd(suites.script_argv(script), check=False, stdin_text=document)
     except OSError as exc:
         state.die(f"--post-conn script {script} cannot be run: {exc}")
     if r.returncode != 0:

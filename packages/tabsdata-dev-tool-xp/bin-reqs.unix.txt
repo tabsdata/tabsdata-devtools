@@ -1,0 +1,9 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# bin-reqs.unix.txt -- what xp needs on PATH under a POSIX shell: sh, which runs
+# a --post-conn script (SCRIPT.sh). Optional: only a run given --post-conn
+# needs it, and that run checks it before it starts.
+[optional]
+sh

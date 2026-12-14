@@ -372,18 +372,42 @@ times the phases, `--dry-run` prints the commands.
 - `--post-conn SCRIPT` runs a script after each source or destination collection is created
   with its connection (`project.post_conn`, called from `create_collections` right after `tdk
   collection create`): the place to configure what a connection needs outside tabsdata -- a
-  firewall rule or a private endpoint for the host it names. SCRIPT is the file name of an
-  executable in the scripts dir (`suites.script`): a shell script, a binary, whatever the OS
-  runs -- xp chooses no interpreter for it. The scripts dir is `--scripts-dir DIR`, else the built-in `xp-tool/scripts/`,
+  firewall rule or a private endpoint for the host it names. SCRIPT is a script of the scripts
+  dir by its name without extension (`suites.script`): `SCRIPT.ps1` under PowerShell, run
+  with `pwsh -NoLogo -NoProfile -NonInteractive -File`, and `SCRIPT.sh` under a POSIX shell,
+  run with `sh` (`suites.script_argv`), so one name and one suite run on every platform, each
+  script beside its twin. The shell family decides, not the OS, as for every shell file of
+  tdd (`proc.shell_family`, the platform's own by default: PowerShell on Windows), so a pwsh
+  session on macOS or Linux runs the `.ps1`. xp names the shell: no executable bit, no shebang,
+  no file association, and never `powershell`, which is 5.1; `bin-reqs.<family>.txt` declares
+  `sh` and `pwsh`, optional, as only `--post-conn` needs them. The scripts dir is `--scripts-dir DIR`, else the built-in `xp-tool/scripts/`,
   which sits beside `suites/` and `connections/`, is found the same way in both layouts
-  (`builtin_root`) and is force-included into the wheel with them. A name that is no script
-  there, or that leaves the dir, is refused before the run does anything (`body` resolves it
-  first), not minutes later at the first connection; so is, off Windows, a file without the
-  executable bit. Built in: `snow`, `eks`, `gke`, `aks` and `km`, POSIX shell scripts committed
-  executable (a wheel carries the mode), placeholders that read the document and do nothing,
-  but `snow`, which keeps it as `/tmp/<connection_id>.json` (owner-only: it holds
-  the connection's secrets). They do not run on Windows, where a script of the dir has to be
-  an `.exe` or a `.cmd`; xp's clusters and its smoke scripts are Unix's too.
+  (`builtin_root`) and is force-included into the wheel with them. A name with an extension,
+  one that has no script of the family's kind there, one that leaves the dir, or one whose
+  shell is not on PATH is refused before the run does anything (`body` resolves it first),
+  not minutes later at the first connection. Built in: `snow`, `eks`, `gke`, `aks` and `km`,
+  each a `.sh` and a `.ps1` twin (a test holds every name to having both); placeholders that
+  read the document and do nothing,
+  but `snow`, for a tabsdata Snowflake Native App instance: creating the connection made the
+  app ask for the hosts its connector reaches, the specification `CON_<CONNECTION_ID>`, and
+  `snow` approves its latest sequence when that one is pending -- what ee's `snowplow connect`
+  does for every specification of the app, ported here without cargo-make, which is too slow
+  to start once per connection. Only the connection's own specification: the script runs
+  concurrently with itself, and each run owning one means no two approve the same. It runs
+  `tdd admin snow` (the `adminsnowflake` system's administrator, or `TDD_SNOW_SYS`'s) through
+  the `tdd-exe` of `TDD_DIR`, so it holds no credential itself; the app is `tabsdata`, or
+  `TDD_SNOW_APP`. No specification (no hosts asked) and an approved one are success; a
+  declined one, or a CLI that fails, fails the step, the CLI's error message ending the
+  script's last line, which is the one xp's summary shows. A plain `SHOW SPECIFICATIONS`,
+  which needs no warehouse: the `adminsnowflake` system's warehouse is optional, and a pipe
+  over it (`->>`, which let Snowflake pick the row) failed with `000606: No active warehouse
+  selected` on an admin system without one. The CLI writes its JSON a field a line, so
+  `snow.sh` picks the latest sequence with `awk`, needing no JSON tool, and `snow.ps1` reads
+  it the same way, making the same calls with the same messages and exits. The tests
+  run both kinds of each script wherever their shell is installed (`script_kind`: the `.sh`
+  off Windows, the `.ps1` where `pwsh` is), so a Unix machine with `pwsh` checks the twins
+  against each other. A `snow.ps1` on Windows finds `tdd-exe.exe` under the tdd dir's
+  `Scripts\`; that one path has no test there, as its stand-in would have to be an `.exe`.
   The script reads one JSON document on stdin: `project`, `project_id`, `collection`,
   `collection_id`, `connection_id` and `connection`, the connection document as xp sent it. It is
   indented, a field a line, so a script that keeps or logs it leaves one a person can read.
@@ -399,7 +423,9 @@ times the phases, `--dry-run` prints the commands.
   absolute, to their fan-out children and to each one-shot of a batch; like every option,
   their defaults can live in `xp.toml`. Rejected: a path to any program (it was that first:
   the scripts are part of the tree, versioned with the suites they serve), Python scripts run
-  under xp's interpreter (it was that next: a script is whatever executable does the job), the
+  under xp's interpreter (it was that next: a script is whatever a shell does), any executable
+  run as it is (it was that then: Windows runs no shell script, and a suite naming one ran on
+  Unix only), the
   ids as arguments
   with the connection in a file (a secret on disk to clean up), and a suite-level key (the
   network a connection needs opened is the environment's, not the suite's).

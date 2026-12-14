@@ -20,12 +20,12 @@ first ancestor holding one (the XP root), else the built-in ones are used.
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import re
 import shutil
-import sys
 from importlib.resources import files
+
+from tabsdata_dev.common.core import proc
 
 from . import state
 
@@ -279,23 +279,56 @@ def scripts_dir(override: str | None) -> pathlib.Path:
     return path.resolve()
 
 
+# The shell each kind of script runs under, by its extension. Never
+# `powershell`, which is 5.1.
+SCRIPT_SHELLS = {
+    ".ps1": ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File"],
+    ".sh": ["sh"],
+}
+
+
+def script_suffix() -> str:
+    """The extension of the scripts the user's shell family runs: `.ps1`
+    under PowerShell, `.sh` under a POSIX shell. The family, not the OS, as
+    for every shell file of tdd; it defaults to the platform's own."""
+    return ".ps1" if proc.shell_family() == "powershell" else ".sh"
+
+
 def script(name: str, override: str | None) -> pathlib.Path:
-    """The script `name` names: that file of the scripts dir, an executable --
-    a shell script, a binary, whatever the OS runs. A name that leaves the dir
-    is refused: the option names one of its scripts, not a program anywhere."""
-    root = scripts_dir(override)
-    found = (root / name).resolve()
-    if not found.is_file():
-        have = ", ".join(sorted(p.name for p in root.iterdir() if p.is_file()))
+    """The script `name` names, without its extension: `<name>.ps1` of the
+    scripts dir under PowerShell, `<name>.sh` under a POSIX shell, so one
+    name serves every platform. A name that leaves the dir is refused: the
+    option names one of its scripts, not a program anywhere; so is one whose
+    shell is not installed."""
+    if pathlib.PurePath(name).suffix in SCRIPT_SHELLS:
         state.die(
-            f"--post-conn: no script {name!r} in {root} (it has: {have or 'none'})"
+            "--post-conn names a script without its extension: "
+            f"{pathlib.PurePath(name).stem!r}, not {name!r}"
+        )
+    suffix = script_suffix()
+    root = scripts_dir(override)
+    found = (root / f"{name}{suffix}").resolve()
+    if not found.is_file():
+        have = ", ".join(
+            sorted(p.stem for p in root.iterdir() if p.is_file() and p.suffix == suffix)
+        )
+        state.die(
+            f"--post-conn: no script {name!r} ({name}{suffix}) in {root} "
+            f"(it has: {have or 'none'})"
         )
     if not found.is_relative_to(root.resolve()):
         state.die(f"--post-conn {name} is not a script of {root}")
-    # Windows has no executable bit: there the extension says what runs.
-    if sys.platform != "win32" and not os.access(found, os.X_OK):
-        state.die(f"--post-conn script {found} is not executable (chmod +x)")
+    shell = SCRIPT_SHELLS[suffix][0]
+    if shutil.which(shell) is None:
+        state.die(f"--post-conn script {found.name} needs {shell}, not on PATH")
     return found
+
+
+def script_argv(path: pathlib.Path) -> list[str]:
+    """The command that runs a script `script` found: its shell, resolved on
+    PATH (an `.exe` on Windows), then the file; no executable bit needed."""
+    shell, *flags = SCRIPT_SHELLS[path.suffix]
+    return [shutil.which(shell) or shell, *flags, str(path)]
 
 
 def resolve(

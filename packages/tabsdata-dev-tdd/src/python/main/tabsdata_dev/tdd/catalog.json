@@ -1,5 +1,5 @@
 {
-  "fingerprint": "8c682f310c5cd309",
+  "fingerprint": "b3e35f9574f2eb87",
   "interpreter": "3.12.13",
   "members": {
     "launchers": [
@@ -453,9 +453,19 @@
       ],
       "hidden": false,
       "launcher": false,
-      "optional": [],
+      "optional": {
+        "powershell": [
+          "pwsh"
+        ],
+        "unix": [
+          "sh"
+        ]
+      },
       "package": "tabsdata-dev-tool-xp",
-      "required": [],
+      "required": {
+        "powershell": [],
+        "unix": []
+      },
       "summary": "run tabsdata example suites: instances, domains, projects, triggers, one-shot and bench",
       "toolset": "xp"
     }
