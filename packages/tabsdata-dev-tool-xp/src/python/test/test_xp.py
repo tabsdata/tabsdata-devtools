@@ -4688,7 +4688,7 @@ def _snow_calls(calls) -> list[str]:
 
 
 SNOW_SHOW = (
-    "admin snow sql --format JSON -q show specifications in application tabsdata"
+    "admin snow sql --format JSON -q show specifications in application tabsdata_dojo"
 )
 
 
@@ -4733,7 +4733,7 @@ def test_the_snow_script_approves_the_pending_specification_of_its_connection(
     assert _snow_calls(snow_admin) == [
         SNOW_SHOW,
         (
-            "admin snow sql --format JSON -q alter application tabsdata approve "
+            "admin snow sql --format JSON -q alter application tabsdata_dojo approve "
             "specification CON_AB12CD sequence_number = 2"
         ),
     ]
@@ -4805,12 +4805,12 @@ def test_the_snow_script_names_the_app_and_the_admin_system_it_is_given(
     [
         (
             _listing(("CON_AB12CD", 4, "DECLINED")),
-            "CON_AB12CD of the application tabsdata is DECLINED at sequence 4",
+            "CON_AB12CD of the application tabsdata_dojo is DECLINED at sequence 4",
         ),
         (
             "FAIL",
             (
-                r"cannot read the specifications of the application tabsdata: "
+                r"cannot read the specifications of the application tabsdata_dojo: "
                 r"000606 \(57P03\): No active warehouse selected in the current "
                 r"session\.$"
             ),

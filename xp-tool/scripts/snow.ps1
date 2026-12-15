@@ -20,7 +20,7 @@
 # Runs `tdd admin snow`, the Snowflake CLI as the administrator the
 # `adminsnowflake` system holds (TDD_SNOW_SYS names another), whose credentials
 # tdd reads with the crypto key the shell exports; this script handles none. The
-# app is `tabsdata`, or TDD_SNOW_APP.
+# app is `tabsdata_dojo`, or TDD_SNOW_APP.
 
 $ErrorActionPreference = 'Stop'
 
@@ -38,7 +38,7 @@ try {
     $id = ''
 }
 if ($id -cnotmatch '^[A-Za-z0-9_]+$') { Fail 'no connection_id in the document' }
-$app = if ($env:TDD_SNOW_APP) { $env:TDD_SNOW_APP } else { 'tabsdata' }
+$app = if ($env:TDD_SNOW_APP) { $env:TDD_SNOW_APP } else { 'tabsdata_dojo' }
 if ($app -cnotmatch '^[A-Za-z0-9_]+$') { Fail "TDD_SNOW_APP '$app' is no Snowflake application name" }
 $spec = "CON_$($id.ToUpperInvariant())"
 

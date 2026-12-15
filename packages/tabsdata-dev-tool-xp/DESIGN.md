@@ -395,7 +395,7 @@ times the phases, `--dry-run` prints the commands.
   to start once per connection. Only the connection's own specification: the script runs
   concurrently with itself, and each run owning one means no two approve the same. It runs
   `tdd admin snow` (the `adminsnowflake` system's administrator, or `TDD_SNOW_SYS`'s) through
-  the `tdd-exe` of `TDD_DIR`, so it holds no credential itself; the app is `tabsdata`, or
+  the `tdd-exe` of `TDD_DIR`, so it holds no credential itself; the app is `tabsdata_dojo`, or
   `TDD_SNOW_APP`. No specification (no hosts asked) and an approved one are success; a
   declined one, or a CLI that fails, fails the step, the CLI's error message ending the
   script's last line, which is the one xp's summary shows. A plain `SHOW SPECIFICATIONS`,
