@@ -392,13 +392,27 @@ times the phases, `--dry-run` prints the commands.
   app ask for the hosts its connector reaches, the specification `CON_<CONNECTION_ID>`, and
   `snow` approves its latest sequence when that one is pending -- what ee's `snowplow connect`
   does for every specification of the app, ported here without cargo-make, which is too slow
-  to start once per connection. Only the connection's own specification: the script runs
-  concurrently with itself, and each run owning one means no two approve the same. It runs
-  `tdd admin snow` (the `adminsnowflake` system's administrator, or `TDD_SNOW_SYS`'s) through
-  the `tdd-exe` of `TDD_DIR`, so it holds no credential itself; the app is `tabsdata_dojo`, or
-  `TDD_SNOW_APP`. No specification (no hosts asked) and an approved one are success; a
-  declined one, or a CLI that fails, fails the step, the CLI's error message ending the
-  script's last line, which is the one xp's summary shows. A plain `SHOW SPECIFICATIONS`,
+  to start once per connection. The connection's own specification, and its project's,
+  `PRJ_<PROJECT_ID>`, when the project declares endpoints (its secrets'): the script runs
+  concurrently with itself, so two runs of one project may approve the project's together,
+  and an approval that fails while the specification then reads approved is taken as done.
+  It runs `tdd admin snow` (the `adminsnowflake` system's administrator, or
+  `TDD_SNOW_SYS`'s) through the `tdd-exe` of `TDD_DIR`, so it holds no credential itself; the
+  app is `tabsdata_dojo`, or `TDD_SNOW_APP`. An approval that returns is not taken on trust:
+  each specification is read back until its latest sequence is approved, a newer sequence
+  the app asked for meanwhile approved too, and one the app has yet to ask for is waited for
+  when the connection (or the project) declares endpoints -- the document carries
+  `endpoints` and `project_endpoints`, read with `tdk connection get` -- for
+  `TDD_SNOW_WAIT` seconds (60, as Snowflake's API is slow), reading every `TDD_SNOW_POLL`
+  (5). No specification for a connection declaring no endpoints, and an approved one, are
+  success; a declined one, one still pending or not asked for when the wait runs out, or a
+  CLI that fails, fails the step, after printing every sequence of the specification
+  Snowflake holds (status, when requested and changed, hosts), the reason ending the
+  script's last line, which is the one xp's summary shows. Then xp itself checks the
+  instance's view: `verify_access` reads `tdk connection get` until every endpoint of the
+  connection and of its project reads `approved` (or `unknown`, where the platform keeps no
+  network accesses), for `ACCESS_WAIT_SECONDS` (60), failing the step with each endpoint's
+  state and the connection's last read error. A plain `SHOW SPECIFICATIONS`,
   which needs no warehouse: the `adminsnowflake` system's warehouse is optional, and a pipe
   over it (`->>`, which let Snowflake pick the row) failed with `000606: No active warehouse
   selected` on an admin system without one. The CLI writes its JSON a field a line, so

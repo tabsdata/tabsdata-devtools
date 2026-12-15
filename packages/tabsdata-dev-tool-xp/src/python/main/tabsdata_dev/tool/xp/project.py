@@ -704,6 +704,13 @@ def create_collections(inst, project: str, collections: list) -> None:
 
 #: The ids a --post-conn script is handed, as tdk's collection record names them.
 POST_CONN_IDS = ("project_id", "collection_id", "connection_id")
+# How long a connection's endpoints may take to read approved once the
+# --post-conn script ran, and how often they are read meanwhile.
+ACCESS_WAIT_SECONDS = 60
+ACCESS_POLL_SECONDS = 5
+# An endpoint a function may reach: approved, or on a platform that keeps no
+# network accesses.
+ACCESS_SETTLED = frozenset({"approved", "unknown"})
 
 
 def post_conn_script() -> pathlib.Path | None:
@@ -713,16 +720,94 @@ def post_conn_script() -> pathlib.Path | None:
     return suites.script(state.run.post_conn, state.run.scripts_dir)
 
 
+def connection_access(project: str, collection: str) -> tuple[dict | None, str]:
+    """The connection of a collection as ``tdk connection get`` shows it --
+    its ``endpoints``, each with its access ``state`` -- or None and why."""
+    record, why = shell.tdk_read(
+        ["connection", "get", "--proj", project, "--name", collection]
+    )
+    return (record if isinstance(record, dict) else None), why
+
+
+def endpoint_states(
+    record: dict | None, key: str = "endpoints"
+) -> list[tuple[str, str]]:
+    """Each ``(endpoint, state)`` the connection declares (``endpoints``), or
+    its project (``project_endpoints``), in their order."""
+    return [
+        (str(e.get("endpoint")), str(e.get("state")))
+        for e in (record or {}).get(key) or []
+        if isinstance(e, dict)
+    ]
+
+
+def access_states(record: dict | None) -> list[tuple[str, str, str]]:
+    """Each ``(owner, endpoint, state)`` the connection and its project
+    declare: what a function of the collection reaches."""
+    return [
+        (owner, endpoint, status)
+        for owner, key in (
+            ("connection", "endpoints"),
+            ("project", "project_endpoints"),
+        )
+        for endpoint, status in endpoint_states(record, key)
+    ]
+
+
+def verify_access(project: str, collection: str, script: str) -> None:
+    """Fail the step unless every endpoint of the connection and of its
+    project reads approved (or unknown, where the platform keeps no network
+    accesses) within
+    ``ACCESS_WAIT_SECONDS`` of the script: the instance's own view, which a
+    script that approved without error may still not have reached. A
+    failure names each endpoint as tdk shows it, and why the connection's
+    last read failed."""
+    deadline = time.monotonic() + ACCESS_WAIT_SECONDS
+    while True:
+        record, why = connection_access(project, collection)
+        unsettled = [
+            (owner, endpoint, status)
+            for owner, endpoint, status in access_states(record)
+            if status not in ACCESS_SETTLED
+        ]
+        if record is not None and not unsettled:
+            return
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(ACCESS_POLL_SECONDS)
+    if record is None:
+        state.die(
+            f"--post-conn: cannot read the connection of {project}/{collection} "
+            f"after {script}: {why or 'no record'}"
+        )
+    shown = ", ".join(
+        f"{owner} {endpoint} {status}"
+        for owner, endpoint, status in access_states(record)
+    )
+    failed = record.get("metadata_error")
+    state.die(
+        f"--post-conn script {script} left {project}/{collection} with endpoints "
+        f"not approved after {ACCESS_WAIT_SECONDS}s: "
+        + ", ".join(
+            f"{owner} {endpoint} {status}" for owner, endpoint, status in unsettled
+        )
+        + f". tdk shows {shown}"
+        + (f"; the connection's last read failed: {failed}" if failed else "")
+    )
+
+
 def post_conn(project: str, collection: str, conn_yaml: str) -> None:
     """Run the ``--post-conn`` script for a collection just created with its
     connection: one JSON document on its stdin -- the names, the ids tdk gave
-    them and the connection as it was sent. Stdin, not arguments or the
-    environment: the document holds the connection's secrets, and both of
-    those are readable by other processes. The ids are read back with
-    ``collection get``, since ``collection create`` answers a short record
-    without them. The script runs under its platform's shell (`pwsh` for a
-    `.ps1`, `sh` for a `.sh`). One that cannot run, or exits non-zero, fails
-    the step."""
+    them, the endpoints the connection and its project declare and the
+    connection as it was sent. Stdin, not arguments or the environment: the document holds the
+    connection's secrets, and both of those are readable by other processes.
+    The ids are read back with ``collection get``, since ``collection
+    create`` answers a short record without them, and the endpoints with
+    ``connection get``. The script runs under its platform's shell (`pwsh`
+    for a `.ps1`, `sh` for a `.sh`). One that cannot run, or exits non-zero,
+    fails the step, and so do endpoints that do not read approved after it
+    (`verify_access`)."""
     script = post_conn_script()
     record, why = shell.tdk_read(
         ["collection", "get", "--proj", project, "--name", collection]
@@ -738,12 +823,22 @@ def post_conn(project: str, collection: str, conn_yaml: str) -> None:
             f"--post-conn: collection {project}/{collection} has no "
             f"{', '.join(missing)} in `tdk collection get`"
         )
+    access, why = connection_access(project, collection)
+    if access is None:
+        state.die(
+            f"--post-conn: cannot read the connection of {project}/{collection}: "
+            f"{why or 'no record'}"
+        )
     payload = {
         "project": project,
         "project_id": record["project_id"],
         "collection": collection,
         "collection_id": record["collection_id"],
         "connection_id": record["connection_id"],
+        "endpoints": [endpoint for endpoint, _ in endpoint_states(access)],
+        "project_endpoints": [
+            endpoint for endpoint, _ in endpoint_states(access, "project_endpoints")
+        ],
         "connection": conn.parse_conn(conn_yaml),
     }
     # Indented: a script that keeps or logs the document leaves one a person
@@ -758,6 +853,7 @@ def post_conn(project: str, collection: str, conn_yaml: str) -> None:
             f"--post-conn script {script.name} failed for {project}/{collection} "
             f"(exit {r.returncode}): {shell.last_err(r)}"
         )
+    verify_access(project, collection, script.name)
 
 
 def fn_name(f) -> str:

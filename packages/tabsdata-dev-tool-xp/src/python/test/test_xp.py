@@ -4527,7 +4527,11 @@ def test_the_post_conn_script_gets_the_ids_and_the_connection_on_stdin(hook):
     from tabsdata_dev.tool.xp import project
 
     project.post_conn("p", "src", HOOK_CONN)
-    assert hook.asked == [["collection", "get", "--proj", "p", "--name", "src"]]
+    assert hook.asked == [
+        ["collection", "get", "--proj", "p", "--name", "src"],
+        ["connection", "get", "--proj", "p", "--name", "src"],
+        ["connection", "get", "--proj", "p", "--name", "src"],
+    ]
     # Text-mode pipes write CRLF on Windows.
     text = hook.out.read_text(encoding="utf-8").replace("\r\n", "\n")
     assert '\n  "connection_id": "N1",\n' in text  # indented, a field a line
@@ -4537,6 +4541,8 @@ def test_the_post_conn_script_gets_the_ids_and_the_connection_on_stdin(hook):
         "collection": "src",
         "collection_id": "C1",
         "connection_id": "N1",
+        "endpoints": [],
+        "project_endpoints": [],
         "connection": {
             "type": "mysql-src",
             "spec": {"host": "db.example", "port": 3306, "password": "s3cr3t"},
@@ -4675,6 +4681,10 @@ def snow_admin(tmp_path, monkeypatch, resource_folder, script_kind):
     monkeypatch.setenv("FAKE_CALLS", str(calls))
     monkeypatch.delenv("TDD_SNOW_APP", raising=False)
     monkeypatch.delenv("TDD_SNOW_SYS", raising=False)
+    monkeypatch.delenv("FAKE_SPEC_AFTER", raising=False)
+    monkeypatch.delenv("FAKE_APPROVE", raising=False)
+    monkeypatch.setenv("TDD_SNOW_WAIT", "1")
+    monkeypatch.setenv("TDD_SNOW_POLL", "1")
     monkeypatch.setattr(state, "run", state.run)
     monkeypatch.setattr(state.run, "post_conn", "snow")
     monkeypatch.setattr(state.run, "scripts_dir", None)
@@ -4729,14 +4739,14 @@ def test_the_snow_script_approves_the_pending_specification_of_its_connection(
             ("CON_AB12CD", 2, "PENDING"), ("CON_AB12CD", 1, "APPROVED"), *OTHER_SPECS
         ),
     )
-    project.post_conn("p", "src", HOOK_CONN)
-    assert _snow_calls(snow_admin) == [
-        SNOW_SHOW,
-        (
-            "admin snow sql --format JSON -q alter application tabsdata_dojo approve "
-            "specification CON_AB12CD sequence_number = 2"
+    monkeypatch.setenv(
+        "FAKE_SPEC_AFTER",
+        _listing(
+            ("CON_AB12CD", 2, "APPROVED"), ("CON_AB12CD", 1, "APPROVED"), *OTHER_SPECS
         ),
-    ]
+    )
+    project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [SNOW_SHOW, snow_approve(2), SNOW_SHOW]
 
 
 @pytest.mark.skipif(
@@ -4785,27 +4795,31 @@ def test_the_snow_script_names_the_app_and_the_admin_system_it_is_given(
     from tabsdata_dev.tool.xp import project
 
     monkeypatch.setenv("FAKE_SPEC", _listing(("CON_AB12CD", 3, "PENDING")))
+    monkeypatch.setenv("FAKE_SPEC_AFTER", _listing(("CON_AB12CD", 3, "APPROVED")))
     monkeypatch.setenv("TDD_SNOW_APP", "tabsdata_dimas")
     monkeypatch.setenv("TDD_SNOW_SYS", "adminsnow2")
     project.post_conn("p", "src", HOOK_CONN)
+    show = (
+        "admin snow --sys adminsnow2 sql --format JSON -q show specifications "
+        "in application tabsdata_dimas"
+    )
     assert _snow_calls(snow_admin) == [
-        (
-            "admin snow --sys adminsnow2 sql --format JSON -q show specifications "
-            "in application tabsdata_dimas"
-        ),
+        show,
         (
             "admin snow --sys adminsnow2 sql --format JSON -q alter application "
             "tabsdata_dimas approve specification CON_AB12CD sequence_number = 3"
         ),
+        show,
     ]
 
 
 @pytest.mark.parametrize(
-    "spec, why",
+    "spec, why, reads",
     [
         (
             _listing(("CON_AB12CD", 4, "DECLINED")),
             "CON_AB12CD of the application tabsdata_dojo is DECLINED at sequence 4",
+            2,
         ),
         (
             "FAIL",
@@ -4814,11 +4828,14 @@ def test_the_snow_script_names_the_app_and_the_admin_system_it_is_given(
                 r"000606 \(57P03\): No active warehouse selected in the current "
                 r"session\.$"
             ),
+            1,
         ),
     ],
     ids=["declined", "cli-fails"],
 )
-def test_the_snow_script_fails_the_step_saying_why(snow_admin, monkeypatch, spec, why):
+def test_the_snow_script_fails_the_step_saying_why(
+    snow_admin, monkeypatch, spec, why, reads
+):
     """A declined specification, or a CLI that fails -- with what it said, so
     xp's summary, which shows the script's last line, says why."""
     from tabsdata_dev.tool.xp import project, state
@@ -4826,7 +4843,165 @@ def test_the_snow_script_fails_the_step_saying_why(snow_admin, monkeypatch, spec
     monkeypatch.setenv("FAKE_SPEC", spec)
     with pytest.raises(state.XpError, match=why):
         project.post_conn("p", "src", HOOK_CONN)
-    assert _snow_calls(snow_admin) == [SNOW_SHOW]
+    assert _snow_calls(snow_admin) == [SNOW_SHOW] * reads
+
+
+def snow_approve(sequence: int) -> str:
+    return (
+        "admin snow sql --format JSON -q alter application tabsdata_dojo approve "
+        f"specification CON_AB12CD sequence_number = {sequence}"
+    )
+
+
+def _declaring(monkeypatch, *states: str, project: str | None = None) -> None:
+    """A tdk whose `connection get` shows the connection declaring
+    db.example:3306 in each of `states`, one read after the other, the last
+    one kept, and its project vault.example:443 in `project` when given;
+    `collection get` answers the hook record."""
+    from tabsdata_dev.tool.xp import shell
+
+    left = list(states)
+
+    def read(args):
+        if args[:2] == ["connection", "get"]:
+            status = left.pop(0) if len(left) > 1 else left[0]
+            return dict(HOOK_RECORD) | {
+                "connection_id": "ab12cd",
+                "endpoints": [{"endpoint": "db.example:3306", "state": status}],
+                "project_endpoints": (
+                    [{"endpoint": "vault.example:443", "state": project}]
+                    if project
+                    else []
+                ),
+                "metadata_error": "The network access waits for an administrator",
+            }, ""
+        return dict(HOOK_RECORD) | {"connection_id": "ab12cd"}, ""
+
+    monkeypatch.setattr(shell, "tdk_read", read)
+
+
+def test_the_snow_script_approves_a_newer_sequence_and_fails_saying_what_snowflake_holds(
+    snow_admin, monkeypatch, capfd
+):
+    """The app asked again after the approval: the newer sequence is approved
+    too, and one still pending when the wait runs out fails the step, after
+    every sequence of the specification is printed."""
+    from tabsdata_dev.tool.xp import project, state
+
+    monkeypatch.setenv("FAKE_SPEC", _listing(("CON_AB12CD", 2, "PENDING")))
+    monkeypatch.setenv(
+        "FAKE_SPEC_AFTER",
+        _listing(("CON_AB12CD", 2, "APPROVED"), ("CON_AB12CD", 3, "PENDING")),
+    )
+    with pytest.raises(
+        state.XpError, match=r"CON_AB12CD .* is still pending at sequence 3 after 1s"
+    ):
+        project.post_conn("p", "src", HOOK_CONN)
+    calls = _snow_calls(snow_admin)
+    assert snow_approve(2) in calls and snow_approve(3) in calls
+
+
+def test_the_snow_script_waits_for_the_specification_of_a_connection_with_endpoints(
+    snow_admin, monkeypatch
+):
+    """A connection that declares endpoints makes the app ask for a
+    specification: none in time fails the step instead of reading as no hosts."""
+    from tabsdata_dev.tool.xp import project, state
+
+    _declaring(monkeypatch, "pending")
+    monkeypatch.setenv("FAKE_SPEC", _listing(*OTHER_SPECS))
+    with pytest.raises(
+        state.XpError, match=r"CON_AB12CD .* is still not asked for yet after 1s"
+    ):
+        project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [SNOW_SHOW] * 3
+
+
+def test_endpoints_still_pending_after_the_script_fail_the_step_naming_each(
+    snow_admin, monkeypatch
+):
+    """The script approved, yet tdk still reads an endpoint pending once the
+    wait runs out: the step fails, naming the endpoint and its state."""
+    from tabsdata_dev.tool.xp import project, state
+
+    monkeypatch.setattr(project, "ACCESS_WAIT_SECONDS", 0)
+    monkeypatch.setattr(project, "ACCESS_POLL_SECONDS", 0)
+    _declaring(monkeypatch, "pending", project="pending")
+    monkeypatch.setenv(
+        "FAKE_SPEC", _listing(("CON_AB12CD", 1, "APPROVED"), ("PRJ_P1", 1, "APPROVED"))
+    )
+    with pytest.raises(
+        state.XpError,
+        match=(
+            r"left p/src with endpoints not approved after 0s: "
+            r"connection db\.example:3306 pending, project vault\.example:443 pending"
+        ),
+    ):
+        project.post_conn("p", "src", HOOK_CONN)
+
+
+def test_endpoints_that_turn_approved_after_the_script_pass_the_step(
+    snow_admin, monkeypatch
+):
+    from tabsdata_dev.tool.xp import project
+
+    monkeypatch.setattr(project, "ACCESS_POLL_SECONDS", 0)
+    _declaring(monkeypatch, "pending", "pending", "approved")
+    monkeypatch.setenv("FAKE_SPEC", _listing(("CON_AB12CD", 1, "APPROVED")))
+    project.post_conn("p", "src", HOOK_CONN)
+
+
+def test_the_snow_script_approves_the_access_of_the_project_too(
+    snow_admin, monkeypatch
+):
+    """A project that declares endpoints has its own specification,
+    PRJ_<PROJECT_ID>, approved after the connection's."""
+    from tabsdata_dev.tool.xp import project
+
+    _declaring(monkeypatch, "approved", project="approved")
+    monkeypatch.setenv(
+        "FAKE_SPEC", _listing(("CON_AB12CD", 1, "APPROVED"), ("PRJ_P1", 2, "PENDING"))
+    )
+    monkeypatch.setenv(
+        "FAKE_SPEC_AFTER",
+        _listing(("CON_AB12CD", 1, "APPROVED"), ("PRJ_P1", 2, "APPROVED")),
+    )
+    project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [
+        SNOW_SHOW,
+        SNOW_SHOW,
+        (
+            "admin snow sql --format JSON -q alter application tabsdata_dojo approve "
+            "specification PRJ_P1 sequence_number = 2"
+        ),
+        SNOW_SHOW,
+    ]
+
+
+def test_an_approval_another_run_made_first_is_taken_as_done(snow_admin, monkeypatch):
+    """Two collections of a project approve its specification together: the
+    one whose approval fails finds it approved, and goes on."""
+    from tabsdata_dev.tool.xp import project
+
+    monkeypatch.setenv("FAKE_APPROVE", "FAIL")
+    monkeypatch.setenv("FAKE_SPEC", _listing(("CON_AB12CD", 2, "PENDING")))
+    monkeypatch.setenv("FAKE_SPEC_AFTER", _listing(("CON_AB12CD", 2, "APPROVED")))
+    project.post_conn("p", "src", HOOK_CONN)
+    assert _snow_calls(snow_admin) == [SNOW_SHOW, snow_approve(2), SNOW_SHOW, SNOW_SHOW]
+
+
+def test_an_approval_that_fails_and_did_not_happen_fails_the_step(
+    snow_admin, monkeypatch
+):
+    from tabsdata_dev.tool.xp import project, state
+
+    monkeypatch.setenv("FAKE_APPROVE", "FAIL")
+    monkeypatch.setenv("FAKE_SPEC", _listing(("CON_AB12CD", 2, "PENDING")))
+    with pytest.raises(
+        state.XpError,
+        match=r"cannot approve CON_AB12CD .* at sequence 2: 003001 \(42501\): Insufficient",
+    ):
+        project.post_conn("p", "src", HOOK_CONN)
 
 
 def test_post_conn_reaches_the_runs_that_create_collections(tmp_path, monkeypatch):
