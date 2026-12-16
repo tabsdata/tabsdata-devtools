@@ -7,7 +7,8 @@ check step: a SQL connector's ``source.json`` and ``destination.json``
 (`BULK`, `STAGINGS`), a document store's ``destination.json`` (`DOC_STORES`),
 and the bulk sources' lanes (`BULK_SOURCES`): ``source_<staging>.json`` beside
 a container connector's other lanes, ``../cloud-connectors/<c>_source.json``
-for a warehouse's.
+for a warehouse's, and ``../cloud-connectors/<c>_source_<staging>.json`` for a
+warehouse that can also export to a cloud location (`WAREHOUSE_STAGINGS`).
 
     python xp-tool/suites/container-connectors/gen.py write
     python xp-tool/suites/container-connectors/gen.py check
@@ -100,6 +101,15 @@ BULK_SOURCES = {
 #: every lane there does: the EKS and GKE smokes run cloud-connectors/ too.
 CLOUD = HERE.parent / "cloud-connectors"
 CLOUD_SUITE_GROUPS = ["smoke_eks", "smoke_gke", "smoke_km"]
+#: The warehouses whose bulk source also exports to a cloud location instead
+#: of the warehouse's own store: the staging stores it has a lane for, and the
+#: groups those lanes declare. Databricks reaches a location only through a
+#: Unity Catalog external location over it, which a workspace has to be given:
+#: its lane is in no smoke group, and runs where there is one.
+WAREHOUSE_STAGINGS = {
+    "snowflake": (["s3", "az"], CLOUD_SUITE_GROUPS),
+    "databricks": (["s3"], []),
+}
 
 #: The connectors whose read of no rows publishes no table, and why.
 UNTYPED_EMPTY = {
@@ -525,6 +535,9 @@ def source_suite(c: str) -> list:
 
 def bulk_source_suite(c: str, staging: str | None = None) -> list:
     mod, src, system, staged, reqs, _multi = BULK_SOURCES[c]
+    groups = (
+        SUITE_GROUPS if staged else WAREHOUSE_STAGINGS[c][1] if staging else CLOUD_SUITE_GROUPS
+    )
     seed = "${xp:name(employees_xs)}"
     stage = staging and f"${{xp:name({STAGINGS[staging]})}}"
     # Redshift's two deployments share one connector, and a template each.
@@ -549,7 +562,7 @@ def bulk_source_suite(c: str, staging: str | None = None) -> list:
             "container-connectors/gen.py.",
         },
         {"local_pkg": "lib"},
-        {"suite_groups": SUITE_GROUPS if staged else CLOUD_SUITE_GROUPS},
+        *([{"suite_groups": groups}] if groups else []),
         {
             "domain-manifest": {
                 "domains": [{"name": seed, "system": system, "model": "employees", "size": 1}]
@@ -706,6 +719,10 @@ def files() -> dict[Path, str]:
         for staging in STAGINGS if staged else [None]:
             name = f"source_{staging}.json" if staging else f"{c}_source.json"
             out[d / name] = json.dumps(bulk_source_suite(c, staging), indent=2) + "\n"
+        for staging in WAREHOUSE_STAGINGS.get(c, ([], []))[0]:
+            out[d / f"{c}_source_{staging}.json"] = (
+                json.dumps(bulk_source_suite(c, staging), indent=2) + "\n"
+            )
         out[d / "scripts" / "check.py"] = CHECK_STEP
         out[d / "scripts" / "verdict.py"] = VERDICT_STEP
     return out

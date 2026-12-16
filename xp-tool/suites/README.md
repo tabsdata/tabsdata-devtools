@@ -31,7 +31,8 @@ api/grok/
 executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, workers
 container-connectors/<connector>/   source[_<staging>].json, destination[_<staging>].json; kafka/
 cloud-connectors/       a lane per connector, <connector>.json (shared functions/);
-                        <connector>_source.json its bulk source's
+                        <connector>_source.json its bulk source's; <connector>[_source]_<staging>.json
+                        the same lane staging in a cloud location
 cross-cutting-connectors/{incrementals,schema-evolution,cdc}/   a concern across connectors
 medallion/m1/            the medallion pipelines; verify_medallion checks every layer
 examples/               the getting-started suites (gen_examples.py writes most);
@@ -113,6 +114,14 @@ plus a query naming `:td_snapshot_time` in the system's own as-of form and one w
 connector writes into the query, a hostile string among them (`lib/xpharness/bulksource.py`).
 They join the smoke groups their neighbours do, so a smoke needs a server with the bulk sources
 (OS-6785 to OS-6790).
+Snowflake and Databricks also stage in a cloud location instead of the warehouse's own store (a
+stage, a volume, the result links): `cloud-connectors/snowflake_{s3,az}.json` and
+`databricks_s3.json` are the destination lanes over such a connection (the same functions and
+checks as `snowflake.json` and `databricks.json`, the staging store a second domain, D1), and
+`snowflake_source_{s3,az}.json` and `databricks_source_s3.json` the bulk source's, from the
+generator (`WAREHOUSE_STAGINGS`). Snowflake's are in the smoke groups; Databricks' are in none,
+as Databricks reads a location only through a Unity Catalog external location over it, which the
+workspace has to be given (OS-6860 to OS-6863).
 `localfile` writes every format and reads each file back through the
 connector, and its check step reads the files on disk (`filecheck.py`); `datagen` holds the dev
 source to its contract: slots, None, chunks.

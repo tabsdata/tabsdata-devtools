@@ -1,0 +1,42 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# Connection template for: databricks-bulk-in (src) -- S3 staging variant
+# Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').
+# A '$secret:' value is resolved on the client when the source/destination is created or updated with this connection.
+kind: connectionDef
+apiVersion: '1.0'
+type: tabsdatak.conn.databricks:DatabricksSrcConn
+spec:
+
+  host_url: '$secret:D0__HOST'
+  token: '$secret:D0__TOKEN'
+  # warehouse  (optional, default: none) -- no matching seeded env var (only DATABRICKS__WAREHOUSE_ID is seeded)
+  # warehouse: '<value> or secret:<value>'
+  warehouse_id: '$secret:D0__WAREHOUSE_ID'
+  catalog: '$secret:D0__CATALOG'
+  # schema resolved from the backing domain's export (SCHEMA) so queries find
+  # the world_xs tables without qualifying them.
+  schema: '$secret:D0__SCHEMA'
+  staging:
+    kind: databricksS3Location
+    apiVersion: '1.0'
+    type: tabsdatak.conn.databricks:S3Location
+    spec:
+      bucket: '$secret:D1__BUCKET'
+      region: '$secret:D1__REGION'
+      credentials:
+        kind: awsAccessSecretKeyCredentials
+        apiVersion: '1.0'
+        type: tabsdatak.conn.common.types:AwsAccessSecretKey
+        spec:
+          access_key_id: '$secret:D1__ACCESS_KEY'
+          secret_access_key: '$secret:D1__SECRET_KEY'
+      base_path: '$secret:D1__SYS_PATH'
+      # cfg  (optional, default: none) -- a dict (str-keyed)
+      # cfg: {}
+  # entity_whitelist  (optional, default: none) -- a list
+  # entity_whitelist: []
+  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
+  # conn_cfg: {}
