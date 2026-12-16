@@ -78,25 +78,25 @@ def gcs_out_none(rows: TableFrameSpec) -> TableFrameSpec:
     return None
 
 
-# round-trip readers (phase 2)
+# round-trip readers, run once the writers committed: a file not there fails them
 @publisher(source=GCSSrc(paths=["caps_out.csv"], format=SrcFileFormat.CSV), output_tables=["cap_rt_csv"])
 def gcs_rt_csv(rows: TableFramesSpec) -> TableFrameSpec:
-    return rows[0] if rows else None
+    return rows[0]
 
 
 @publisher(source=GCSSrc(paths=["caps_out.json"], format=SrcFileFormat.JSON), output_tables=["cap_rt_json"])
 def gcs_rt_json(rows: TableFramesSpec) -> TableFrameSpec:
-    return rows[0] if rows else None
+    return rows[0]
 
 
 @publisher(source=GCSSrc(paths=["caps_out.avro"], format=SrcFileFormat.AVRO), output_tables=["cap_rt_avro"])
 def gcs_rt_avro(rows: TableFramesSpec) -> TableFrameSpec:
-    return rows[0] if rows else None
+    return rows[0]
 
 
 @publisher(source=GCSSrc(paths=["caps_out.parquet"], format=SrcFileFormat.PARQUET), output_tables=["cap_rt_parquet"])
 def gcs_rt_parquet(rows: TableFramesSpec) -> TableFrameSpec:
-    return rows[0] if rows else None
+    return rows[0]
 
 
 # seed readers: selection modes over seeded world parquet

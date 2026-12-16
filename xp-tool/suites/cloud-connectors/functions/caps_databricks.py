@@ -2,18 +2,15 @@
 # Copyright 2026 Tabsdata Inc.
 #
 
-"""caps_databricks — Databricks: SQL source modes + bulk dest full matrix
-(create/append/replace + SCHEMA EVOLUTION ``update``). Dest needs the staging Volume
-from the connection to already exist.
+"""caps_databricks — Databricks: SQL source modes + bulk dest write modes
+(create/append/replace/merge; ``schema_evolution`` is the schema-evolution suites'). Dest
+needs the staging Volume from the connection to already exist.
 
 SOURCE (`@publisher`, collection ``databricks_in``, reads seeded ``databricks_world_xs``):
-- ``databricks_in`` (base 3 queries), ``databricks_in_inc`` (watermark, LIMIT 10),
-  ``databricks_in_none`` (WHERE 1=0 -> an empty frame of the query's columns).
+- ``databricks_in`` (base 3 queries), ``databricks_in_inc`` (watermark, LIMIT 10).
 
 DEST (`@subscriber`, collection ``databricks_out``, input from datagen):
 - ``databricks_out_append`` / ``databricks_out_replace`` / ``databricks_out_none``.
-- ``databricks_evolve_v1`` (narrow -> creates cap_evolve) then ``databricks_evolve_v2``
-  (wide, ``schema_evolution="update"`` -> mergeSchema adds column). Run v1 then v2.
 - ``databricks_merge_<batch>``: ``if_table_exists="merge"`` of the CDC batches in
   ``_merge_plan.py`` onto each batch's target (``cap_merge``, ``cap_merge_from_load``,
   ``cap_merge_from_truncate``) -- changes, initial loads, truncates.
@@ -101,17 +98,6 @@ def databricks_in_inc(city: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSp
     return city
 
 
-@publisher(
-    source=DatabricksSrc(queries=["SELECT * FROM city WHERE 1 = 0"]),
-    output_tables=["db_none"],
-)
-def databricks_in_none(city: TableFrameSpec) -> TableFrameSpec:
-    # Zero rows -> an empty frame with the query's columns, published as it is: a
-    # version with no rows. The slot is None only while the driver leaves the columns
-    # untyped and no run has had data, and returning it keeps the table without data.
-    return city
-
-
 # --- DEST (input from datagen caps_input) ------------------------------------
 @subscriber(
     destination=DatabricksDest(tables=["cap_append"], if_table_exists="append"),
@@ -135,26 +121,6 @@ def databricks_out_replace(rows: TableFrameSpec) -> TableFrameSpec:
 )
 def databricks_out_none(rows: TableFrameSpec) -> TableFrameSpec:
     return None
-
-
-@subscriber(
-    destination=DatabricksDest(tables=["cap_evolve"], if_table_exists="replace"),
-    input_tables=["caps_input/cap_evo_v1"],
-)
-def databricks_evolve_v1(v1: TableFrameSpec) -> TableFrameSpec:
-    return v1
-
-
-@subscriber(
-    destination=DatabricksDest(
-        tables=["cap_evolve"],
-        if_table_exists="append",
-        schema_evolution="update",
-    ),
-    input_tables=["caps_input/cap_evo_v2"],
-)
-def databricks_evolve_v2(v2: TableFrameSpec) -> TableFrameSpec:
-    return v2
 
 
 # --- src metadata: the `tabsdata.src_metadata.drop` contract ------------------

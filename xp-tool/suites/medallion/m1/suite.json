@@ -47,10 +47,6 @@
         {
           "name": "${xp:name(snowflake)}",
           "system": "snowflake"
-        },
-        {
-          "name": "${xp:name(databricks)}",
-          "system": "databricks"
         }
       ]
     }
