@@ -113,7 +113,8 @@ when it is missing.
 | `unset`    | One `unset KEY` line per key                                   | Clearing what `export` set                               |
 
 `--prefix P` names the keys `P__KEY` (`PG1__HOST`). `--key K` (repeatable) prints only that key, and fails if the
-descriptor has none. `--domain ALL` or a comma list prints several, each prefixed with
+descriptor has none; with `json` the result is an object of just those keys (`values` in the `ok` event), not the
+whole descriptor. `--domain ALL` or a comma list prints several, each prefixed with
 its own name.
 
 ## Models and data

@@ -17,6 +17,7 @@ under a name that says which (``gcppostgres``).
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -282,6 +283,19 @@ def record_changes(
     save(info, path)
 
 
+def selected_meta(info: SystemInfo | DomainInfo, keys: list[str]) -> dict[str, str]:
+    """The ``meta`` keys a caller named, in the order named; one the descriptor
+    lacks is an error rather than a key left out, since the caller named it to
+    get its value."""
+    missing = [k for k in keys if k not in info.meta]
+    if missing:
+        raise TdxError(
+            f"{info.role} '{info.name}' ({info.system}) has no "
+            f"{', '.join(missing)} (it has: {', '.join(sorted(info.meta)) or 'nothing'})"
+        )
+    return {k: info.meta[k] for k in keys}
+
+
 def info_render(
     info: SystemInfo | DomainInfo,
     fmt: str,
@@ -295,24 +309,16 @@ def info_render(
     export)"`` reproduces each value byte for byte; ``1p`` emits the 1Password item that would
     hold this system's credentials -- there ``prefix`` is the item title, since
     the title is what becomes the variables' prefix when they are read back.
-    ``keys`` limits the shell forms to those ``meta`` keys, in the order asked
-    for; one the descriptor lacks is an error rather than a line left out, since
-    the caller named it to get its value."""
-    if keys and fmt not in ("export", "unset"):
-        raise TdxError(
-            f"{constants.OPT_KEY} selects shell lines: --format export|unset"
-        )
-    if fmt == "json":
+    ``keys`` limits the render to those ``meta`` keys, in the order asked for:
+    the shell forms to their lines, and ``json`` to an object of just them, so
+    a script reads one value without the rest of the descriptor."""
+    if keys and fmt not in ("json", "export", "unset"):
+        raise TdxError(f"{constants.OPT_KEY} selects keys: --format json|export|unset")
+    if fmt == "json" and not keys:
         return info.model_dump_json(indent=2)
-    meta = info.meta
-    if keys:
-        missing = [k for k in keys if k not in meta]
-        if missing:
-            raise TdxError(
-                f"{info.role} '{info.name}' ({info.system}) has no "
-                f"{', '.join(missing)} (it has: {', '.join(sorted(meta)) or 'nothing'})"
-            )
-        meta = {k: meta[k] for k in keys}
+    meta = selected_meta(info, keys) if keys else info.meta
+    if fmt == "json":
+        return json.dumps(meta, indent=2)
 
     def key(k: str) -> str:
         return f"{prefix}__{k}" if prefix else k

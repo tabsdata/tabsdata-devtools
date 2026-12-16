@@ -753,10 +753,15 @@ def _render_infos(
         for name, info in zip(names, infos)
     ]
     text = "\n".join(chunks)
+    rendered = (
+        {"values": [descriptor.selected_meta(i, keys) for i in infos]}
+        if keys
+        else {"descriptors": [json.loads(i.model_dump_json()) for i in infos]}
+    )
     console.result(
         {
             "as": fmt,
-            "descriptors": [json.loads(i.model_dump_json()) for i in infos],
+            **rendered,
             **({"lines": text.splitlines()} if fmt != "json" else {}),
         }
     )

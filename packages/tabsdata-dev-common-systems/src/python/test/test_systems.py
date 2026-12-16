@@ -862,7 +862,8 @@ def test_info_renders_a_descriptor_as_a_1password_item_holding_its_values():
 def test_info_key_renders_only_the_keys_asked_for():
     """`info --key KEY` limits the shell forms to those keys, under the prefix
     -- how `tdd env set --anthropic` gets one variable out of a descriptor --
-    and a key the descriptor lacks, or a format with no lines, is an error."""
+    and json to an object of just them; a key the descriptor lacks, or a format
+    that renders no keys, is an error."""
     from tabsdata_dev.common.systems import descriptor
     from tabsdata_dev.common.systems.errors import TdxError
 
@@ -881,8 +882,11 @@ def test_info_key_renders_only_the_keys_asked_for():
     )
     with pytest.raises(TdxError, match="system 'claude' .anthropic. has no TOKEN"):
         render(info, "export", keys=["TOKEN"])
-    with pytest.raises(TdxError, match="--key selects shell lines"):
-        render(info, "json", keys=["API_KEY"])
+    assert json.loads(render(info, "json", keys=["API_KEY"])) == {"API_KEY": "sk-1"}
+    with pytest.raises(TdxError, match="system 'claude' .anthropic. has no TOKEN"):
+        render(info, "json", keys=["TOKEN"])
+    with pytest.raises(TdxError, match="--key selects keys"):
+        render(info, "1p", keys=["API_KEY"])
 
 
 def test_info_exports_for_the_shell_of_each_platform(tmp_path, resource_folder):
