@@ -10,6 +10,18 @@ VOLUME); the data plane is inherited from :class:`SqlWarehouse` over the
 ``databricks`` SQLAlchemy dialect (which drives the SQL warehouse and resumes it
 on connect). Databricks FK constraints are informational, so the employees
 model's parent deletes apply cleanly.
+
+With ``EXTERNAL_VOLUME`` and ``EXTERNAL_LOCATION`` a domain also gets an external
+volume of that name, over the folder of its schema under the location's URL
+(``s3://``, ``abfss://`` or ``gs://``), which its descriptor gives as
+``EXTERNAL_VOLUME_URL``. The URL must be inside a Unity Catalog external location
+the system's user has ``CREATE EXTERNAL VOLUME`` on: the storage credential and
+the external location are the account's, made once by its administrator
+(``tabsdata-dev-tool-admin``'s ``STAGING.md``), never by a domain. Dropping the
+schema drops the volume and leaves its files in the bucket.
+
+``EXTERNAL_ROLE`` records the cloud identity behind that storage credential, for
+reference: nothing connects with it, as Databricks finds it by the volume's URL.
 """
 
 from __future__ import annotations
@@ -17,6 +29,7 @@ from __future__ import annotations
 from urllib.parse import quote_plus
 
 from tabsdata_dev.common.systems import options
+from tabsdata_dev.common.systems.errors import TdxError
 from tabsdata_dev.common.systems.systems._common.hosting.attached.remote import (
     RemoteHosting,
 )
@@ -58,7 +71,55 @@ class Databricks(RemoteHosting, SqlWarehouse):
                 "env $DATABRICKS__VOLUME (optional per-domain volume)",
                 required=False,
             ),
+            options.Option(
+                "EXTERNAL_VOLUME",
+                "external-volume",
+                options.ENV,
+                "env $DATABRICKS__EXTERNAL_VOLUME (optional per-domain external"
+                " volume; needs --external-location)",
+                required=False,
+            ),
+            options.Option(
+                "EXTERNAL_LOCATION",
+                "external-location",
+                options.ENV,
+                "env $DATABRICKS__EXTERNAL_LOCATION (the cloud URL the external"
+                " volumes go under, inside a Unity Catalog external location)",
+                required=False,
+            ),
+            options.Option(
+                "EXTERNAL_ROLE",
+                "external-role",
+                options.ENV,
+                "env $DATABRICKS__EXTERNAL_ROLE (for reference: the cloud identity"
+                " Databricks reaches the external location with, such as an IAM"
+                " role's ARN)",
+                required=False,
+            ),
         )
+
+    def complete_plan(self, name: str, meta: dict[str, str]) -> dict[str, str]:
+        volume = meta.get("EXTERNAL_VOLUME", "")
+        location = meta.get("EXTERNAL_LOCATION", "")
+        if bool(volume) != bool(location):
+            raise TdxError(
+                "--external-volume and --external-location go together: the"
+                " volume's name, and the cloud URL it is created under"
+            )
+        if location and not location.startswith(_EXTERNAL_SCHEMES):
+            raise TdxError(
+                f"--external-location '{location}' is not a cloud URL"
+                f" ({', '.join(_EXTERNAL_SCHEMES)})"
+            )
+        return super().complete_plan(name, meta)
+
+    def domain_meta(
+        self, sys_meta: dict[str, str], entity_name: str, password: str
+    ) -> dict[str, str]:
+        meta = super().domain_meta(sys_meta, entity_name, password)
+        if sys_meta.get("EXTERNAL_VOLUME", ""):
+            meta["EXTERNAL_VOLUME_URL"] = _external_url(sys_meta, meta["DB"])
+        return meta
 
     @staticmethod
     def _host(meta: dict[str, str]) -> str:
@@ -75,8 +136,24 @@ class Databricks(RemoteHosting, SqlWarehouse):
         return f"databricks://token:{quote_plus(meta['TOKEN'])}@{self._host(meta)}?{params}"
 
     def _extra_domain_sql(self, sys_meta: dict[str, str], schema: str) -> list[str]:
-        vol = sys_meta.get("VOLUME", "")
-        if not vol:
-            return []
         cat = sys_meta["CATALOG"]
-        return [f"CREATE VOLUME IF NOT EXISTS `{cat}`.`{schema}`.`{vol}`"]
+        statements = []
+        vol = sys_meta.get("VOLUME", "")
+        if vol:
+            statements.append(f"CREATE VOLUME IF NOT EXISTS `{cat}`.`{schema}`.`{vol}`")
+        external = sys_meta.get("EXTERNAL_VOLUME", "")
+        if external:
+            url = _external_url(sys_meta, schema).replace("'", "\\'")
+            statements.append(
+                f"CREATE EXTERNAL VOLUME IF NOT EXISTS `{cat}`.`{schema}`.`{external}`"
+                f" LOCATION '{url}'"
+            )
+        return statements
+
+
+_EXTERNAL_SCHEMES = ("s3://", "abfss://", "gs://")
+
+
+def _external_url(sys_meta: dict[str, str], schema: str) -> str:
+    """The folder of ``schema`` under the system's external location."""
+    return f"{sys_meta['EXTERNAL_LOCATION'].rstrip('/')}/{schema}"

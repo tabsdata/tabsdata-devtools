@@ -411,6 +411,11 @@ then `tdd admin aws --sys adminaws_prod`.
 
 ## Use it
 
+What to create with these administrators so the Databricks and Snowflake connectors can stage in a
+bucket or container (roles, storage credentials, external locations, storage integrations), and
+the rights each side needs, is in [STAGING.md](STAGING.md).
+
+
 ```sh
 tdd admin aws --status        # account and user
 tdd admin az --status         # tenant and client (az signs in to a scratch folder every run)
