@@ -1,0 +1,41 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# Connection template for: databricks-bulk-in (src), minimal -- external volume over S3 variant
+# Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').
+# A '$secret:' value is resolved on the client when the source/destination is created or updated with this connection.
+#
+# The optional fields left out: no schema, so a query names its table with one and the
+# volume is named in full, and conn_cfg and cfg at their defaults. The catalog stays: a
+# name in part is completed from it.
+kind: connectionDef
+apiVersion: '1.0'
+type: tabsdatak.conn.databricks:DatabricksSrcConn
+spec:
+
+  host_url: '$secret:D0__HOST'
+  token: '$secret:D0__TOKEN'
+  # The domain's external volume (the databricks system's EXTERNAL_VOLUME): Databricks
+  # reads and writes the staged parquet at its /Volumes path.
+  volume: '${D0__CATALOG}.${D0__SCHEMA}.${D0__EXTERNAL_VOLUME}'
+  # An id or a name, looked up in the workspace: the domain has the id.
+  warehouse: '$secret:D0__WAREHOUSE_ID'
+  catalog: '$secret:D0__CATALOG'
+  # The bucket the external volume is over (domain D1), with Tabsdata's own credentials.
+  staging:
+    kind: databricksS3Location
+    apiVersion: '1.0'
+    type: tabsdatak.conn.databricks:S3Location
+    spec:
+      bucket: '$secret:D1__BUCKET'
+      region: '$secret:D1__REGION'
+      credentials:
+        kind: awsAccessSecretKeyCredentials
+        apiVersion: '1.0'
+        type: tabsdatak.conn.common.types:AwsAccessSecretKey
+        spec:
+          access_key_id: '$secret:D1__ACCESS_KEY'
+          secret_access_key: '$secret:D1__SECRET_KEY'
+      # The volume's own folder in the bucket: staging has to be inside the volume.
+      base_path: '$secret:D0__EXTERNAL_VOLUME_PATH'

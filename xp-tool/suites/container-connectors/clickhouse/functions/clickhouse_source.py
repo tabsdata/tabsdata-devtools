@@ -31,16 +31,22 @@ def clickhouse_in(
 
 
 @publisher(
-    source=ClickHouseSrc(queries=[B.INC_QUERY], initial_values={"wm": 0}),
-    output_tables=["employees_inc"],
+    source=ClickHouseSrc(queries=list(B.INC_QUERIES.values()), initial_values=B.INC_START),
+    output_tables=list(B.INC_QUERIES),
 )
-def clickhouse_in_inc(employees: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
-    # The watermark moves to the page's last emp_no, so the next run reads the next page.
+def clickhouse_in_inc(
+    employees: TableFrameSpec, departments: TableFrameSpec, ctx: TransactionCtx
+) -> tuple[TableFrameSpec, TableFrameSpec]:
+    # Each watermark moves to its page's last key, so the next run reads the next page.
     if employees is not None:
         top = employees.max_for("emp_no")
         if top is not None and top["emp_no"] is not None:
             ctx.set_attr("wm", int(top["emp_no"]))
-    return employees
+    if departments is not None:
+        top = departments.max_for("dept_no")
+        if top is not None and top["dept_no"] is not None:
+            ctx.set_attr("dept", top["dept_no"])
+    return employees, departments
 
 
 @publisher(source=ClickHouseSrc(queries=[B.NONE_QUERY]), output_tables=["none_rows"])
@@ -97,6 +103,7 @@ def clickhouse_verify(
     employees: TableFrameSpec,
     salaries: TableFrameSpec,
     pages: TableFramesSpec,
+    department_pages: TableFramesSpec,
     none_rows: TableFrameSpec,
     departments_slim: TableFrameSpec,
     employees_slim: TableFrameSpec,
@@ -104,8 +111,9 @@ def clickhouse_verify(
     drop: TableFrameSpec,
     snapshot: TableFrameSpec,
     binds: TableFrameSpec,
+    qualified: TableFrameSpec,
 ) -> TableFrameSpec:
     return B.verdict(
-        departments, employees, salaries, pages, none_rows,
-        departments_slim, employees_slim, keep, drop, snapshot, binds,
+        departments, employees, salaries, pages, department_pages, none_rows,
+        departments_slim, employees_slim, keep, drop, snapshot, binds, qualified,
     )

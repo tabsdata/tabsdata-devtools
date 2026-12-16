@@ -301,8 +301,8 @@ generators; `tdd xp list-suites` lists them), and run as one stage. A list in th
 have to follow the suites tree; the group moves with the lane. km runs test/smoke, the API lanes
 (tableframe, data quality, grok), examples/grok, container-connectors, the CDC lanes,
 executions/exec-plans/cron and cloud-connectors; eks and gke the API lanes but grok, the s3 grok
-examples and cloud-connectors; aks the same with cloud-connectors/az alone (its store holds no
-bigquery, databricks or snowflake system). A `--xp-suites` the user gives runs as given. Each
+examples and cloud-connectors; aks the same with only the cloud-connectors lanes over Azure Blob:
+az, and snowflake_az and snowflake_source_az, which need a snowflake system in the store. A `--xp-suites` the user gives runs as given. Each
 stage passes `--suite-run sm_<NAME>__xp_<ts>_<suite> --name sm_<NAME>`: a lane's project is
 `sm_<NAME>_<lane>_<n>`, where a `--project P` would make it `P_<lane path>` -- the path of a lane
 from the root, which passes the server's 94 characters for the CDC lanes. The teardown a kept run

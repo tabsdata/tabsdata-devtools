@@ -108,8 +108,9 @@ options:
                       ALL for every suite dir
                       (default: @smoke_aks -- the suite group of test/smoke,
                       api/tableframe, api/data-quality, examples/grok/s3_examples,
-                      examples/grok/s3_world_csv and cloud-connectors/az, the
-                      object-store suite of this cloud; container-connectors and
+                      examples/grok/s3_world_csv and, of cloud-connectors, the
+                      ones over this cloud's object store: az, snowflake_az and
+                      snowflake_source_az; container-connectors and
                       the fs-backed grok suites stay out: docker systems and local
                       paths are unreachable from function pods running in AKS)
   --storage-domain SYSTEM
@@ -190,11 +191,11 @@ UV_INDEX_URI=""
 # path the AKS function pods cannot see, and there is no az-backed grok suite.
 # S3 itself the pods reach over the internet, same as any other cloud's run.
 #
-# cloud-connectors by SUB-SUITE, unlike the gke flavour: the family also holds
-# bigquery, databricks and snowflake, whose systems are not in the store, and
-# `xp list-systems --suite cloud-connectors` exits 1 for the three -- the
-# systems stage would fail before anything is built. az is the
-# object-store suite of this cloud, which is what an AKS run is here to prove.
+# cloud-connectors by SUB-SUITE, unlike the gke flavour: only the ones over this
+# cloud's object store, which is what an AKS run is here to prove. az is its
+# object-store suite, and snowflake_az and snowflake_source_az stage in it. Those
+# two need a `snowflake` system in the store: without one the systems stage fails
+# before anything is built.
 # The xp suite group smoke_aks: the lanes that declare it (`tdd xp list-suites`
 # lists them), one stage. A 2.4 or older tabsdata is smoked from the dt branch of
 # its release, whose suites it can register.

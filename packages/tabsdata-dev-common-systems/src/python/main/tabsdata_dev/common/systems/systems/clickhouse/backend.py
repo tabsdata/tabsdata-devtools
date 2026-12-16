@@ -67,7 +67,7 @@ class Clickhouse(SingleContainerHosting, SqlDatabase):
             f'GRANT ALL ON "{db}".* TO "{user}"',
             # Cloud-staging ingest uses s3()/azureBlobStorage() table functions,
             # which need global source grants (not the db-scoped ALL above).
-            f'GRANT S3, CREATE TEMPORARY TABLE ON *.* TO "{user}"',
+            f'GRANT S3, AZURE, CREATE TEMPORARY TABLE ON *.* TO "{user}"',
         ]
 
     def delete_domain_sql(self, name: str) -> list[str]:

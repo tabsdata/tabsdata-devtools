@@ -43,5 +43,9 @@ spec:
   secure: 'false'
   # entity_whitelist  (optional, default: none) -- a list
   # entity_whitelist: []
-  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
-  # conn_cfg: {}
+  # Each key goes to the library its prefix names, without the prefix.
+  conn_cfg:
+    clickhouse_connect.connect_timeout: 30
+    clickhouse_connect.send_receive_timeout: 600
+    clickhouse_connect.settings:
+      max_execution_time: 600

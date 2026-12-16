@@ -112,19 +112,27 @@ and serverless) and Databricks (`cloud-connectors/<c>_source.json`) -- has a lan
 generator over the `employees` model, the one every such system seeds: the source lane's reads,
 plus a query naming `:td_snapshot_time` in the system's own as-of form and one whose binds the
 connector writes into the query, a hostile string among them (`lib/xpharness/bulksource.py`).
+Its paged read is two queries in one publisher, each carrying a value of its own. A second
+collection, `named`, reads a table by its qualified names, in part and in full, its names written
+into the function's file (`functions/<c>_named.py`); in the lanes of `MINIMAL` its connection,
+`connections/<kind>_min.yaml`, leaves out the optional fields those names replace.
+The warehouses' connections differ between the lanes on purpose, so that each way to fill a field
+runs somewhere: `conn_cfg` is set in the `_s3` templates of Snowflake, Databricks and ClickHouse, in
+Redshift's `_provisioned` and in BigQuery's; `databricks_bulk_{in,out}_s3.yaml` name the warehouse
+in `warehouse` and the volume in full, the others in the deprecated `warehouse_id` and by its own
+name; `redshift_bulk_in_serverless.yaml` leaves `port` and `schema` to their defaults.
 They join the smoke groups their neighbours do, so a smoke needs a server with the bulk sources
 (OS-6785 to OS-6790).
-Snowflake and Databricks also stage in a cloud location instead of the warehouse's own store (a
-stage, a volume, the result links): `cloud-connectors/snowflake_{s3,az}.json` and
-`databricks_s3.json` are the destination lanes over such a connection (the same functions and
-checks as `snowflake.json` and `databricks.json`, the staging store a second domain, D1), and
-`snowflake_source_{s3,az}.json` and `databricks_source_s3.json` the bulk source's, from the
-generator (`WAREHOUSE_STAGINGS`). Snowflake's are in the smoke groups; Databricks' are in none,
-as Databricks reads a location only through an external volume over it: the connection names the
-domain's external volume and the bucket it is over, which the `databricks` system gives a domain
-when it is created with an external location (`EXTERNAL_VOLUME`, `EXTERNAL_LOCATION`; DT-517,
-whose `STAGING.md` says how the workspace is given one), inside the bucket of the `s3` system
-(OS-6860 to OS-6863).
+Snowflake and Databricks can stage in a cloud location of the connection's, a second domain (D1).
+A Snowflake bulk source always does, so it has no lane without one: `snowflake_source_{s3,az}.json`;
+a Databricks one exports into the domain's managed volume in `databricks_source.json` and in every
+other suite with one (`databricks.json`, `medallion/m1`, the `examples/databricks_src_*`), and to S3
+in `databricks_source_s3.json`, all from the generator (`WAREHOUSE_STAGINGS`). Their destinations can
+too, instead of the warehouse's own store (a stage, a volume): `cloud-connectors/snowflake_{s3,az}.json`
+and `databricks_s3.json`, the same functions and checks as `snowflake.json` and `databricks.json`.
+The Databricks S3 lanes name the domain's external volume and the S3 bucket it is over, which the
+`databricks` system gives a domain when it is created with an external location (`EXTERNAL_VOLUME`, `EXTERNAL_LOCATION`; DT-517, whose `STAGING.md` says
+how the workspace is given one), inside the bucket of the `s3` system (OS-6860 to OS-6863).
 `localfile` writes every format and reads each file back through the
 connector, and its check step reads the files on disk (`filecheck.py`); `datagen` holds the dev
 source to its contract: slots, None, chunks.

@@ -46,5 +46,9 @@ spec:
       # storage_integration: '<value> or secret:<value>'
       # cfg  (optional, default: none) -- a dict (str-keyed)
       # cfg: {}
-  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
-  # conn_cfg: {}
+  # Each key goes to the library its prefix names, without the prefix.
+  conn_cfg:
+    snowflake.connector.login_timeout: 60
+    snowflake.connector.network_timeout: 600
+    snowflake.connector.session_parameters:
+      QUERY_TAG: tabsdata-xp

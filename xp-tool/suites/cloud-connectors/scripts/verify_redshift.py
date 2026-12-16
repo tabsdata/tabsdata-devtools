@@ -6,9 +6,8 @@
     verify_redshift.py --lane provisioned|serverless --domain DOMAIN --phase first|again
 
 Reads every target straight from Redshift -- not through tabsdata, which is
-what is under test, and which has no Redshift source to read them back with --
-and fails unless each holds exactly the rows and columns its phase says, and
-unless the subscribers left nothing in the domain's staging prefix (a write
+what is under test -- and fails unless each holds exactly the rows and columns
+its phase says, and unless the subscribers left nothing in the domain's staging prefix (a write
 empties its folder before and after it runs):
 
 - ``first``: after the suite's triggers and its monitor. Every subscriber of

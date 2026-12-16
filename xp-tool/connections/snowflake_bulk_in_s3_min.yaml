@@ -1,0 +1,42 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# Connection template for: snowflake-bulk-in (src), minimal -- S3 staging variant
+# Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').
+# A '$secret:' value is resolved on the client when the source/destination is created or updated with this connection.
+#
+# The optional fields left out: no schema, so a query names its table with one, and
+# conn_cfg, cfg and role at their defaults. The database stays: the session makes its
+# temporary stage in the database's default schema.
+kind: connectionDef
+apiVersion: '1.0'
+type: tabsdatak.conn.snowflake:SnowflakeSrcConn
+spec:
+
+  account: '$secret:D0__ACCOUNT'
+  credentials:
+    kind: userPasswordCredentials
+    apiVersion: '1.0'
+    type: tabsdatak.conn.common.types:UserPassword
+    spec:
+      user: '$secret:D0__USERNAME'
+      # UserPassword accepts a password or a PAT; the seeded secret is a PAT
+      password: '$secret:D0__PAT'
+  database: '$secret:D0__DATABASE'
+  warehouse: '$secret:D0__WAREHOUSE'
+  staging:
+    kind: snowflakeS3Location
+    apiVersion: '1.0'
+    type: tabsdatak.conn.snowflake:S3Location
+    spec:
+      bucket: '$secret:D1__BUCKET'
+      region: '$secret:D1__REGION'
+      credentials:
+        kind: awsAccessSecretKeyCredentials
+        apiVersion: '1.0'
+        type: tabsdatak.conn.common.types:AwsAccessSecretKey
+        spec:
+          access_key_id: '$secret:D1__ACCESS_KEY'
+          secret_access_key: '$secret:D1__SECRET_KEY'
+      base_path: '$secret:D1__SYS_PATH'

@@ -12,14 +12,17 @@ spec:
 
   host_url: '$secret:D0__HOST'
   token: '$secret:D0__TOKEN'
+  # The domain's managed volume, which Databricks exports each query into.
   volume: '$secret:D0__VOLUME'
-  # warehouse  (optional, default: none) -- no matching seeded env var (only DATABRICKS__WAREHOUSE_ID is seeded)
-  # warehouse: '<value> or secret:<value>'
+  # The deprecated form of warehouse, which databricks_bulk_in_s3.yaml sets: kept here so
+  # that a lane still runs on it.
   warehouse_id: '$secret:D0__WAREHOUSE_ID'
   catalog: '$secret:D0__CATALOG'
   # schema resolved from the backing domain's export (SCHEMA) so queries find
   # the world_xs tables without qualifying them.
   schema: '$secret:D0__SCHEMA'
+  # staging  (optional, default: none) -- without it the exported files are read through
+  # the workspace's Files API; databricks_bulk_in_s3.yaml sets it
   # entity_whitelist  (optional, default: none) -- a list
   # entity_whitelist: []
   # conn_cfg  (optional, default: none) -- a dict (str-keyed)

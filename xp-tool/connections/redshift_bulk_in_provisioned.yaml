@@ -44,5 +44,12 @@ spec:
   db_user: '$secret:D0__DB_USER'
   # entity_whitelist  (optional, default: none) -- a list
   # entity_whitelist: []
-  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
-  # conn_cfg: {}
+  # Each key goes to the library its prefix names, without the prefix.
+  conn_cfg:
+    redshift_connector.application_name: tabsdata-xp
+    redshift_connector.tcp_keepalive: true
+    boto3.use_ssl: true
+    botocore.connect_timeout: 30
+    botocore.retries:
+      max_attempts: 5
+      mode: standard

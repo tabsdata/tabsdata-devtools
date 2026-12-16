@@ -187,7 +187,8 @@ example onto another connector.
 | CDC via a `server_id` replica | `mysqlcdc` |
 | CDC via ASN CD tables | `db2cdc` |
 | source only, no destination | `kafka`, `salesforce`, every CDC connector |
-| destination only, no source | `snowflake`, `redshift`, `clickhouse`, `starrocks`, `bigquery`, `mongodb`, `druid` — there is no `SnowflakeSrc` to pair with `SnowflakeDest` |
+| destination only, no source | `mongodb`, `druid` |
+| a source with no example here | `snowflake`, `redshift`, `clickhouse`, `starrocks`, `bigquery` — see `cloud-connectors/<c>_source*` and `container-connectors/<c>/source_*` |
 
 `druid` has no example: there is no connection template for it in `connections/`.
 It is shape-identical to `<c>_dest_modes`.

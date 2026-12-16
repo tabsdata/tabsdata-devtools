@@ -38,5 +38,7 @@ spec:
   dataset: '$secret:D0__DATASET'
   # entity_whitelist  (optional, default: none) -- a list
   # entity_whitelist: []
-  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
-  # conn_cfg: {}
+  # Keywords of the BigQuery client, as they are: no prefix.
+  conn_cfg:
+    client_options:
+      api_endpoint: https://bigquery.googleapis.com

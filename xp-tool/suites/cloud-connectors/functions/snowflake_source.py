@@ -31,16 +31,22 @@ def snowflake_in(
 
 
 @publisher(
-    source=SnowflakeSrc(queries=[B.INC_QUERY], initial_values={"wm": 0}),
-    output_tables=["employees_inc"],
+    source=SnowflakeSrc(queries=list(B.INC_QUERIES.values()), initial_values=B.INC_START),
+    output_tables=list(B.INC_QUERIES),
 )
-def snowflake_in_inc(employees: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
-    # The watermark moves to the page's last emp_no, so the next run reads the next page.
+def snowflake_in_inc(
+    employees: TableFrameSpec, departments: TableFrameSpec, ctx: TransactionCtx
+) -> tuple[TableFrameSpec, TableFrameSpec]:
+    # Each watermark moves to its page's last key, so the next run reads the next page.
     if employees is not None:
         top = employees.max_for("EMP_NO")
         if top is not None and top["EMP_NO"] is not None:
             ctx.set_attr("wm", int(top["EMP_NO"]))
-    return employees
+    if departments is not None:
+        top = departments.max_for("DEPT_NO")
+        if top is not None and top["DEPT_NO"] is not None:
+            ctx.set_attr("dept", top["DEPT_NO"])
+    return employees, departments
 
 
 @publisher(source=SnowflakeSrc(queries=[B.NONE_QUERY]), output_tables=["none_rows"])
@@ -49,7 +55,7 @@ def snowflake_in_none(employees: TableFrameSpec) -> TableFrameSpec:
 
 
 @publisher(
-    source=SnowflakeSrc(queries=list(B.SLIM_QUERIES.values())),
+    source=SnowflakeSrc(queries=list(B.SLIM_QUERIES.values()), src_cfg=B.FILE_SIZE),
     output_tables=list(B.SLIM_QUERIES),
 )
 def snowflake_in_multi(
@@ -97,6 +103,7 @@ def snowflake_verify(
     employees: TableFrameSpec,
     salaries: TableFrameSpec,
     pages: TableFramesSpec,
+    department_pages: TableFramesSpec,
     none_rows: TableFrameSpec,
     departments_slim: TableFrameSpec,
     employees_slim: TableFrameSpec,
@@ -104,8 +111,9 @@ def snowflake_verify(
     drop: TableFrameSpec,
     snapshot: TableFrameSpec,
     binds: TableFrameSpec,
+    qualified: TableFrameSpec,
 ) -> TableFrameSpec:
     return B.verdict(
-        departments, employees, salaries, pages, none_rows,
-        departments_slim, employees_slim, keep, drop, snapshot, binds,
+        departments, employees, salaries, pages, department_pages, none_rows,
+        departments_slim, employees_slim, keep, drop, snapshot, binds, qualified,
     )

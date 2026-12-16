@@ -14,10 +14,10 @@ spec:
   token: '$secret:D0__TOKEN'
   # The domain's external volume (the databricks system's EXTERNAL_VOLUME): Databricks
   # reads and writes the staged parquet at its /Volumes path.
-  volume: '$secret:D0__EXTERNAL_VOLUME'
-  # warehouse  (optional, default: none) -- no matching seeded env var (only DATABRICKS__WAREHOUSE_ID is seeded)
-  # warehouse: '<value> or secret:<value>'
-  warehouse_id: '$secret:D0__WAREHOUSE_ID'
+  # By its full name here, by its own alone in databricks_bulk_in.yaml.
+  volume: '${D0__CATALOG}.${D0__SCHEMA}.${D0__EXTERNAL_VOLUME}'
+  # An id or a name, looked up in the workspace: the domain has the id.
+  warehouse: '$secret:D0__WAREHOUSE_ID'
   catalog: '$secret:D0__CATALOG'
   # schema resolved from the backing domain's export (SCHEMA) so queries find
   # the world_xs tables without qualifying them.
@@ -43,5 +43,7 @@ spec:
       # cfg: {}
   # entity_whitelist  (optional, default: none) -- a list
   # entity_whitelist: []
-  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
-  # conn_cfg: {}
+  # Each key goes to the library its prefix names, without the prefix.
+  conn_cfg:
+    databricks.sdk.http_timeout_seconds: 120
+    databricks.sdk.retry_timeout_seconds: 600

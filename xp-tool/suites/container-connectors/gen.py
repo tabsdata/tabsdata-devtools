@@ -8,7 +8,8 @@ check step: a SQL connector's ``source.json`` and ``destination.json``
 and the bulk sources' lanes (`BULK_SOURCES`): ``source_<staging>.json`` beside
 a container connector's other lanes, ``../cloud-connectors/<c>_source.json``
 for a warehouse's, and ``../cloud-connectors/<c>_source_<staging>.json`` for a
-warehouse that can also export to a cloud location (`WAREHOUSE_STAGINGS`).
+warehouse that can export to a cloud location of the connection's
+(`WAREHOUSE_STAGINGS`).
 
     python xp-tool/suites/container-connectors/gen.py write
     python xp-tool/suites/container-connectors/gen.py check
@@ -26,10 +27,13 @@ check step compares each table's rows with the database's.
 
 BULK SOURCE. The ``employees`` model's seed read through a source that has
 its system export each query into a staging store (`xpharness.bulksource`):
-SOURCE's reads over ``employees``, ``departments`` and ``salaries``, plus a
-query naming ``:td_snapshot_time`` and one whose binds the connector writes
-into the query. ``<c>_verify`` writes ``source_verdict``; the verdict step and
-a check step (``bulk-source``) judge it as SOURCE's do.
+SOURCE's reads over ``employees``, ``departments`` and ``salaries``, the paged
+one two queries carrying a value each, plus a query naming
+``:td_snapshot_time`` and one whose binds the connector writes into the query.
+``<c>_named`` (`NAMES`), in a file and a collection of its own, names its
+tables as far as the system lets it, over a connection that leaves its optional
+fields out (`MINIMAL`). ``<c>_verify`` writes ``source_verdict``; the verdict
+step and a check step (``bulk-source``) judge it as SOURCE's do.
 
 DEST. Three rows published twice; a subscriber each to ``cap_append``
 (append), ``cap_replace`` (replace) and ``cap_none`` (returns None), and for a
@@ -83,33 +87,65 @@ SUITE_GROUPS = ["smoke_km"]
 
 #: The bulk sources: module, class, system, whether a lane per staging store
 #: (`STAGINGS`, the store a second domain), the check step's driver, and what
-#: the two-query publisher adds (Redshift's one snapshot for both). A
-#: container connector's lanes go beside its others; a warehouse's, which stage
-#: in the warehouse's own store, in cloud-connectors/.
+#: the two-query publisher adds (Redshift's one snapshot for both, Snowflake's
+#: size of an exported file). A container connector's lanes go beside its
+#: others; a warehouse's, which stage in the warehouse's own store, in
+#: cloud-connectors/.
 BULK_SOURCES = {
     "clickhouse": ("clickhouse", "ClickHouseSrc", "clickhouse", True, [SQLALCHEMY, "clickhouse-connect==1.11.0"], ""),
     "starrocks": ("starrocks", "StarRocksSrc", "starrocks", True, [SQLALCHEMY, "pymysql==1.2.3"], ""),
     "bigquery": ("bigquery", "BigQuerySrc", "bigquery", False, ["google-cloud-bigquery==3.44.0"], ""),
-    "snowflake": ("snowflake", "SnowflakeSrc", "snowflake", False, ["snowflake-connector-python==4.7.3"], ""),
+    "snowflake": ("snowflake", "SnowflakeSrc", "snowflake", False, ["snowflake-connector-python==4.7.3"],
+                  "src_cfg=B.FILE_SIZE"),
     "redshiftprovisioned": ("redshift", "RedshiftSrc", "redshiftprovisioned", False,
                             ["psycopg2-binary==2.9.13"], "transactional_read=True"),
     "redshiftserverless": ("redshift", "RedshiftSrc", "redshiftserverless", False,
                            ["psycopg2-binary==2.9.13"], "transactional_read=True"),
     "databricks": ("databricks", "DatabricksSrc", "databricks", False, ["databricks-sql-connector==4.5.0"], ""),
 }  # fmt: skip
+#: A system's table, named in part and in full. The names are the domain's own,
+#: which xp writes into a function's file, never into the local_pkg.
+NAMES = {
+    "clickhouse": ("${D0__DATABASE}.departments", "${D0__DATABASE}.departments"),
+    "starrocks": ("${D0__DATABASE}.departments", "default_catalog.${D0__DATABASE}.departments"),
+    "bigquery": ("`${D0__DATASET}.departments`", "`${D0__PROJECT}.${D0__DATASET}.departments`"),
+    "snowflake": ("${D0__SCHEMA}.departments", "${D0__DATABASE}.${D0__SCHEMA}.departments"),
+    "redshiftprovisioned": (
+        "${D0__SCHEMA}.departments",
+        "${D0__DATABASE}.${D0__SCHEMA}.departments",
+    ),
+    "redshiftserverless": (
+        "${D0__SCHEMA}.departments",
+        "${D0__DATABASE}.${D0__SCHEMA}.departments",
+    ),
+    "databricks": ("`${D0__SCHEMA}`.departments", "`${D0__CATALOG}`.`${D0__SCHEMA}`.departments"),
+}
+#: The bulk source connections with a template, ``<kind>_min.yaml``, that leaves
+#: out what qualified names make optional. The others' is the lane's own.
+MINIMAL = (
+    "clickhouse_bulk_in_s3",
+    "bigquery_bulk_in",
+    "snowflake_bulk_in_s3",
+    "databricks_bulk_in_s3",
+)
+#: The rows of a bulk source lane's verdict (`xpharness.bulksource.CHECKS`).
+BULK_CHECKS = 13
 #: Where a warehouse's bulk source lane goes, and the groups it declares, as
-#: every lane there does: the EKS and GKE smokes run cloud-connectors/ too.
+#: every lane there does: the EKS, GKE and Snowflake smokes run cloud-connectors/ too.
 CLOUD = HERE.parent / "cloud-connectors"
-CLOUD_SUITE_GROUPS = ["smoke_eks", "smoke_gke", "smoke_km"]
-#: The warehouses whose bulk source also exports to a cloud location instead
-#: of the warehouse's own store: the staging stores it has a lane for, and the
-#: groups those lanes declare. Databricks reaches a location only through an
-#: external volume over it, which the databricks system gives a domain when it
-#: has an external location (EXTERNAL_VOLUME, EXTERNAL_LOCATION): its lane is
-#: in no smoke group, and runs where the system has one.
+CLOUD_SUITE_GROUPS = ["smoke_eks", "smoke_gke", "smoke_km", "smoke_snow"]
+#: The AKS smoke runs only the lanes there that stage in Azure.
+AZURE_SUITE_GROUPS = ["smoke_aks", *CLOUD_SUITE_GROUPS]
+#: The warehouses whose bulk source can export to a cloud location the
+#: connection names: the staging stores it has a lane for, `None` the lane
+#: without one, on a store of the warehouse's own (Databricks' managed volume;
+#: a Snowflake source always exports to a location). Databricks reaches a
+#: location only through an external volume over it, which the databricks system
+#: gives a domain when it has an external location (EXTERNAL_VOLUME,
+#: EXTERNAL_LOCATION).
 WAREHOUSE_STAGINGS = {
-    "snowflake": (["s3", "az"], CLOUD_SUITE_GROUPS),
-    "databricks": (["s3"], []),
+    "snowflake": ["s3", "az"],
+    "databricks": [None, "s3"],
 }
 
 #: The connectors whose read of no rows publishes no table, and why.
@@ -278,7 +314,8 @@ def {c}_verify(
 def bulk_source_functions(c: str) -> str:
     mod, src, system, _staged, _reqs, multi = BULK_SOURCES[c]
     # Snowflake folds an unquoted identifier to upper case.
-    ident = "EMP_NO" if system == "snowflake" else "emp_no"
+    fold = str.upper if system == "snowflake" else str.lower
+    emp, dept = fold("emp_no"), fold("dept_no")
     multi = f", {multi}" if multi else ""
     return (
         HEADER
@@ -312,16 +349,22 @@ def {c}_in(
 
 
 @publisher(
-    source={src}(queries=[B.INC_QUERY], initial_values={{"wm": 0}}),
-    output_tables=["employees_inc"],
+    source={src}(queries=list(B.INC_QUERIES.values()), initial_values=B.INC_START),
+    output_tables=list(B.INC_QUERIES),
 )
-def {c}_in_inc(employees: TableFrameSpec, ctx: TransactionCtx) -> TableFrameSpec:
-    # The watermark moves to the page's last emp_no, so the next run reads the next page.
+def {c}_in_inc(
+    employees: TableFrameSpec, departments: TableFrameSpec, ctx: TransactionCtx
+) -> tuple[TableFrameSpec, TableFrameSpec]:
+    # Each watermark moves to its page's last key, so the next run reads the next page.
     if employees is not None:
-        top = employees.max_for("{ident}")
-        if top is not None and top["{ident}"] is not None:
-            ctx.set_attr("wm", int(top["{ident}"]))
-    return employees
+        top = employees.max_for("{emp}")
+        if top is not None and top["{emp}"] is not None:
+            ctx.set_attr("wm", int(top["{emp}"]))
+    if departments is not None:
+        top = departments.max_for("{dept}")
+        if top is not None and top["{dept}"] is not None:
+            ctx.set_attr("dept", top["{dept}"])
+    return employees, departments
 
 
 @publisher(source={src}(queries=[B.NONE_QUERY]), output_tables=["none_rows"])
@@ -378,6 +421,7 @@ def {c}_verify(
     employees: TableFrameSpec,
     salaries: TableFrameSpec,
     pages: TableFramesSpec,
+    department_pages: TableFramesSpec,
     none_rows: TableFrameSpec,
     departments_slim: TableFrameSpec,
     employees_slim: TableFrameSpec,
@@ -385,11 +429,47 @@ def {c}_verify(
     drop: TableFrameSpec,
     snapshot: TableFrameSpec,
     binds: TableFrameSpec,
+    qualified: TableFrameSpec,
 ) -> TableFrameSpec:
     return B.verdict(
-        departments, employees, salaries, pages, none_rows,
-        departments_slim, employees_slim, keep, drop, snapshot, binds,
+        departments, employees, salaries, pages, department_pages, none_rows,
+        departments_slim, employees_slim, keep, drop, snapshot, binds, qualified,
     )
+'''
+    )
+
+
+def bulk_source_named(c: str) -> str:
+    mod, src, *_ = BULK_SOURCES[c]
+    part, full = NAMES[c]
+    return (
+        HEADER
+        + f'''"""{c}: departments read through {src} by its qualified names, over a connection that
+leaves its optional fields out where one can (xpharness.bulksource). Apart from
+{c}_source.py, whose transformer's collection has no domain to take the names from.
+
+Generated by container-connectors/gen.py: do not edit."""
+
+from __future__ import annotations
+
+import logging
+
+from tabsdatak.api import TableFrameSpec, publisher
+from tabsdatak.conn.{mod} import {src}
+
+QUERY = (
+    "SELECT a.dept_no AS dept_no, b.dept_name AS dept_name"
+    " FROM {part} a"
+    " JOIN {full} b ON a.dept_no = b.dept_no"
+)
+
+
+@publisher(
+    source={src}(queries=[QUERY], src_cfg={{"{mod}.logging_level": logging.DEBUG}}),
+    output_tables=["qualified"],
+)
+def {c}_named(departments: TableFrameSpec) -> TableFrameSpec:
+    return departments
 '''
     )
 
@@ -536,27 +616,31 @@ def source_suite(c: str) -> list:
 
 def bulk_source_suite(c: str, staging: str | None = None) -> list:
     mod, src, system, staged, reqs, _multi = BULK_SOURCES[c]
-    groups = (
-        SUITE_GROUPS if staged else WAREHOUSE_STAGINGS[c][1] if staging else CLOUD_SUITE_GROUPS
-    )
+    cloud_groups = AZURE_SUITE_GROUPS if staging == "az" else CLOUD_SUITE_GROUPS
+    groups = SUITE_GROUPS if staged else cloud_groups
     seed = "${xp:name(employees_xs)}"
     stage = staging and f"${{xp:name({STAGINGS[staging]})}}"
     # Redshift's two deployments share one connector, and a template each.
     kind = f"{mod}_bulk_in" + (
         f"_{system.removeprefix(mod)}" if system != mod else f"_{staging}" if staging else ""
     )
+    named_kind = f"{kind}_min" if kind in MINIMAL else kind
     fn = f"functions/{c}_source.py"
     publishers = ["in", "in_none", "in_multi", "meta_keep", "meta_drop", "snapshot", "binds"]
+    domains = {"D0": seed, **({"D1": stage} if staging else {})}
     return [
         {
             "_comment": f"BULK SOURCE -- {c}: the employees seed (system {system}, model employees, "
             f"size 1) read through {src}, which has {system} export each query as parquet into "
             + (f"{STAGINGS[staging]} staging (domain D1)" if staging else "its staging store")
-            + ": departments, employees and salaries whole, a watermark-paged read of employees run "
-            "three times (ten rows a run), a query matching nothing, two queries in one publisher, "
-            "one query with and without its source metadata, a read as of :td_snapshot_time, and "
-            "a query whose binds the connector writes into it (a hostile string echoed back, two "
-            f"numbers bounding emp_no). {c}_verify (TablesTrigger(tables=[]), run last) writes "
+            + ": departments, employees and salaries whole, a watermark-paged read of employees and "
+            "departments run three times (ten and three rows a run, a value carried for each), a "
+            "query matching nothing, two queries in one publisher, one query with and without its "
+            "source metadata, a read as of :td_snapshot_time, and a query whose binds the connector "
+            "writes into it (a hostile string echoed back, two numbers bounding emp_no). The named "
+            "collection reads departments by its qualified names"
+            + (", over a connection without its optional fields" if named_kind != kind else "")
+            + f". {c}_verify (TablesTrigger(tables=[]), run last) writes "
             "source_verdict, a row per check (lib/xpharness/bulksource.py), the verdict step "
             "judges it, and the check step compares each table's rows and totals with the "
             "database's own (lib/xpharness/conncheck.py bulk-source). Generated by "
@@ -577,7 +661,14 @@ def bulk_source_suite(c: str, staging: str | None = None) -> list:
                     "type": kind,
                     "connection_template": f"connection-file:connections/{kind}.yaml",
                     "group": "sources",
-                    "domains": {"D0": seed, **({"D1": stage} if staging else {})},
+                    "domains": domains,
+                },
+                {
+                    "name": "named",
+                    "type": named_kind,
+                    "connection_template": f"connection-file:connections/{named_kind}.yaml",
+                    "group": "sources",
+                    "domains": domains,
                 },
                 {"name": "ops", "type": "transform", "group": "ops"},
             ]
@@ -586,6 +677,7 @@ def bulk_source_suite(c: str, staging: str | None = None) -> list:
             "functions": [
                 *[{"collection": "src", "functionpath": f"{fn}::{c}_{p}"} for p in publishers],
                 {"collection": "src", "functionpath": f"{fn}::{c}_in_inc"},
+                {"collection": "named", "functionpath": f"functions/{c}_named.py::{c}_named"},
                 {"collection": "ops", "functionpath": f"{fn}::{c}_verify"},
             ]
         },
@@ -593,6 +685,7 @@ def bulk_source_suite(c: str, staging: str | None = None) -> list:
             "actions": [
                 *[_trigger(p, "src", f"{c}_{p}") for p in publishers],
                 *[_trigger(f"in_inc-{i}", "src", f"{c}_in_inc") for i in (1, 2, 3)],
+                _trigger("named", "named", f"{c}_named"),
                 _trigger("verify", "ops", f"{c}_verify"),
             ]
         },
@@ -606,7 +699,7 @@ def bulk_source_suite(c: str, staging: str | None = None) -> list:
                         "script": "scripts/verdict.py",
                         "params": [
                             "--proj", "${xp:project}", "--coll", "ops", "--table",
-                            "source_verdict", "--checks", "11", "--profile", "${td:profile}",
+                            "source_verdict", "--checks", str(BULK_CHECKS), "--profile", "${td:profile}",
                         ],
                     }
                 },
@@ -717,13 +810,11 @@ def files() -> dict[Path, str]:
     for c, (_mod, _src, _system, staged, _reqs, _multi) in BULK_SOURCES.items():
         d = HERE / c if staged else CLOUD
         out[d / "functions" / f"{c}_source.py"] = bulk_source_functions(c)
-        for staging in STAGINGS if staged else [None]:
-            name = f"source_{staging}.json" if staging else f"{c}_source.json"
+        out[d / "functions" / f"{c}_named.py"] = bulk_source_named(c)
+        prefix = "" if staged else f"{c}_"
+        for staging in STAGINGS if staged else WAREHOUSE_STAGINGS.get(c, [None]):
+            name = f"{prefix}source_{staging}.json" if staging else f"{prefix}source.json"
             out[d / name] = json.dumps(bulk_source_suite(c, staging), indent=2) + "\n"
-        for staging in WAREHOUSE_STAGINGS.get(c, ([], []))[0]:
-            out[d / f"{c}_source_{staging}.json"] = (
-                json.dumps(bulk_source_suite(c, staging), indent=2) + "\n"
-            )
         out[d / "scripts" / "check.py"] = CHECK_STEP
         out[d / "scripts" / "verdict.py"] = VERDICT_STEP
     return out

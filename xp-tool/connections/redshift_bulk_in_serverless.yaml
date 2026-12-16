@@ -19,7 +19,9 @@ type: tabsdatak.conn.redshift:RedshiftSrcConn
 spec:
 
   host: '$secret:D0__HOST'
-  port: '$secret:D0__PORT'
+  # port  (optional, default: '5439') -- left out, as schema is below: the provisioned
+  # template sets both
+  # port: '<value> or secret:<value>'
   database: '$secret:D0__DATABASE'
   credentials:
     kind: awsAccessSecretKeyCredentials
@@ -41,7 +43,8 @@ spec:
   # UNLOAD writes the staging bucket as this role: the one the domain's
   # COPY reads it with.
   unload_role: '$secret:D0__COPY_ROLE_ARN'
-  schema: '$secret:D0__SCHEMA'
+  # schema  (optional, default: 'public') -- the domain's schema
+  # schema: '<value> or secret:<value>'
   # entity_whitelist  (optional, default: none) -- a list
   # entity_whitelist: []
   # conn_cfg  (optional, default: none) -- a dict (str-keyed)
