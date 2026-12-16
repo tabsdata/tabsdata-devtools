@@ -103,9 +103,10 @@ CLOUD = HERE.parent / "cloud-connectors"
 CLOUD_SUITE_GROUPS = ["smoke_eks", "smoke_gke", "smoke_km"]
 #: The warehouses whose bulk source also exports to a cloud location instead
 #: of the warehouse's own store: the staging stores it has a lane for, and the
-#: groups those lanes declare. Databricks reaches a location only through a
-#: Unity Catalog external location over it, which a workspace has to be given:
-#: its lane is in no smoke group, and runs where there is one.
+#: groups those lanes declare. Databricks reaches a location only through an
+#: external volume over it, which the databricks system gives a domain when it
+#: has an external location (EXTERNAL_VOLUME, EXTERNAL_LOCATION): its lane is
+#: in no smoke group, and runs where the system has one.
 WAREHOUSE_STAGINGS = {
     "snowflake": (["s3", "az"], CLOUD_SUITE_GROUPS),
     "databricks": (["s3"], []),

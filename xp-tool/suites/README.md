@@ -120,8 +120,11 @@ stage, a volume, the result links): `cloud-connectors/snowflake_{s3,az}.json` an
 checks as `snowflake.json` and `databricks.json`, the staging store a second domain, D1), and
 `snowflake_source_{s3,az}.json` and `databricks_source_s3.json` the bulk source's, from the
 generator (`WAREHOUSE_STAGINGS`). Snowflake's are in the smoke groups; Databricks' are in none,
-as Databricks reads a location only through a Unity Catalog external location over it, which the
-workspace has to be given (OS-6860 to OS-6863).
+as Databricks reads a location only through an external volume over it: the connection names the
+domain's external volume and the bucket it is over, which the `databricks` system gives a domain
+when it is created with an external location (`EXTERNAL_VOLUME`, `EXTERNAL_LOCATION`; DT-517,
+whose `STAGING.md` says how the workspace is given one), inside the bucket of the `s3` system
+(OS-6860 to OS-6863).
 `localfile` writes every format and reads each file back through the
 connector, and its check step reads the files on disk (`filecheck.py`); `datagen` holds the dev
 source to its contract: slots, None, chunks.
