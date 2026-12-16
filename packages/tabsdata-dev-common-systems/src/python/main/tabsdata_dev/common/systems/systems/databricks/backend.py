@@ -14,7 +14,8 @@ model's parent deletes apply cleanly.
 With ``EXTERNAL_VOLUME`` and ``EXTERNAL_LOCATION`` a domain also gets an external
 volume of that name, over the folder of its schema under the location's URL
 (``s3://``, ``abfss://`` or ``gs://``), which its descriptor gives as
-``EXTERNAL_VOLUME_URL``. The URL must be inside a Unity Catalog external location
+``EXTERNAL_VOLUME_URL``, with the folder's path in the bucket or container as
+``EXTERNAL_VOLUME_PATH``. The URL must be inside a Unity Catalog external location
 the system's user has ``CREATE EXTERNAL VOLUME`` on: the storage credential and
 the external location are the account's, made once by its administrator
 (``tabsdata-dev-tool-admin``'s ``STAGING.md``), never by a domain. Dropping the
@@ -26,7 +27,7 @@ reference: nothing connects with it, as Databricks finds it by the volume's URL.
 
 from __future__ import annotations
 
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 from tabsdata_dev.common.systems import options
 from tabsdata_dev.common.systems.errors import TdxError
@@ -118,7 +119,9 @@ class Databricks(RemoteHosting, SqlWarehouse):
     ) -> dict[str, str]:
         meta = super().domain_meta(sys_meta, entity_name, password)
         if sys_meta.get("EXTERNAL_VOLUME", ""):
-            meta["EXTERNAL_VOLUME_URL"] = _external_url(sys_meta, meta["DB"])
+            url = _external_url(sys_meta, meta["DB"])
+            meta["EXTERNAL_VOLUME_URL"] = url
+            meta["EXTERNAL_VOLUME_PATH"] = urlsplit(url).path.rstrip("/") or "/"
         return meta
 
     @staticmethod

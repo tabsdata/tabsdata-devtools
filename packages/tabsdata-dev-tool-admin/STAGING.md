@@ -36,7 +36,7 @@ end yet. Replace every `<...>`.
 
 | Made per domain, by `tdd domain create` | |
 |---|---|
-| `CREATE EXTERNAL VOLUME <catalog>.<schema>.<EXTERNAL_VOLUME> LOCATION '<EXTERNAL_LOCATION>/<schema>'` | the domain's descriptor gives `EXTERNAL_VOLUME`, `EXTERNAL_VOLUME_URL` and `EXTERNAL_ROLE` |
+| `CREATE EXTERNAL VOLUME <catalog>.<schema>.<EXTERNAL_VOLUME> LOCATION '<EXTERNAL_LOCATION>/<schema>'` | the domain's descriptor gives `EXTERNAL_VOLUME`, `EXTERNAL_VOLUME_URL`, `EXTERNAL_VOLUME_PATH` (the folder's path in the bucket, a connection's `base_path`) and `EXTERNAL_ROLE` |
 
 ## Rights, both sides
 

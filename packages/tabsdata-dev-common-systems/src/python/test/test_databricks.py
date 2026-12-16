@@ -53,11 +53,12 @@ def test_a_domain_gets_an_external_volume_over_its_own_folder():
     ]
 
 
-def test_a_domains_descriptor_gives_its_external_volume_url():
+def test_a_domains_descriptor_gives_its_external_volume_url_and_path():
     meta = {**CONFIG, "EXTERNAL_VOLUME": "ext", "EXTERNAL_LOCATION": "gs://bkt/x"}
     domain = backend().domain_meta(meta, "d1", "")
     assert domain["EXTERNAL_VOLUME"] == "ext"
     assert domain["EXTERNAL_VOLUME_URL"] == "gs://bkt/x/d1"
+    assert domain["EXTERNAL_VOLUME_PATH"] == "/x/d1"
     assert "EXTERNAL_VOLUME_URL" not in backend().domain_meta(dict(CONFIG), "d1", "")
 
 
@@ -89,3 +90,12 @@ def test_an_external_volume_needs_its_name_and_a_cloud_url(volume, location, mes
 def test_a_system_without_an_external_volume_is_planned_as_before():
     planned = backend().complete_plan("databricks", dict(CONFIG))
     assert planned["LOCATION"] == "databricks://dbc-1.cloud.databricks.com/cat"
+
+
+def test_an_azure_volumes_path_is_the_one_in_its_container():
+    meta = {
+        **CONFIG,
+        "EXTERNAL_VOLUME": "ext",
+        "EXTERNAL_LOCATION": "abfss://box@acct.dfs.core.windows.net/tdd",
+    }
+    assert backend().domain_meta(meta, "d1", "")["EXTERNAL_VOLUME_PATH"] == "/tdd/d1"
