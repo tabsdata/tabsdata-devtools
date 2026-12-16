@@ -1,0 +1,48 @@
+#
+# Copyright 2026 Tabsdata Inc.
+#
+
+# Connection template for: redshift-bulk-in (src) -- a provisioned cluster
+# Secret values use the 'secret:' prefix, or '$secret:D<n>__<KEY>' to read <KEY> from the collection's backing domain D<n> (see suite.json 'domains').
+# A '$secret:' value is resolved on the client when the source/destination is created or updated with this connection.
+#
+# Every value is the redshiftprovisioned domain's own (D0): its database, its
+# user, and the staging prefix the domain keeps under the system's bucket, which
+# destroying the domain clears. The login is IAM: the driver asks the cluster for
+# temporary credentials of db_user with the access key, so no password is here.
+kind: connectionDef
+apiVersion: '1.0'
+type: tabsdatak.conn.redshift:RedshiftSrcConn
+spec:
+
+  host: '$secret:D0__HOST'
+  port: '$secret:D0__PORT'
+  database: '$secret:D0__DATABASE'
+  credentials:
+    kind: awsAccessSecretKeyCredentials
+    apiVersion: '1.0'
+    type: tabsdatak.conn.common.types:AwsAccessSecretKey
+    spec:
+      access_key_id: '$secret:D0__ACCESS_KEY'
+      secret_access_key: '$secret:D0__SECRET_KEY'
+  staging:
+    kind: redshiftS3Location
+    apiVersion: '1.0'
+    type: tabsdatak.conn.redshift:S3Location
+    spec:
+      bucket: '$secret:D0__BUCKET'
+      region: '$secret:D0__REGION'
+      # The descriptor's STAGING_PATH has no leading '/', which base_path needs;
+      # the source unloads under source/, a folder per publisher, emptied once read.
+      base_path: '/${D0__STAGING_PATH}/source'
+  # UNLOAD writes the staging bucket as this role: the one the domain's
+  # COPY reads it with.
+  unload_role: '$secret:D0__COPY_ROLE_ARN'
+  schema: '$secret:D0__SCHEMA'
+  # Provisioned only: both are required there, and ignored by a serverless workgroup.
+  cluster_identifier: '$secret:D0__CLUSTER_ID'
+  db_user: '$secret:D0__DB_USER'
+  # entity_whitelist  (optional, default: none) -- a list
+  # entity_whitelist: []
+  # conn_cfg  (optional, default: none) -- a dict (str-keyed)
+  # conn_cfg: {}

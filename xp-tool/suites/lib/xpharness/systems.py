@@ -45,6 +45,12 @@ class Db:
     def read(self, table: str) -> tuple[list[str], list[tuple]]:
         raise NotImplementedError
 
+    def read_model(self, table: str) -> tuple[list[str], list[tuple]]:
+        """A table of the domain's model, which `tdd domain create-model`
+        made with the system's own DDL: as `read` reads a table, unless the
+        two name it differently."""
+        return self.read(table)
+
     def drop(self, table: str) -> None:
         raise NotImplementedError
 
@@ -148,6 +154,11 @@ class SnowflakeDb(Db):
 
     def read(self, table):
         self.cursor.execute(f'SELECT * FROM "{table}"')
+        return [column[0] for column in self.cursor.description], self.cursor.fetchall()
+
+    def read_model(self, table):
+        # The model's DDL names its tables bare, so Snowflake folded them to upper case.
+        self.cursor.execute(f"SELECT * FROM {table}")
         return [column[0] for column in self.cursor.description], self.cursor.fetchall()
 
     def drop(self, table):

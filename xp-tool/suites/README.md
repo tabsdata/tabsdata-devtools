@@ -29,8 +29,9 @@ api/pub-sub/            the decorators' contract
 api/data-quality/       a lane per area (classifiers, ...); _trends/ the volume runs
 api/grok/
 executions/{exec-plans,trxs,fn-runs,workers}/   schedules, transactions, runs, workers
-container-connectors/<connector>/   source.json, destination[_<staging>].json; kafka/
-cloud-connectors/       a lane per connector, <connector>.json (shared functions/)
+container-connectors/<connector>/   source[_<staging>].json, destination[_<staging>].json; kafka/
+cloud-connectors/       a lane per connector, <connector>.json (shared functions/);
+                        <connector>_source.json its bulk source's
 cross-cutting-connectors/{incrementals,schema-evolution,cdc}/   a concern across connectors
 medallion/m1/            the medallion pipelines; verify_medallion checks every layer
 examples/               the getting-started suites (gen_examples.py writes most);
@@ -104,7 +105,15 @@ through the domain's descriptor (`lib/xpharness/systems.py`, `conncheck.py`); a 
 the destination tables first, so a lane holds however often it runs. The same generator writes
 MongoDB's destination (an upsert by id as well, read back with pymongo) and ClickHouse's and
 StarRocks' (a lane per staging store: s3, az, gcs; StarRocks' tables made by the setup step, as it
-creates none on write). `localfile` writes every format and reads each file back through the
+creates none on write). A bulk source -- one that has its system export each query as parquet into a staging store:
+ClickHouse and StarRocks (a lane per staging store), BigQuery, Snowflake, Redshift (provisioned
+and serverless) and Databricks (`cloud-connectors/<c>_source.json`) -- has a lane from the same
+generator over the `employees` model, the one every such system seeds: the source lane's reads,
+plus a query naming `:td_snapshot_time` in the system's own as-of form and one whose binds the
+connector writes into the query, a hostile string among them (`lib/xpharness/bulksource.py`).
+They join the smoke groups their neighbours do, so a smoke needs a server with the bulk sources
+(OS-6785 to OS-6790).
+`localfile` writes every format and reads each file back through the
 connector, and its check step reads the files on disk (`filecheck.py`); `datagen` holds the dev
 source to its contract: slots, None, chunks.
 

@@ -4,12 +4,14 @@
 """A connector lane's check step: what it read and wrote, against the system.
 
     check.py source --system S --domain D --proj P [--profile NAME]
+    check.py bulk-source --system S --domain D --proj P [--profile NAME]
     check.py dest-setup --system S --domain D
     check.py dest --system S --domain D [--proj P] [--profile NAME]
 
 ``source`` compares the lane's source tables with the domain's seed, read from
 the database itself (`xpharness.systems`): the same row count for each, and
-the same total of a numeric column. ``dest-setup`` drops the destination
+the same total of a numeric column; ``bulk-source`` the same for a bulk source
+lane's tables, read from the ``employees`` model (`BULK_SOURCES`). ``dest-setup`` drops the destination
 tables, so a run starts from nothing however often it runs, and with
 ``--create`` makes the two a destination writes into when it creates none
 itself (StarRocks); ``dest`` reads them
@@ -55,6 +57,12 @@ SOURCES = (
     ("city", "city", "population"),
     ("language", "country_language", None),
 )
+#: The same for a bulk source lane, which reads the ``employees`` model.
+BULK_SOURCES = (
+    ("departments", "departments", None),
+    ("employees", "employees", "emp_no"),
+    ("salaries", "salaries", "salary"),
+)
 
 
 def _value(v):
@@ -91,10 +99,11 @@ def _db_rows(db: systems.Db, table: str) -> tuple[list[str], list[tuple]]:
     return [c.lower() for c in columns], rows
 
 
-def check_source(args, db: systems.Db) -> list[str]:
+def check_source(args, db: systems.Db, sources=SOURCES) -> list[str]:
     problems: list[str] = []
-    for table, seed, total in SOURCES:
-        columns, rows = _db_rows(db, seed)
+    for table, seed, total in sources:
+        columns, rows = db.read_model(seed)
+        columns = [c.lower() for c in columns]
         want_n = len(rows)
         want_sum = (
             sum(_value(r[columns.index(total)]) or 0 for r in rows) if total else None
@@ -155,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     from tdd import note  # on a python step's path: xp's scriptlib
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("action", choices=("source", "dest-setup", "dest"))
+    parser.add_argument("action", choices=("source", "bulk-source", "dest-setup", "dest"))
     parser.add_argument("--system", required=True)
     parser.add_argument("--domain", required=True)
     parser.add_argument("--proj", default="")
@@ -185,7 +194,12 @@ def main(argv: list[str] | None = None) -> int:
                     db.execute(f"CREATE TABLE {db.quote(table)} ({spec})")
                 note(f"created {APPEND} and {REPLACE}: the destination makes none on write")
             return 0
-        problems = check_source(args, db) if args.action == "source" else check_dest(args, db)
+        if args.action == "source":
+            problems = check_source(args, db)
+        elif args.action == "bulk-source":
+            problems = check_source(args, db, BULK_SOURCES)
+        else:
+            problems = check_dest(args, db)
     finally:
         db.close()
     for p in problems:
