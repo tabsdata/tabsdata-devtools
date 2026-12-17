@@ -398,7 +398,7 @@ times the phases, `--dry-run` prints the commands.
   and an approval that fails while the specification then reads approved is taken as done.
   It runs `tdd admin snow` (the `adminsnowflake` system's administrator, or
   `TDD_SNOW_SYS`'s) through the `tdd-exe` of `TDD_DIR`, so it holds no credential itself; the
-  app is `tabsdata_dojo`, or `TDD_SNOW_APP`. An approval that returns is not taken on trust:
+  app is `tabsdatax_app`, or `TDD_SNOW_APP`. An approval that returns is not taken on trust:
   each specification is read back until its latest sequence is approved, a newer sequence
   the app asked for meanwhile approved too, and one the app has yet to ask for is waited for
   when the connection (or the project) declares endpoints -- the document carries

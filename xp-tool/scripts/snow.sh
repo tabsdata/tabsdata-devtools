@@ -27,7 +27,7 @@
 # Runs `tdd admin snow`, the Snowflake CLI as the administrator the
 # `adminsnowflake` system holds (TDD_SNOW_SYS names another), whose credentials
 # tdd reads with the crypto key the shell exports; this script handles none. The
-# app is `tabsdata_dojo`, or TDD_SNOW_APP.
+# app is `tabsdatax_app`, or TDD_SNOW_APP.
 
 doc=$(cat)
 
@@ -65,7 +65,7 @@ case "$project_id" in
         echo "snow: the project_id of the document is no id" >&2
         exit 1 ;;
 esac
-app=${TDD_SNOW_APP:-tabsdata_dojo}
+app=${TDD_SNOW_APP:-tabsdatax_app}
 case "$app" in
     '' | *[!A-Za-z0-9_]*)
         echo "snow: TDD_SNOW_APP '$app' is no Snowflake application name" >&2

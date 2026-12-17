@@ -4703,7 +4703,7 @@ def _snow_calls(calls) -> list[str]:
 
 
 SNOW_SHOW = (
-    "admin snow sql --format JSON -q show specifications in application tabsdata_dojo"
+    "admin snow sql --format JSON -q show specifications in application tabsdatax_app"
 )
 
 
@@ -4823,13 +4823,13 @@ def test_the_snow_script_names_the_app_and_the_admin_system_it_is_given(
     [
         (
             _listing(("CON_AB12CD", 4, "DECLINED")),
-            "CON_AB12CD of the application tabsdata_dojo is DECLINED at sequence 4",
+            "CON_AB12CD of the application tabsdatax_app is DECLINED at sequence 4",
             2,
         ),
         (
             "FAIL",
             (
-                r"cannot read the specifications of the application tabsdata_dojo: "
+                r"cannot read the specifications of the application tabsdatax_app: "
                 r"000606 \(57P03\): No active warehouse selected in the current "
                 r"session\.$"
             ),
@@ -4853,7 +4853,7 @@ def test_the_snow_script_fails_the_step_saying_why(
 
 def snow_approve(sequence: int) -> str:
     return (
-        "admin snow sql --format JSON -q alter application tabsdata_dojo approve "
+        "admin snow sql --format JSON -q alter application tabsdatax_app approve "
         f"specification CON_AB12CD sequence_number = {sequence}"
     )
 
@@ -4976,7 +4976,7 @@ def test_the_snow_script_approves_the_access_of_the_project_too(
         SNOW_SHOW,
         SNOW_SHOW,
         (
-            "admin snow sql --format JSON -q alter application tabsdata_dojo approve "
+            "admin snow sql --format JSON -q alter application tabsdatax_app approve "
             "specification PRJ_P1 sequence_number = 2"
         ),
         SNOW_SHOW,
