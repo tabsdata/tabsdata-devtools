@@ -21,7 +21,7 @@ dependencies = [
     "pytest==9.2.0",
     "thrift==0.16.0",
     # The domain manifests xp writes for `tdd domain create --manifest`.
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.5",
 ]
 
 [tool.hatch.version]
