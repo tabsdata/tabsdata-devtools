@@ -57,6 +57,7 @@ def test_the_package_carries_every_script_and_the_engine_they_share():
         "smoke-eks.sh",
         "smoke-gke.sh",
         "smoke-aks.sh",
+        "smoke-snow.sh",
     }, names
     # _common.sh is not a test but the stage engine every one of them sources:
     # exported without it, the other four cannot run, so it is listed first
@@ -1032,7 +1033,7 @@ def test_a_script_is_named_in_any_spelling_and_the_choices_are_named_otherwise()
     root = smoke.scripts_dir()
     for spelling in ("eks", "smoke-eks", "smoke-eks.sh"):
         assert smoke.resolve_script(spelling) == root / "smoke-eks.sh"
-    assert smoke.script_names() == ["aks", "eks", "gke", "km"]
+    assert smoke.script_names() == ["aks", "eks", "gke", "km", "snow"]
     for bad in ("nope", "_common", "_common.sh", "", "../smoke-eks"):
         with pytest.raises(ToolError) as caught:
             smoke.resolve_script(bad)
@@ -1135,13 +1136,14 @@ def test_list_names_the_scripts_with_how_to_run_each_and_not_the_engine():
         "smoke-eks.sh",
         "smoke-gke.sh",
         "smoke-km.sh",
+        "smoke-snow.sh",
     ], infos
     assert not [m for m in infos if m.startswith("_")]
     for m in infos:
         assert "Tabsdata " in m and "(tdd smoke run --script " in m, m
     done = next(e for e in events if e["event"] == "ok")
     assert (
-        done["scripts"] == ["aks", "eks", "gke", "km"]
+        done["scripts"] == ["aks", "eks", "gke", "km", "snow"]
         and done["engine"] == "_common.sh"
     )
 
@@ -1253,6 +1255,10 @@ def test_each_script_holds_its_own_local_ports():
     for path in sorted(smoke.scripts_dir().glob("smoke-*.sh")):
         which = path.stem.split("-", 1)[1]
         text = path.read_text()
+        if which == "snow":
+            # no local server: tdk signs in to the app's public endpoint
+            assert "FORWARD_PORT" not in text and "port-forward" not in text
+            continue
         # km names its base port `PORT`; the cluster scripts keep `PORT` for the
         # apiserver's in-cluster port and forward from `FORWARD_PORT`.
         var = "PORT" if which == "km" else "FORWARD_PORT"
@@ -1337,7 +1343,10 @@ def test_every_tdk_and_xp_call_runs_on_the_run_s_own_profile():
         for ln in tdk:
             # after the verb: tdk has no --profile on its root group, only on
             # each command, and `tdk --profile P login` is refused
-            assert re.search(r'tdd tdk [a-z]+ --profile "?\$PROFILE"? ', ln), (
+            # (`tdk snow login` is a command of the snow group)
+            assert re.search(
+                r'tdd tdk (?:snow )?[a-z]+ --profile "?\$PROFILE"? ', ln
+            ), (
                 path.name,
                 ln,
             )
@@ -1361,6 +1370,7 @@ def test_each_script_runs_its_own_suite_group_by_default():
         ("smoke-eks.sh", 'SUITES="@smoke_eks"'),
         ("smoke-gke.sh", 'SUITES="@smoke_gke"'),
         ("smoke-aks.sh", 'SUITES="@smoke_aks"'),
+        ("smoke-snow.sh", 'SUITES="@smoke_snow"'),
         ("smoke-km.ps1", "$SUITES = '@smoke_km'"),
     ):
         text = (root / script).read_text(encoding="utf-8")
@@ -1379,3 +1389,272 @@ def test_each_script_runs_its_own_suite_group_by_default():
             script,
             one_shot,
         )
+
+
+def _snow_script() -> str:
+    return (smoke.scripts_dir() / "smoke-snow.sh").read_text()
+
+
+def test_the_snow_smoke_requires_what_it_cannot_guess_and_never_reads_the_user_s_snow_config():
+    """The release, the Snowflake user and that user's key are the run's to be
+    told. The run's connections live in its own SNOWFLAKE_HOME, exported
+    before any `snow` call, so tdkserver's `snow -c` finds them too and the
+    user's config.toml is never read or written."""
+    text = _snow_script()
+    declared = text.split('REQUIRED_OPTIONS="', 1)[1].split('"', 1)[0].split()
+    assert set(declared) == {"--name", "--td-version", "--sf-user", "--sf-private-key"}
+    assert 'common_help "$REQUIRED_OPTIONS"' in text
+    home = text.index('export SNOWFLAKE_HOME="$SF_HOME"')
+    code = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    first_snow = next(
+        i
+        for i, ln in enumerate(code)
+        if "snow connection add" in ln or "snow sql" in ln
+    )
+    assert home < text.index(code[first_snow])
+    assert 'SF_HOME="$WORK/snowflake"' in text
+    assert "config.toml" not in "\n".join(code)
+
+
+def test_the_snow_smoke_follows_the_install_guide_in_order():
+    """The stages are the guide's steps, in its order -- the run is the guide's
+    test -- and every stage opened is a declared one."""
+    import re
+
+    text = _snow_script()
+    opened = re.findall(r"common_stage (?:--continue )?([a-z0-9-]+) ", text)
+    order = [
+        "roles",
+        "owner-warehouse",
+        "connections",
+        "pg-network",
+        "pg-instance",
+        "pg-access",
+        "pg-roles",
+        "pg-network-trim",
+        "package-access",
+        "install-app",
+        "instance-warehouse",
+        "event-table",
+        "app-roles",
+        "callers",
+        "request-access",
+        "approve-access",
+        "init",
+        "configure",
+        "assess",
+        "create",
+        "start-1",
+        "services-1",
+        "endpoint",
+        "login-1",
+        "stop-1",
+        "start-2",
+        "services-2",
+        "login-2",
+        "worker-logs",
+        "cleanup",
+    ]
+    assert [s for s in opened if s in order] == order + ["cleanup"], opened
+    for stage in order:
+        assert re.search(rf"\b{stage}\b", text.split("STAGE_NAMES=(", 1)[1]), stage
+    # no venv-update: the snowapp instance builds its environments itself
+    assert "venv-update" not in text and "venv update" not in text
+
+
+def test_the_snow_smoke_leaves_the_app_privileges_to_the_install():
+    """Snowflake grants the manifest's five privileges at install
+    (manifest_version 2, even when the installer holds none of them): the
+    installer gets none, nobody grants them to the app, and install-app fails
+    when the install did not."""
+    text = _snow_script()
+    assert "--sf-privileges" not in text and "SF_PRIVILEGES" not in text
+    assert "app-privileges" not in text
+    assert "WITH GRANT OPTION" not in text
+    assert "ON ACCOUNT TO APPLICATION" not in text
+    install = text.split("common_stage install-app ", 1)[1].split(
+        "common_stage instance-warehouse", 1
+    )[0]
+    assert install.index("CREATE APPLICATION") < install.index("sf_auto_grants")
+    assert install.index("sf_auto_grants") < install.index("common_stage_failed")
+
+
+def test_the_snow_smoke_keeps_postgres_passwords_out_of_the_log():
+    """CREATE POSTGRES INSTANCE and RESET ACCESS answer with passwords: their
+    answers go to owner-only files, never to the log, and the password only
+    reaches the configs through the environment."""
+    text = _snow_script()
+    for answer in ("pg-create.json", "pg-access.json"):
+        line = next(
+            ln
+            for ln in text.splitlines()
+            if f'"$SECRETS/{answer}"' in ln and "sf_secret_out" in ln
+        )
+        assert "--format JSON" in line or line.rstrip().endswith("\\"), line
+    assert '(umask 077 && "$@" >"$file")' in text
+    assert "tdd _smoke snow-password" in text
+    assert "--admin-password-file" in text and "--password-file" in text
+
+
+def test_the_snow_smoke_approves_each_connection_and_compares_the_event_table_s_logs():
+    """Every suite runs with --post-conn snow on this run's app; the worker-log
+    check reads the job services where the cluster smokes read pods, and judges
+    the event table's copy as a snowflake archive."""
+    text = _snow_script()
+    assert (
+        'export TDD_SNOW_APP="$APP"' in text
+        and 'export TDD_SNOW_SYS="$ADMIN_SYS"' in text
+    )
+    for ln in text.splitlines():
+        if "tdd xp one-shot" in ln and "common_run" in ln:
+            assert "--post-conn snow" in ln, ln
+    check = text.split("common_stage --continue worker-logs ", 1)[1].split(
+        '\nif [ -n "$KEEP" ]', 1
+    )[0]
+    live = check.index("common_worker_logs_live_from ")
+    gone = check.index("common_worker_pods_gone_from ")
+    kept = check.index("common_worker_logs_archived ")
+    assert check.index("tdd xp one-shot --suite test/smoke") < live < gone < kept
+    assert "-- snow_worker_pods &&" in check[live:gone]
+    assert (
+        'common_worker_logs_archived "$PROFILE" "$LOGS_PROJECT" snowflake "$LOGS_DIR"'
+        in check
+    )
+    assert "tdd _smoke snow-pods" in text
+
+
+def test_the_snow_smoke_writes_its_teardown_before_it_makes_anything():
+    """A failed run leaves everything standing, and a Postgres instance bills
+    until it is dropped: the teardown SQL is written in the first Snowflake
+    stage, the failure report names it, and the cleanup runs the same files."""
+    text = _snow_script()
+    assert text.index("common_run sf_teardown_files") < text.index(
+        "common_stage roles "
+    )
+    hook = text.split("common_on_stage_failed() {", 1)[1].split("\n}", 1)[0]
+    assert "sf_teardown_hint" in hook
+    cleanup = text.split('common_stage cleanup "destroy', 1)[1]
+    assert cleanup.index("tdkserver delete") < cleanup.index("teardown-1-installer.sql")
+    assert cleanup.index("teardown-1-installer.sql") < cleanup.index(
+        "teardown-2-admin.sql"
+    )
+
+
+def test_no_script_uses_process_substitution():
+    """macOS /bin/bash is 3.2, which parses the body of a `<( ... )` only when
+    it runs it, and refuses an apostrophe in a comment there: `bash -n` passes
+    and the stage fails halfway (smoke-snow's roles did). A function does what
+    one would, parsed with the rest of the script."""
+    for path in sorted(smoke.scripts_dir().glob("*.sh")):
+        for n, ln in enumerate(path.read_text().splitlines(), 1):
+            if ln.lstrip().startswith("#"):
+                continue
+            assert "<(" not in ln, f"{path.name}:{n}: {ln}"
+
+
+def test_the_snow_smoke_checks_the_key_and_the_administrator_before_anything():
+    """No 1Password fetch halfway through and no existence check run without
+    the means to ask: the crypto key must be set and the admin system must
+    answer before common_init, or the run stops saying which."""
+    text = _snow_script()
+    key = text.index('if [ -z "${_TDD_CRYPTO_KEY:-}" ]; then')
+    admin = text.index('ADMIN_STATUS="$("${SF_ADMIN[@]}" --status 2>&1)"')
+    pg = text.index('PG_CHECK="$(tdd _smoke pg-check 2>&1)"')
+    exists = text.index('sf_exists roles "$ROLE_INS" && EXISTING=')
+    assert key < admin < pg < exists < text.index('common_init "$LOG" "$VERBOSE"')
+    assert "tdd env set --crypto" not in [
+        ln.strip() for ln in text.splitlines() if not ln.lstrip().startswith("#")
+    ]
+    assert "set-crypto" not in text.split("STAGE_NAMES=(", 1)[1].split(")", 1)[0]
+
+
+def test_the_snow_smoke_never_sends_a_file_it_did_not_just_write():
+    """A writer that failed once left SF_FILE naming the previous file, the
+    teardown, which the stage then ran: SF_FILE is cleared first, set last, and
+    a file not written fails the stage."""
+    body = _snow_script().split("sf_file() {", 1)[1].split("\n}", 1)[0]
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+    assert lines[1] == 'SF_FILE=""' and lines[-1] == 'SF_FILE="$file"'
+    assert "common_stage_failed" in body
+
+
+def test_a_run_resumed_at_a_stage_runs_from_it_with_what_came_before_restored(
+    tmp_path, resource_folder
+):
+    """--from-stage: the stages before it are reported as an earlier run's,
+    their bodies do not run, their restore branch does; a name is as good as
+    the number the stage lines show; one out of range is refused before
+    anything runs."""
+    import os
+    import subprocess
+
+    def run(start: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [
+                "bash",
+                resource_folder / "from_stage.sh",
+                smoke.scripts_dir() / "_common.sh",
+                tmp_path / f"run-{start}.log",
+                start,
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "SMOKE_ENGINE": _smoke_engine(), "NO_COLOR": "1"},
+        )
+
+    for start in ("2", "use"):
+        done = run(start)
+        assert done.returncode == 0, done.stdout + done.stderr
+        log = (tmp_path / f"run-{start}.log").read_text()
+        assert "made-it" not in log and "used-restored" in log, log
+        assert "cleaned-restored" in log, log
+        assert "--- [1] make: done by an earlier run" in done.stdout, done.stdout
+        assert "· make (done by an earlier run)" in done.stdout, done.stdout
+        assert "✓ use" in done.stdout and "✓ cleanup" in done.stdout, done.stdout
+    done = run("1")
+    assert done.returncode == 0 and "used-made" in (tmp_path / "run-1.log").read_text()
+    for bad in ("0", "5", "nope"):
+        done = run(bad)
+        assert done.returncode == 1 and "--from-stage" in done.stderr, done.stderr
+
+
+def test_the_snow_smoke_resumes_from_a_stage_with_what_the_earlier_run_kept():
+    """--from-stage: every stage's body is conditional on the engine, the work
+    folder is the same for both runs, what later stages read is kept as it is
+    learned, the existence check gives way, and an earlier run with other
+    setup options is refused."""
+    import re
+
+    text = _snow_script()
+    stages = re.findall(
+        r"^\s*(?:if )?common_stage (?:--continue )?(\"?[a-z0-9$-]+)", text, re.MULTILINE
+    )
+    conditional = re.findall(
+        r"^\s*if common_stage (?:--continue )?(\"?[a-z0-9$-]+)", text, re.MULTILINE
+    )
+    assert set(stages) - set(conditional) == {"cleanup"}, set(stages) - set(conditional)
+    assert 'WORK="$COMMON_TMP/smoke-$INSTANCE.run"' in text and "mktemp" not in text
+    for var in (
+        "SFA__ACCOUNT",
+        "SF_EGRESS SF_CLIENT_IP",
+        "PG_HOST",
+        "SF_PACKAGE_PATCH",
+        "SERVER",
+    ):
+        assert f"sf_keep {var}\n" in text, var
+    assert 'if [ -z "$FORCE" ] && [ -z "$FROM_STAGE" ]; then' in text
+    assert 'if [ "$RUN_OPTIONS_WAS" != "$RUN_OPTIONS" ]; then' in text
+    assert 'common_from_stage "$FROM_STAGE" || exit 1' in text
+    # a skipped stage's shell state comes back: the venv, the domain values
+    venv = text.split("if common_stage create-venv ", 1)[1].split("\nfi\n", 1)[0]
+    assert (
+        'else\n    common_run tdd venv deactivate --force\n    common_run tdd venv activate --name "$VENV"'
+        in venv
+    )
+    domains = text.split("if common_stage domains ", 1)[1].split("\nfi\n", 1)[0]
+    assert "else\n    sf_domain_values" in domains
+    # a domain value is never kept: it holds credentials
+    assert not re.search(r"sf_keep .*\b(STORD|STORS|LLM)__", text)
+    # the numbering does not depend on --py-cache-clean
+    assert "STAGE_NAMES=(unset-td unset-pypi snowflake systems pycache)" in text

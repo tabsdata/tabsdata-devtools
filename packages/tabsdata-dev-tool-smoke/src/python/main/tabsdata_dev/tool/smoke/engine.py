@@ -34,7 +34,9 @@ from . import (
     gke,
     indexes,
     instances,
+    pg,
     screen,
+    snow,
     status,
     workers,
 )
@@ -99,6 +101,12 @@ def configure(p: argparse.ArgumentParser) -> None:
     )
     st.add_argument("--file", required=True, help="the apiserver.storage.yaml")
     st.add_argument("--cloud", required=True, choices=configs.CLOUDS)
+    st.add_argument(
+        "--add-options",
+        action="store_true",
+        help="write the cloud's credentials into a mount whose options are "
+        "empty (`options: {}`, snowapp's template)",
+    )
 
     left = sub.add_parser(
         "placeholders-left",
@@ -340,6 +348,8 @@ def configure(p: argparse.ArgumentParser) -> None:
     assigned.add_argument("--principal", required=True, help="its object id")
     assigned.add_argument("--namespace", required=True)
 
+    _snow_options(sub)
+
     index = sub.add_parser(
         "uv-index",
         help="the URL a --uv-index value stands for: @dev, @dev:NAME, "
@@ -352,6 +362,158 @@ def configure(p: argparse.ArgumentParser) -> None:
         help="refuse @local: the index goes to a cluster's pods, for which "
         "localhost is themselves",
     )
+
+
+def _snow_options(sub) -> None:
+    """The Snowflake smoke's readers of `snow sql --format JSON` (stdin), and
+    its Postgres setup."""
+    found = sub.add_parser(
+        "snow-value",
+        help="a column of the first row matching every --where, in the "
+        "`snow sql --format JSON` read from stdin; nothing when none does",
+    )
+    found.add_argument("--field", required=True, help="the column, its case aside")
+    found.add_argument(
+        "--where",
+        action="append",
+        default=[],
+        metavar="COLUMN=VALUE",
+        help="only a row whose COLUMN is VALUE, case aside; repeatable",
+    )
+
+    most = sub.add_parser(
+        "snow-max",
+        help="the largest whole number a column holds in the rows matching every "
+        "--where (the latest patch of a package version); nothing when none",
+    )
+    most.add_argument("--field", required=True, help="the column, its case aside")
+    most.add_argument("--where", action="append", default=[], metavar="COLUMN=VALUE")
+
+    described = sub.add_parser(
+        "snow-property",
+        help="the value of a DESCRIBE's property read from stdin",
+    )
+    described.add_argument("--name", required=True, help="the property")
+    described.add_argument(
+        "--to",
+        help="write it to this file (owner-only) instead, and answer with the path",
+    )
+
+    sub.add_parser(
+        "snow-cidrs",
+        help="the IPv4 ranges in the answer read from stdin, space separated "
+        "(SYSTEM$GET_SNOWFLAKE_EGRESS_IP_RANGES)",
+    )
+    sub.add_parser(
+        "snow-pods",
+        help="a `show services` read from stdin as a `kubectl get pods --output "
+        "json`, for live-workers and worker-pods-gone",
+    )
+    sub.add_parser(
+        "snow-auto-grants",
+        help="ready when `show grants to application` read from stdin lists every "
+        "privilege of the manifest granted with no grantor (by Snowflake at "
+        "install); not ready, naming the others, otherwise",
+    )
+    spec = sub.add_parser(
+        "snow-latest",
+        help="`SEQUENCE STATUS` of a specification's latest sequence in the "
+        "`show specifications in application` read from stdin; nothing when none",
+    )
+    spec.add_argument("--spec", required=True, help="e.g. TD_DATABASE")
+
+    reset = sub.add_parser(
+        "snow-password",
+        help="the password of the RESET ACCESS answer read from stdin, into a file "
+        "only its owner reads; never shown",
+    )
+    reset.add_argument("--to", required=True, help="the file")
+
+    sub.add_parser(
+        "pg-check",
+        help="pg8000 can be imported: what pg-roles needs, asked before a run "
+        "builds anything",
+    )
+    roles = sub.add_parser(
+        "pg-roles",
+        help="the Postgres roles and database of a tabsdata instance, made as "
+        "snowflake_admin; the tabsdata user's new password into --password-file",
+    )
+    roles.add_argument("--host", required=True)
+    roles.add_argument("--port", type=int, default=5432)
+    roles.add_argument("--ca", required=True, help="the instance's CA certificate file")
+    roles.add_argument(
+        "--admin-password-file",
+        required=True,
+        help="snowflake_admin's password (snow-password wrote it)",
+    )
+    roles.add_argument(
+        "--password-file", required=True, help="where the new password goes"
+    )
+
+
+def _snow(args: argparse.Namespace, out: render.Renderer) -> int:
+    text = "" if args.action.startswith("pg-") else sys.stdin.read()
+    try:
+        return _snow_answer(args, text, out)
+    except ValueError as e:  # a JSON the CLI did not write, a missing value
+        raise errors.ToolError(f"{args.action}: {e}") from e
+
+
+def _snow_answer(args: argparse.Namespace, text: str, out: render.Renderer) -> int:
+    if args.action == "snow-value":
+        where = dict(item.split("=", 1) for item in args.where if "=" in item)
+        found = snow.value(text, args.field, where)
+        return out.ok(found or "", found=found is not None)
+    if args.action == "snow-max":
+        where = dict(item.split("=", 1) for item in args.where if "=" in item)
+        found = snow.largest(text, args.field, where)
+        return out.ok(found or "", found=found is not None)
+    if args.action == "snow-property":
+        found = snow.prop(text, args.name)
+        if found is None:
+            return out.error(f"no property {args.name} in the answer")
+        if args.to:
+            pg.write_secret(pathlib.Path(args.to), found.rstrip("\n") + "\n")
+            return out.ok(args.to)
+        return out.ok(found)
+    if args.action == "snow-cidrs":
+        found = snow.cidrs(text)
+        return out.ok(" ".join(found), cidrs=found)
+    if args.action == "snow-pods":
+        return out.ok(json.dumps(snow.pods(text)))
+    if args.action == "snow-auto-grants":
+        auto, missing = snow.auto_granted(text)
+        out.info(f"granted by Snowflake at install: {', '.join(auto) or '(none)'}")
+        if missing:
+            out.info(f"not granted that way: {', '.join(missing)}")
+            return out.ok(NOT_READY, auto=auto, missing=missing)
+        return out.ok(READY, auto=auto, missing=missing)
+    if args.action == "snow-latest":
+        found = snow.latest(text, args.spec)
+        return out.ok(" ".join(found) if found else "", spec=args.spec)
+    if args.action == "snow-password":
+        pg.write_secret(pathlib.Path(args.to), snow.password(text))
+        return out.ok(f"password written to {args.to}")
+    if args.action == "pg-check":
+        found = pg.missing()
+        if found:
+            return out.error(
+                f"{found}: the tdd dir predates it; rebuild its envs "
+                "(cargo make dev -- --dir DIR, or cargo make install -- --dir DIR)"
+            )
+        return out.ok("pg8000 importable")
+    if args.action == "pg-roles":
+        pg.create_roles(
+            args.host,
+            args.port,
+            pathlib.Path(args.ca),
+            pathlib.Path(args.admin_password_file).read_text(encoding="utf-8").strip(),
+            pathlib.Path(args.password_file),
+            out.info,
+        )
+        return out.ok(f"roles and database of {pg.TABSDATA_USER} made on {args.host}")
+    return out.error(f"unknown action {args.action}")
 
 
 def _forward_options(p: argparse.ArgumentParser) -> None:
@@ -398,6 +560,8 @@ def _forward(args: argparse.Namespace, out: render.Renderer) -> int:
 def body(args: argparse.Namespace, out: render.Renderer) -> int:
     if args.action and args.action.startswith("forward-"):
         return _forward(args, out)
+    if args.action and args.action.startswith(("snow-", "pg-")):
+        return _snow(args, out)
     if args.action == "set-uv-index":
         configs.set_uv_index(pathlib.Path(args.file), args.uri)
         return out.ok(f"UV_INDEX: {args.uri}", file=args.file)
@@ -413,7 +577,9 @@ def body(args: argparse.Namespace, out: render.Renderer) -> int:
         n = configs.fill_pem(paths, args.placeholder, _value())
         return out.ok(f"filled {args.placeholder} with {n} lines of PEM")
     if args.action == "fill-storage":
-        found = configs.fill_storage(pathlib.Path(args.file), args.cloud)
+        found = configs.fill_storage(
+            pathlib.Path(args.file), args.cloud, add_options=args.add_options
+        )
         if found["empty"]:
             out.warn(f"no value for: {', '.join(found['empty'])}")
         if found["unknown"]:

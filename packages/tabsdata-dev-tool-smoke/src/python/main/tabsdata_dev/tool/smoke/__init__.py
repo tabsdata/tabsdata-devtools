@@ -108,7 +108,7 @@ def _bare(path: pathlib.Path) -> str:
 
 
 def script_names(of: Family | None = None) -> list[str]:
-    """What `run --script` takes: `eks`, `aks`, `gke`, `km` -- those the
+    """What `run --script` takes: `eks`, `aks`, `gke`, `km`, `snow` -- those the
     family has."""
     of = of or family()
     return [_bare(p) for p in scripts(of) if p.name != of.shared]
@@ -277,7 +277,7 @@ def configure(p: argparse.ArgumentParser) -> None:
         SCRIPT_OPTION,
         required=True,
         metavar="NAME",
-        help="which script: eks, aks, gke or km (smoke-NAME; `tdd smoke list`)",
+        help="which script: eks, aks, gke, km or snow (smoke-NAME; `tdd smoke list`)",
     )
     run_p.add_argument(
         "script_options",

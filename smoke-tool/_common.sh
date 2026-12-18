@@ -48,6 +48,11 @@
 #                                         `tdkserver status` must agree with the expected state
 #   common_tabsdata_setup_info common_screen|common_note
 #                                         the instance (running?), the venv, how to use/stop/remove them
+#   common_worker_logs_live_from PROFILE PROJECT DIR -- LISTER...
+#   common_worker_pods_gone_from PROFILE PROJECT -- LISTER...
+#                                         the worker-log checks over any LISTER printing a
+#                                         `kubectl get pods -o json` (snowapp's job services);
+#                                         common_worker_logs_live / _pods_gone are the kube ones
 #
 # Whatever is an algorithm rather than stage keeping is `tdd _smoke`, written
 # once for both families: the config edits (set-uv-index, set-fn-resources,
@@ -281,6 +286,15 @@ common_stage() {
     STAGE_LINES=0
     STAGE_CMDS=()
     STAGE_CMD_STATUS=()
+    # Before --from-stage: done by an earlier run. The status is set now, so
+    # what the script restores for it (its `else` branch) runs under this
+    # stage, and a failure there fails it.
+    if [ -n "${COMMON_FROM:-}" ] && [ "$((STAGE_I + 1))" -lt "$COMMON_FROM" ]; then
+        STAGE_STATUS[$STAGE_I]="earlier"
+        STAGE_SECONDS[$STAGE_I]=0
+        common_screen "${DIM}--- [$((STAGE_I + 1))] $1: done by an earlier run${RESET}"
+        return 1
+    fi
     common_screen ""
     # No "/total": stages are conditional (--llm-domain, --keep, --xp-suites), and a count
     # promised upfront reads as a lie when the run legitimately skips some.
@@ -450,10 +464,27 @@ common_tdkserver_pods_running() {
 # The pod listed before and after the read is what makes the read the live log
 # -- the apiserver goes to the archive only once it finds no pod -- and one that
 # went in between is dropped. Meant for `common_run_retry`, right after the
-# run: the pods go when their Job's time to live runs out.
+# run: the pods go when their Job's time to live runs out. The pods are the
+# namespace's (common_k8s_worker_pods); common_worker_logs_live_from takes any
+# lister.
 common_worker_logs_live() {
-    local kubeconfig="$1" context="$2" namespace="$3" profile="$4" project="$5" dir="$6"
+    common_worker_logs_live_from "$4" "$5" "$6" -- common_k8s_worker_pods "$1" "$2" "$3"
+}
+
+# common_k8s_worker_pods KUBECONFIG CONTEXT NAMESPACE -- the worker pods of a
+# namespace, `kubectl get pods --output json`: the lister of the cluster smokes.
+common_k8s_worker_pods() {
+    kubectl --kubeconfig "$1" --context "$2" --namespace "$3" \
+        get pods --selector tabsdata.com/worker-id --output json
+}
+
+# common_worker_logs_live_from PROFILE PROJECT DIR -- LISTER... -- the same, the
+# pods read from LISTER: a command printing them as `kubectl get pods --output
+# json` does (snowapp's job services through `tdd _smoke snow-pods`).
+common_worker_logs_live_from() {
+    local profile="$1" project="$2" dir="$3"
     local listing ids pods ended kept id verdict
+    shift 4
     listing="$(tdd tdk worker list --profile "$profile" --proj "$project" --format json)" || {
         echo "tdk worker list failed"
         return 1
@@ -463,9 +494,8 @@ common_worker_logs_live() {
         echo "no finished worker in $project yet"
         return 1
     fi
-    pods="$(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace" \
-        get pods --selector tabsdata.com/worker-id --output json)" || {
-        echo "kubectl get pods failed"
+    pods="$("$@")" || {
+        echo "listing the worker pods failed: $*"
         return 1
     }
     ended="$(printf '%s\n' "$pods" | tdd _smoke live-workers --workers "$(printf '%s' "$ids" | tr '\n' ' ')")" || return 1
@@ -481,9 +511,8 @@ common_worker_logs_live() {
             return 1
         }
     done
-    pods="$(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace" \
-        get pods --selector tabsdata.com/worker-id --output json)" || {
-        echo "kubectl get pods failed"
+    pods="$("$@")" || {
+        echo "listing the worker pods failed: $*"
         return 1
     }
     kept=" $(printf '%s\n' "$pods" | tdd _smoke live-workers --workers "$(printf '%s' "$ended" | tr '\n' ' ')" | tr '\n' ' ') "
@@ -548,7 +577,14 @@ common_worker_logs_archived() {
 # (CloudWatch) could not be told from it. Meant for `common_run_retry`: the pods
 # go when their Job's time to live runs out.
 common_worker_pods_gone() {
-    local kubeconfig="$1" context="$2" namespace="$3" profile="$4" project="$5" listing ids pods verdict
+    common_worker_pods_gone_from "$4" "$5" -- common_k8s_worker_pods "$1" "$2" "$3"
+}
+
+# common_worker_pods_gone_from PROFILE PROJECT -- LISTER... -- the same, the pods
+# read from LISTER, as for common_worker_logs_live_from.
+common_worker_pods_gone_from() {
+    local profile="$1" project="$2" listing ids pods verdict
+    shift 3
     listing="$(tdd tdk worker list --profile "$profile" --proj "$project" --format json)" || {
         echo "tdk worker list failed"
         return 1
@@ -558,9 +594,8 @@ common_worker_pods_gone() {
         echo "no finished worker in $project yet"
         return 1
     fi
-    pods="$(kubectl --kubeconfig "$kubeconfig" --context "$context" --namespace "$namespace" \
-        get pods --selector tabsdata.com/worker-id --output json)" || {
-        echo "kubectl get pods failed"
+    pods="$("$@")" || {
+        echo "listing the worker pods failed: $*"
         return 1
     }
     verdict="$(printf '%s\n' "$pods" | tdd _smoke worker-pods-gone --workers "$(printf '%s' "$ids" | tr '\n' ' ')")" || return 1
@@ -920,6 +955,30 @@ common_indented() {
     common_screen "  $1"
 }
 
+# common_from_stage N|NAME -- skip the stages before it (COMMON_FROM, a stage
+# number as the stage lines show it): `common_stage` then answers 1 for each,
+# and a script runs a stage's body under `if common_stage ...; then`. Call it
+# once STAGE_NAMES is final. Nothing else is skipped: what a skipped stage left
+# in the shell, the script restores.
+common_from_stage() {
+    local i=1 name
+    case "$1" in
+        '' | *[!0-9]*)
+            for name in "${STAGE_NAMES[@]}"; do
+                [ "$name" = "$1" ] && COMMON_FROM=$i && return 0
+                i=$((i + 1))
+            done
+            echo "$(basename "$0"): --from-stage $1: no such stage; the stages: ${STAGE_NAMES[*]}" >&2
+            return 1
+            ;;
+    esac
+    if [ "$1" -lt 1 ] || [ "$1" -gt "${#STAGE_NAMES[@]}" ]; then
+        echo "$(basename "$0"): --from-stage $1: the stages are 1 to ${#STAGE_NAMES[@]}" >&2
+        return 1
+    fi
+    COMMON_FROM="$1"
+}
+
 # Every stage, one line each, then the total run time.
 common_report() {
     local i=0 name status secs
@@ -933,6 +992,7 @@ common_report() {
             failed) common_screen "  ${RED}✗${RESET} $name (failed${secs:+ after ${secs}s})" ;;
             continued) common_screen "  ${YELLOW}✗${RESET} $name (failed after ${secs}s, continued)" ;;
             skipped) common_screen "  ${YELLOW}·${RESET} $name (skipped)" ;;
+            earlier) common_screen "  ${DIM}·${RESET} $name (done by an earlier run)" ;;
             *) common_screen "  ${YELLOW}·${RESET} $name (not done)" ;;
         esac
         i=$((i + 1))

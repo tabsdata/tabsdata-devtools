@@ -1,0 +1,8 @@
+[
+  {"privilege": "CREATE COMPUTE POOL", "granted_on": "ACCOUNT", "granted_by": ""},
+  {"privilege": "BIND SERVICE ENDPOINT", "granted_on": "ACCOUNT", "granted_by": ""},
+  {"privilege": "CREATE EXTERNAL ACCESS INTEGRATION", "granted_on": "ACCOUNT", "granted_by": null},
+  {"privilege": "EXECUTE TASK", "granted_on": "ACCOUNT", "granted_by": ""},
+  {"privilege": "EXECUTE MANAGED TASK", "granted_on": "ACCOUNT", "granted_by": ""},
+  {"privilege": "USAGE", "granted_on": "WAREHOUSE", "granted_by": "TABSDATA_SM_X_INS"}
+]

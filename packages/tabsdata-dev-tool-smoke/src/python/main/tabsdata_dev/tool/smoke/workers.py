@@ -17,6 +17,13 @@ live log's own `container: <name>` headers, so theirs is told apart only by
 the pod being gone when it is read -- and is judged against the live log the
 smoke read while the pod was still there (`tdd _smoke live-workers`, `tdd
 _smoke live-log`): line for line, from where the archive starts.
+
+Snowflake's is one of those: the snowapp apiserver serves a job service's log
+from the account's event table once the service is gone, under the same
+headers. A job service has one container, a relay that runs the pod's own
+containers and tags each of their lines `[pod/<pod>/<container>]`; so there a
+pod's containers are read from the tags (`tdd _smoke snow-pods` gives the
+services the shape of pods).
 """
 
 from __future__ import annotations
@@ -35,8 +42,9 @@ POD_RUNNER = "pod-runner"
 CLOUDWATCH = "cloudwatch"
 CLOUD_LOGGING = "cloud-logging"
 LOG_ANALYTICS = "log-analytics"
+SNOWFLAKE = "snowflake"
 #: The archives whose reader writes the live log's container headers.
-HEADED = (CLOUDWATCH, CLOUD_LOGGING, LOG_ANALYTICS)
+HEADED = (CLOUDWATCH, CLOUD_LOGGING, LOG_ANALYTICS, SNOWFLAKE)
 ARCHIVES = (POD_RUNNER, *HEADED)
 
 #: The label every pod of a worker carries, valued with the worker's id.
@@ -64,6 +72,8 @@ _HEADER_NAME = re.compile(r"^container: (\S+)$")
 _POD_RUNNER_POD = re.compile(r"^POD STARTED \S+ \S+$", re.MULTILINE)
 _POD_RUNNER_CONTAINER = re.compile(r"^--- container (\S+) ---$", re.MULTILINE)
 _HEADER_CONTAINER = re.compile(r"^container: (\S+)$", re.MULTILINE)
+#: The snowapp relay's tag on each line of a pod's container.
+_POD_TAG = re.compile(r"^\[pod/[^/\]\s]+/([^\]\s]+)\]")
 
 #: What the apiserver's archive readers answer instead of a log.
 REFUSALS = (
@@ -72,11 +82,20 @@ REFUSALS = (
     "no pod found for worker",
     "no access to",
     "has no kubernetes metadata",
+    "archived lines are unavailable",
+    "the rest of the log is unavailable",
 )
 
 #: The refusals waiting can clear: entries not ingested yet, a grant not in
 #: effect yet (an Azure role assignment takes up to 15 minutes to apply).
-PASSING_REFUSALS = ("no logs found for worker", "no access to")
+PASSING_REFUSALS = (
+    "no logs found for worker",
+    "no access to",
+    # snowapp: the event table could not be read, which a grant or Snowflake
+    # coming back can change
+    "archived lines are unavailable",
+    "the rest of the log is unavailable",
+)
 
 #: Lines of one container whose leading timestamps are this close may come
 #: back in either order: a reader that orders by time cannot tell apart the
@@ -163,9 +182,30 @@ def live_problems(text: str) -> list[str]:
     """Why a log read while its pod was there is no reference: a refusal, or
     a pod that had not run to its last container."""
     found = _refusals(text)
-    if not _has_last([name for name, _ in sections(text)]):
+    if not _has_last(containers_seen(text)):
         found.append(f"no {LAST_CONTAINER}* container: the pod had not finished")
     return found
+
+
+def containers_seen(text: str) -> list[str]:
+    """The containers a `tdk worker logs` text holds: its sections, and the
+    pod containers its lines are tagged with (snowapp's relay)."""
+    held = sections(text)
+    seen = [name for name, _ in held]
+    for _, lines in held:
+        for line in lines:
+            tag = _POD_TAG.match(line)
+            if tag:
+                seen.append(tag.group(1))
+    return list(dict.fromkeys(seen))
+
+
+def _container_of(entry: str) -> str:
+    """The container an entry of `_flat` was written by: the pod container its
+    line is tagged with, else its section's."""
+    name, _, line = entry.partition(" | ")
+    tag = _POD_TAG.match(line)
+    return tag.group(1) if tag else name
 
 
 def _normal(line: str) -> str:
@@ -261,7 +301,7 @@ def mismatches(live: str, archived: str) -> Verdict:
     begins = [
         i
         for i, entry in enumerate(want)
-        if entry.split(" | ", 1)[0].endswith(BEGIN_EXECUTION)
+        if _container_of(entry).endswith(BEGIN_EXECUTION)
     ]
     anchor = begins[0] if begins else 0
     start = len(want) - len(got)

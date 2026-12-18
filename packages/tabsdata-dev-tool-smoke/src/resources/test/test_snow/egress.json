@@ -1,0 +1,5 @@
+[
+  {
+    "SYSTEM$GET_SNOWFLAKE_EGRESS_IP_RANGES()": "[{\"ipv4_prefix\":\"153.45.17.0/24\",\"expires\":\"2027-01-01\"},{\"ipv4_prefix\":\"153.45.93.0/24\",\"expires\":\"2027-01-01\"},{\"ipv4_prefix\":\"153.45.17.0/24\"}]"
+  }
+]

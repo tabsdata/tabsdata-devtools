@@ -36,6 +36,15 @@ GCS_ENDPOINT = "https://storage.googleapis.com"
 
 CLOUDS = ("aws", "azure", "gcp")
 
+#: What `fill_storage --add-options` writes into a mount whose options the
+#: template leaves empty: each cloud's own spelling of its credentials, the
+#: keys the cluster templates and smoke-km's storage stub carry.
+OPTION_KEYS = {
+    "aws": ("aws_region", "aws_access_key_id", "aws_secret_access_key"),
+    "azure": ("azure_storage_account_name", "azure_storage_account_key"),
+    "gcp": ("google_service_account_key",),
+}
+
 
 def _read(path: pathlib.Path) -> str:
     with path.open(encoding="utf-8", newline="") as fh:
@@ -263,7 +272,10 @@ def storage_keys(cloud: str, env: dict[str, str]) -> dict[str, str]:
 
 
 def fill_storage(
-    path: pathlib.Path, cloud: str, env: dict[str, str] | None = None
+    path: pathlib.Path,
+    cloud: str,
+    env: dict[str, str] | None = None,
+    add_options: bool = False,
 ) -> dict[str, list[str]]:
     """The per-mount `${{secret}}` of apiserver.storage.yaml: each mount's uri
     under the storage domain's URI (STORD__URI), and CLOUD's credentials on
@@ -274,7 +286,12 @@ def fill_storage(
     `placeholders_left` then fails the stage naming it -- a one-line fix here
     rather than a broken instance. aws is the exception for an empty value: its
     keys come from the s3 system, which may hold none, and an empty one has
-    always been written as it is."""
+    always been written as it is.
+
+    With ADD_OPTIONS, a mount whose template leaves its options empty
+    (`options: {}`, snowapp's, which asks for no credential) gets CLOUD's
+    `OPTION_KEYS` written in, valued as the placeholders would be: a template
+    that does not ask for them is still one the instance needs them in."""
     env = dict(os.environ if env is None else env)
     uri = env.get("STORD__URI", "").rstrip("/")
     if not uri:
@@ -288,6 +305,16 @@ def fill_storage(
         m = re.match(r"\s*- id: (\w+)", line)
         if m:
             mount = m.group(1)
+        empty = re.match(r"^(\s*)options:\s*\{\}\s*$", line)
+        if add_options and empty and mount in mounts:
+            indent, ending = empty.group(1), _ending(line)
+            line = f"{indent}options:{ending}"
+            for key in OPTION_KEYS[cloud]:
+                if keys[key] or fill_empty:
+                    line += f"{indent}  {key}: {_scalar(keys[key])}{ending}"
+                    found["filled"].append(key)
+                else:
+                    found["empty"].append(key)
         if STORAGE_PLACEHOLDER in line:
             key = line.split(":", 1)[0].strip()
             if key == "uri" and mount in mounts:

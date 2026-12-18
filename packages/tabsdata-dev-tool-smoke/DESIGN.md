@@ -31,11 +31,11 @@ one `tdd` command like everything else here.
 ```
 tdd smoke run --script NAME [SCRIPT-OPTION...]  run the carried smoke-NAME.sh; every other argument is its
 tdd smoke export-scripts --dir DIR [--force]    copy them there, chmod 755
-tdd smoke list                                  the four scripts, what each is, how to run it
+tdd smoke list                                  the five scripts, what each is, how to run it
 ```
 
 - `scripts/` inside the package, once per shell family: `_common.sh` and
-  `smoke-{km,eks,gke,aks}.sh` for a POSIX shell, `_common.ps1` and `smoke-km.ps1` (so far) for
+  `smoke-{km,eks,gke,aks,snow}.sh` for a POSIX shell, `_common.ps1` and `smoke-km.ps1` (so far) for
   PowerShell 7 -- a family is the shell the user is in, read as every tool reads it
   (`proc.shell_family`). `list`, `run` and `export-scripts` see the caller's family only. The
   `_common` of a family is not a test but the stage engine every script of it sources, so it is
@@ -64,8 +64,10 @@ status` (`instance-state`, `pods-ready`), reading a project's workers, their pod
 (`finished-workers`, `worker-pods-gone`, `live-workers`, `live-log`, `archived-logs`), what
 the EKS smoke needs for its apiserver's IAM role (`eks-cluster`, `eks-role-documents`), the GKE
 smoke for its service account and view (`gke-cluster`, `gke-log-bucket`, `gke-service-account`,
-`gke-has-binding`) and the AKS smoke for its managed identity (`aks-cluster`, `aks-condition`,
-`aks-has-assignment`), a local instance's processes (`instance-pids`,
+`gke-has-binding`), the AKS smoke for its managed identity (`aks-cluster`, `aks-condition`,
+`aks-has-assignment`), the Snowflake smoke's reading of `snow sql --format JSON` (`snow-value`,
+`snow-max`, `snow-property`, `snow-cidrs`, `snow-auto-grants`, `snow-latest`, `snow-password`,
+`snow-pods`) and its Postgres roles (`pg-check`, `pg-roles`), a local instance's processes (`instance-pids`,
 `instance-stop`, `instance-gone`) and the screen beyond the stage lines (`window`, `pointers`,
 `paint-help`). A call costs ~100 ms, nothing beside a stage. So a script loads tdd first,
 before its own checks and its banner; `--help`, read with the options, has `common_help` load
@@ -143,8 +145,9 @@ stages; declaring them here would refuse an export on a machine that only wants 
 ## The scripts
 
 `smoke-km.sh` runs against kminus, which brings its own cluster and its own database
-(`srv-database`); the other three run against a cluster that already exists. All four take
-`--name` and `--td-version`; the cluster three also require `--kube-config` and `--kube-context`.
+(`srv-database`); eks, gke and aks run against a cluster that already exists, and snow in a
+Snowflake account, as a Native App. All five take `--name` and `--td-version`; the cluster three
+also require `--kube-config` and `--kube-context`, and snow `--sf-user` and `--sf-private-key`.
 There is no sane default for which cluster to reach, so those are required and `common_help` paints
 `--uv-index` takes `@dev` (`https://d3mm0r95u5i3hf.cloudfront.net/simple/`), `@dev:NAME`
 (`.../NAME/`, the namespace `tdd pypi push --lane staging --at NAME` publishes),
@@ -288,6 +291,72 @@ minutes after they are written. The cleanup removes the assignment first -- one 
 is gone lingers as an unknown principal -- then the identity this run made, or only the
 credential it added to one it found.
 
+`smoke-snow` installs tabsdata as a Snowflake Native App, the install guide's steps in its
+order (`server-admin/snowflake-install`): it is the guide's test as much as the product's. There is
+no cluster and no kubectl; the stages are the guide's sections, each SQL written to
+`$WORK/sql/NN-<step>.sql` and echoed into the log -- inline heredocs, not package resources, since
+an exported script is the only file a person edits. Three identities act, as in the guide: the
+account administrator through `tdd admin snow --sys adminsnowflake` (roles, package access, the
+event table, network access approvals, caller grants), and `--sf-user` as installer and owner
+through two key-pair connections (`--sf-private-key`) in a `SNOWFLAKE_HOME` of the run's own --
+exported, so tdkserver's `snow -c` finds them, and the user's `config.toml` is never read or
+written. One user holds all four roles; a separate tabsdata user adds nothing a smoke checks.
+The app comes from the application package (`INSTALL, DEVELOP` granted to the installer role in
+place of a listing), its patch the latest of the version unless given.
+
+- Postgres: the instance is created behind a network rule of Snowflake's egress ranges plus this
+  machine's address, `RESET ACCESS` gives `snowflake_admin` a password the run reads into an
+  owner-only file (`snow-password`; neither answer reaches the log), and `pg-roles` makes the
+  guide's roles and database through pg8000 -- pure Python, so no psql on any OS -- sending a
+  SCRAM verifier where the guide has `\password`, then logs in as the new user. The machine's
+  address leaves the rule as soon as that is done.
+- The app's account privileges: Snowflake grants the manifest's five (`manifest_version: 2`)
+  at install, even when the installer holds none of them -- seen on 2026-12-18 with TABSDATAX
+  2.6.0. So the installer role gets none of them, nobody grants them to the app, and
+  `install-app` fails unless `SHOW GRANTS TO APPLICATION` lists all five with no grantor
+  (`snow-auto-grants`). The guide's grant steps are being replaced by that check.
+- Login is `tdk snow login` in a browser (login-1, and login-2 only when `tdk status` says the
+  session did not survive the restart): a smoke has no other way in yet, so a person attends it.
+- Services are judged by Snowflake's `SHOW SERVICES IN SCHEMA <APP>.SERVICES` (RUNNING, or
+  not), the one listing the run can read for sure; `tdkserver status` is logged beside it.
+- Worker logs: a run's workers are job services in `<APP>.FUNCTIONS`, whose comment carries the
+  pod's labels and whose status settles at DONE/FAILED. `snow-pods` writes `SHOW SERVICES` in
+  the shape of `kubectl get pods -o json`, and the engine's `common_worker_logs_live_from` /
+  `common_worker_pods_gone_from` take a lister after `--` (the kube ones are wrappers), so the
+  check is the clusters' as it is: live logs while the services stand, then the event table's
+  copy once the TTL dropped them, `--archive snowflake`. A job service has one container, a
+  relay that tags each line `[pod/<pod>/<container>]`, so the last container and the
+  begin-execution anchor are read from the tags (`workers.containers_seen`).
+- No venv-update: the snowapp instance builds its environments itself.
+- `--from-stage N|NAME` resumes a failed run instead of rebuilding Postgres and the app: the
+  stages before it report as an earlier run's. That needs the earlier run's state, so the work
+  folder is stable, `<temp>/smoke-sm_NAME.run`, made once the checks pass (a fresh run replaces
+  it, a successful one removes it, a failed one keeps it): connections, SQL, the Postgres
+  secrets, and `state.sh`, the values later stages read (`sf_keep`, as each is learned; never a
+  secret -- domain values are read again). Each stage body runs under `if common_stage ...;
+  then`, the engine answering 1 before the resume point (`common_from_stage`); a stage that
+  left something in the shell restores it in its `else` (the TD_/index unsets, the venv, the
+  domain values). The options that shape the setup must be the earlier run's, or it is refused
+  naming both. pycache is always a stage, skipped without `--py-cache-clean`, so a stage keeps
+  its number between the two runs. A stage that failed halfway is run again whole: most of its
+  SQL is `IF NOT EXISTS`, but not all (`CREATE POSTGRES INSTANCE`, the Postgres roles).
+- Before the first stage, `_TDD_CRYPTO_KEY` must be set, `tdd admin snow --status` must
+  answer and `tdd _smoke pg-check` must find pg8000 (a tdd dir built before it joined the
+  toolset lacks it, and pg-roles runs only once the Postgres instance bills), or the run stops
+  saying which: the existence check runs through both, and would read
+  a query that could not run as "nothing there". The key is not fetched (no `set-crypto`
+  stage): 1Password dialogs halfway through a run are worse than a line saying what to set.
+- Every SQL file comes from a writer function, never `<( ... )`: macOS /bin/bash 3.2 parses a
+  process substitution's body only when it runs it, and an apostrophe in a comment there
+  failed the roles stage that `bash -n` had passed; a test refuses `<(` in every script.
+- The suites run with `--post-conn snow` (`TDD_SNOW_APP`, `TDD_SNOW_SYS` exported), which
+  approves each connection's network access as it is made. The caller grants on the `snowflake`
+  system's warehouse and database go to the installer role too: Snowflake refuses a caller
+  grant to an app whose owner lacks it.
+- The teardown SQL is written before anything is made, run by the cleanup, and named by the
+  failure report with a billing warning: a failed run leaves the Postgres instance and, while
+  the instance runs, its compute pools charging.
+
 `smoke-km` hands the `--llm-domain` key to quickstart as `--config <system>-key=env:LLM__API_KEY`:
 `tdd domain info --format export` exports it into the script's shell and tdkserver reads it from
 that variable, so the key is on no command line, in no log and in no `ps`. `--config` came after
@@ -296,7 +365,7 @@ passes `--<system>-key KEY`, which `common_display` masks. The cluster scripts n
 option: they fill the `${{secret:<system>-key?}}` placeholder in `aiagent.yaml`.
 
 **The default suites are a suite group per script**: `@smoke_km`, `@smoke_eks`, `@smoke_gke`,
-`@smoke_aks`, declared by the lanes they run (`{"suite_groups": [...]}`, written by the suites'
+`@smoke_aks`, `@smoke_snow`, declared by the lanes they run (`{"suite_groups": [...]}`, written by the suites'
 generators; `tdd xp list-suites` lists them), and run as one stage. A list in the script would
 have to follow the suites tree; the group moves with the lane. km runs test/smoke, the API lanes
 (tableframe, data quality, grok), examples/grok, container-connectors, the CDC lanes,

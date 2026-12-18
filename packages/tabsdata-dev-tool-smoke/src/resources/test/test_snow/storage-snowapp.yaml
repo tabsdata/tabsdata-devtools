@@ -1,0 +1,15 @@
+# the snowapp template: mounts that ask for no credential
+storage:
+  mounts:
+    - id: ROOT
+      path: /
+      uri: ${{secret}}
+      options: {}
+    - id: BUNDLES
+      path: /bundles
+      uri: ${{secret}}
+      options: {}
+    - id: IMAGES
+      path: /images
+      uri: ${{secret}}
+      options: {}

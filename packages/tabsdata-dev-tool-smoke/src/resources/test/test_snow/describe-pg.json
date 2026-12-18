@@ -1,0 +1,5 @@
+[
+  {"property": "name", "value": "TABSDATA_SM_X_PG"},
+  {"property": "host", "value": "abc123.example.eu-north-1.aws.postgres.snowflake.app"},
+  {"property": "certificate", "value": "-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----"}
+]

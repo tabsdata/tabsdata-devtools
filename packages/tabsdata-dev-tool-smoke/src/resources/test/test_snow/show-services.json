@@ -1,0 +1,22 @@
+[
+  {
+    "name": "PUB_WKR20261218_4",
+    "status": "DONE",
+    "comment": "{\"labels\":{\"tabsdata.com/worker-id\":\"wkr20261218-4\",\"tabsdata.com/kind\":\"publisher\"},\"annotations\":{\"ttlSecondsAfterFinished\":\"60\"}}"
+  },
+  {
+    "name": "TRF_WKR20261218_5",
+    "status": "RUNNING",
+    "comment": "{\"labels\":{\"tabsdata.com/worker-id\":\"wkr20261218-5\"}}"
+  },
+  {
+    "name": "SUB_WKR20261218_6",
+    "status": "FAILED",
+    "comment": "{\"labels\":{\"tabsdata.com/worker-id\":\"wkr20261218-6\"}}"
+  },
+  {
+    "name": "NOT_OURS",
+    "status": "RUNNING",
+    "comment": "not json"
+  }
+]

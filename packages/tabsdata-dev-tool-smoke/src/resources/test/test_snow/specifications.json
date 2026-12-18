@@ -1,0 +1,7 @@
+[
+  {"name": "TD_DATABASE", "sequence_number": 1, "status": "APPROVED"},
+  {"name": "TD_STORAGE", "sequence_number": 1, "status": "DECLINED"},
+  {"name": "TD_STORAGE", "sequence_number": 2, "status": "PENDING"},
+  {"name": "td_llm_agents", "sequence_number": "10", "status": "pending"},
+  {"name": "TD_LLM_AGENTS", "sequence_number": "9", "status": "APPROVED"}
+]
