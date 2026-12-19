@@ -805,17 +805,17 @@ else
 fi
 
 if common_stage install "uv pip install $TABSDATA_SPEC into $VENV"; then
-    # tabsdata 2.6.0 pins grpcio-tools==1.82.0, which PyPI yanked; uv resolves a
-    # yanked release only when it is pinned directly, so for that version the pin
-    # goes on the line beside tabsdata -- and the run says so.
-    INSTALL_PINS=()
-    [ "$TD_VERSION" = "2.6.0" ] && INSTALL_PINS=("grpcio-tools==1.82.0")
-    # shellcheck disable=SC2086
-    common_run uv pip install ${UV_INDEX_URI:+--index "$UV_INDEX_URI" --index-strategy unsafe-best-match} "$TABSDATA_SPEC" "${INSTALL_PINS[@]}"
+    # tabsdata 2.6.0 pins grpcio-tools==1.82.0, yanked on PyPI: uv installs it only when pinned directly
+    if [ "$TD_VERSION" = "2.6.0" ]; then
+        # shellcheck disable=SC2086
+        common_run uv pip install ${UV_INDEX_URI:+--index "$UV_INDEX_URI" --index-strategy unsafe-best-match} "$TABSDATA_SPEC" grpcio-tools==1.82.0
+    else
+        # shellcheck disable=SC2086
+        common_run uv pip install ${UV_INDEX_URI:+--index "$UV_INDEX_URI" --index-strategy unsafe-best-match} "$TABSDATA_SPEC"
+    fi
     for program in tdkserver tdk; do
         common_run test -x "$(dirname "$(command -v python)")/$program"
     done
-    [ "${#INSTALL_PINS[@]}" -eq 0 ] || common_remark "workaround: tabsdata 2.6.0 pins grpcio-tools==1.82.0, yanked on PyPI, which uv refuses unless pinned directly; it was pinned on the install line"
 fi
 
 if common_stage domains "domains $STORAGE_DOMAIN${LLM_SYSTEM:+, $LLM_DOMAIN} -- the instance's storage${LLM_SYSTEM:+ and LLM key}"; then

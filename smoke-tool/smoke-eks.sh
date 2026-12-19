@@ -517,8 +517,14 @@ common_run tdd venv deactivate --force
 common_run tdd venv create --name "$VENV" --type "$VENV_TYPE" --python "$PYTHON" ${FORCE:+--force}
 
 common_stage install "uv pip install $TABSDATA_SPEC into $VENV"
-# shellcheck disable=SC2086
-common_run uv pip install ${UV_INDEX_URI:+--index "$UV_INDEX_URI" --index-strategy unsafe-best-match} "$TABSDATA_SPEC"
+# tabsdata 2.6.0 pins grpcio-tools==1.82.0, yanked on PyPI: uv installs it only when pinned directly
+if [ "$TD_VERSION" = "2.6.0" ]; then
+    # shellcheck disable=SC2086
+    common_run uv pip install ${UV_INDEX_URI:+--index "$UV_INDEX_URI" --index-strategy unsafe-best-match} "$TABSDATA_SPEC" grpcio-tools==1.82.0
+else
+    # shellcheck disable=SC2086
+    common_run uv pip install ${UV_INDEX_URI:+--index "$UV_INDEX_URI" --index-strategy unsafe-best-match} "$TABSDATA_SPEC"
+fi
 for program in tdkserver tdk; do
     common_run test -x "$(dirname "$(command -v python)")/$program"
 done

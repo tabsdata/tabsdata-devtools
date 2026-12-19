@@ -344,7 +344,12 @@ common_run tdd venv create --name $VENV --type $VENV_TYPE --python $PYTHON @forc
 
 common_stage install "uv pip install $TABSDATA_SPEC into $VENV"
 # the venv stays active in this session: later stages resolve programs inside it
-common_run uv pip install @INDEX_OPTS $TABSDATA_SPEC
+# tabsdata 2.6.0 pins grpcio-tools==1.82.0, yanked on PyPI: uv installs it only when pinned directly
+if ($TD_VERSION -eq '2.6.0') {
+    common_run uv pip install @INDEX_OPTS $TABSDATA_SPEC 'grpcio-tools==1.82.0'
+} else {
+    common_run uv pip install @INDEX_OPTS $TABSDATA_SPEC
+}
 foreach ($program in 'tdkserver', 'tdk') {
     common_run common_venv_program $program
 }
